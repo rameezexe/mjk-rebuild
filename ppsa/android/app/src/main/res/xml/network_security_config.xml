@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Patient data must travel over TLS in production, so cleartext stays disabled
+  by default. The exceptions below are development hosts only: a laptop on the
+  office LAN and the Android emulator's alias for the host machine. Remove or
+  narrow these once the API is deployed behind HTTPS.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>       <!-- emulator → host -->
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <!-- Local network range used for on-device testing against a laptop. -->
+        <domain includeSubdomains="true">192.168.29.73</domain>
+    </domain-config>
+</network-security-config>

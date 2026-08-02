@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "Document" ALTER COLUMN "s3Key" DROP NOT NULL;
+
+-- AlterTable
+ALTER TABLE "VisitImage" ALTER COLUMN "s3Key" DROP NOT NULL;

@@ -1,0 +1,40 @@
+node_modules/
+dist/
+.next/
+out/
+build/
+generated/
+
+# Secrets and local state — never commit these.
+.env
+.env.*
+!.env.example
+*.pem
+*-firebase-adminsdk-*.json
+
+# Local uploads and demo storage
+api/storage/
+api/storage-demo/
+
+# Firestore exports — these are REAL patient records. Only the scripts belong
+# in version control; the data never leaves the laptop.
+export/dump/
+export/full/
+export/samples/
+export/out/
+export/*.json
+
+# Flutter
+.dart_tool/
+.flutter-plugins*
+**/android/.gradle/
+**/android/local.properties
+**/build/
+*.apk
+*.aab
+
+# Screenshot scratch
+shots*.mjs
+!admin-web/shots.mjs
+
+.DS_Store

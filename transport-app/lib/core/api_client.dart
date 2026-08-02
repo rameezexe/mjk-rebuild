@@ -1,0 +1,150 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+class ApiException implements Exception {
+  ApiException(this.statusCode, this.message);
+  final int statusCode;
+  final String message;
+
+  bool get isUnauthorized => statusCode == 401;
+  bool get isPendingApproval => statusCode == 403;
+
+  @override
+  String toString() => message;
+}
+
+/// Talks to the same NestJS API the admin panel uses.
+///
+/// The base URL is compile-time configurable so a debug build can point at a
+/// laptop on the LAN and a release build at the deployed server:
+///   flutter run --dart-define=API_BASE=http://192.168.1.5:3000/api
+class ApiClient {
+  ApiClient({http.Client? client}) : _client = client ?? http.Client();
+
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE',
+    defaultValue: 'http://10.0.2.2:3000/api', // Android emulator → host machine
+  );
+
+  final http.Client _client;
+
+  // Tokens are credentials for patient data — keychain/keystore, never plain prefs.
+  // Keychain on iOS, Keystore-backed storage on Android.
+  static const _storage = FlutterSecureStorage();
+  static const _tokenKey = 'mjk.token';
+
+  String? _cachedToken;
+
+  Future<String?> get token async =>
+      _cachedToken ??= await _storage.read(key: _tokenKey);
+
+  Future<void> setToken(String? value) async {
+    _cachedToken = value;
+    if (value == null) {
+      await _storage.delete(key: _tokenKey);
+    } else {
+      await _storage.write(key: _tokenKey, value: value);
+    }
+  }
+
+  Future<Map<String, String>> _headers({bool json = true}) async {
+    final t = await token;
+    return {
+      if (json) 'Content-Type': 'application/json',
+      if (t != null) 'Authorization': 'Bearer $t',
+    };
+  }
+
+  Uri _uri(String path, [Map<String, dynamic>? query]) {
+    final cleaned = <String, String>{};
+    query?.forEach((k, v) {
+      if (v != null && '$v'.isNotEmpty) cleaned[k] = '$v';
+    });
+    return Uri.parse('$baseUrl$path').replace(
+      queryParameters: cleaned.isEmpty ? null : cleaned,
+    );
+  }
+
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    final res = await _send(() async =>
+        _client.get(_uri(path, query), headers: await _headers(json: false)));
+    return _decode(res);
+  }
+
+  Future<dynamic> post(String path, {Object? body}) async {
+    final res = await _send(() async => _client.post(
+          _uri(path),
+          headers: await _headers(),
+          body: body == null ? null : jsonEncode(body),
+        ));
+    return _decode(res);
+  }
+
+  Future<dynamic> patch(String path, {Object? body}) async {
+    final res = await _send(() async => _client.patch(
+          _uri(path),
+          headers: await _headers(),
+          body: body == null ? null : jsonEncode(body),
+        ));
+    return _decode(res);
+  }
+
+  Future<dynamic> delete(String path) async {
+    final res = await _send(
+        () async => _client.delete(_uri(path), headers: await _headers()));
+    return _decode(res);
+  }
+
+  /// Multipart upload — used for patient documents and visit photos.
+  Future<dynamic> upload(
+    String path, {
+    required List<File> files,
+    String field = 'file',
+    Map<String, String> fields = const {},
+  }) async {
+    final request = http.MultipartRequest('POST', _uri(path))
+      ..headers.addAll(await _headers(json: false))
+      ..fields.addAll(fields);
+
+    for (final file in files) {
+      request.files.add(await http.MultipartFile.fromPath(field, file.path));
+    }
+
+    final streamed = await request.send().timeout(const Duration(minutes: 2));
+    return _decode(await http.Response.fromStream(streamed));
+  }
+
+  Future<http.Response> _send(Future<http.Response> Function() run) async {
+    try {
+      return await run().timeout(const Duration(seconds: 30));
+    } on SocketException {
+      throw ApiException(0, 'No connection. Check your network and try again.');
+    } on HttpException {
+      throw ApiException(0, 'Could not reach the server.');
+    }
+  }
+
+  dynamic _decode(http.Response res) {
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      if (res.body.isEmpty) return null;
+      return jsonDecode(res.body);
+    }
+
+    var message = 'Request failed (${res.statusCode})';
+    try {
+      final body = jsonDecode(res.body);
+      final raw = body is Map ? body['message'] : null;
+      if (raw is List) {
+        message = raw.join(', ');
+      } else if (raw is String) {
+        message = raw;
+      }
+    } catch (_) {
+      // Non-JSON error body — keep the generic message.
+    }
+    throw ApiException(res.statusCode, message);
+  }
+}

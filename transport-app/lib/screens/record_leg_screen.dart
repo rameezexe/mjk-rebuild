@@ -1,0 +1,477 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:image_cropper/image_cropper.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
+import 'package:signature/signature.dart';
+
+import '../core/api_client.dart';
+import '../core/location.dart';
+import '../core/models.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+
+/// Records one stage of a run: verify location, capture the odometer, the box
+/// temperature, and (at handover) the receiver's signature.
+class RecordLegScreen extends StatefulWidget {
+  const RecordLegScreen({
+    super.key,
+    required this.sample,
+    required this.stage,
+    required this.site,
+  });
+
+  final Sample sample;
+  final Stage stage;
+  final Site? site;
+
+  @override
+  State<RecordLegScreen> createState() => _RecordLegScreenState();
+}
+
+class _RecordLegScreenState extends State<RecordLegScreen> {
+  final _odometer = TextEditingController();
+  final _temperature = TextEditingController();
+  final _ackName = TextEditingController();
+  final _ackDesignation = TextEditingController();
+  final _signature = SignatureController(
+    penStrokeWidth: 2.5,
+    penColor: AppColors.ink,
+  );
+
+  File? _odometerPhoto;
+  File? _boxPhoto;
+
+  Fix? _fix;
+  ArrivalResult? _arrival;
+  bool _checking = false;
+  bool _saving = false;
+  String? _error;
+
+  /// Handover stages need a signature from whoever receives the sample/report.
+  bool get _needsSignature =>
+      widget.stage == Stage.submitToLab ||
+      widget.stage == Stage.submitReportToPoint;
+
+  /// The cold chain matters where the box changes hands.
+  bool get _needsTemperature =>
+      widget.stage == Stage.collectFromPoint ||
+      widget.stage == Stage.submitToLab;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkLocation();
+  }
+
+  @override
+  void dispose() {
+    _odometer.dispose();
+    _temperature.dispose();
+    _ackName.dispose();
+    _ackDesignation.dispose();
+    _signature.dispose();
+    super.dispose();
+  }
+
+  /// The device only supplies a reading — the server decides whether it counts.
+  Future<void> _checkLocation() async {
+    setState(() {
+      _checking = true;
+      _error = null;
+    });
+    try {
+      final location = context.read<LocationService>();
+      final api = context.read<ApiClient>();
+      final fix = await location.currentFix();
+      _fix = fix;
+
+      if (widget.site != null) {
+        final json = await api.post('/transport/arrival-check', body: {
+          'facilityId': widget.site!.hfid,
+          ...fix.toJson(),
+        }) as Map<String, dynamic>;
+        if (!mounted) return;
+        setState(() => _arrival = ArrivalResult.fromJson(json));
+      }
+    } on LocationDenied catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error =
+            'Could not get a location fix. Move into the open and retry.');
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  Future<File?> _capture(String title) async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+      maxWidth: 1800,
+    );
+    if (picked == null) return null;
+    final cropped = await ImageCropper().cropImage(
+      sourcePath: picked.path,
+      uiSettings: [
+        AndroidUiSettings(
+          toolbarTitle: title,
+          toolbarColor: AppColors.accent,
+          toolbarWidgetColor: Colors.white,
+        ),
+        IOSUiSettings(title: title),
+      ],
+    );
+    return cropped == null ? null : File(cropped.path);
+  }
+
+  Future<void> _save({bool override = false}) async {
+    // Everything that needs a BuildContext is read first: the confirmation
+    // dialog below is an async gap, and so is every request after it.
+    final api = context.read<ApiClient>();
+    final location = context.read<LocationService>();
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
+    final needsOverride = _arrival != null && !_arrival!.withinRange;
+    if (needsOverride && !override) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Location not confirmed'),
+          content: Text(
+            '${_arrival!.message}\n\n'
+            'You can still record this stage, but it will be flagged for review.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.warn,
+                minimumSize: const Size(110, 42),
+              ),
+              child: const Text('Record anyway'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      // Re-read position at the moment of saving: the fix from screen-open may
+      // be minutes old by now, and the server rejects stale readings.
+      Fix? fix = _fix;
+      try {
+        fix = await location.currentFix(timeout: const Duration(seconds: 12));
+      } catch (_) {
+        // Fall back to the earlier fix; the server will judge its freshness.
+      }
+
+      await api.post('/transport/samples/${widget.sample.id}/legs', body: {
+        'stage': widget.stage.wire,
+        if (widget.site != null) 'facilityId': widget.site!.hfid,
+        if (_odometer.text.trim().isNotEmpty)
+          'odometerKm': int.tryParse(_odometer.text.trim()),
+        if (_needsTemperature && _temperature.text.trim().isNotEmpty)
+          'temperatureC': double.tryParse(_temperature.text.trim()),
+        if (_ackName.text.trim().isNotEmpty) 'ackName': _ackName.text.trim(),
+        if (_ackDesignation.text.trim().isNotEmpty)
+          'ackDesignation': _ackDesignation.text.trim(),
+        if (fix != null) ...fix.toJson(),
+        'geofenceOverridden': needsOverride,
+      });
+
+      await _uploadPhotos(api);
+
+      // Keep tracking the route while the run continues; stop once delivered.
+      if (widget.stage == Stage.submitReportToPoint) {
+        await location.stopTracking();
+      } else {
+        await location.startTracking(widget.sample.id);
+      }
+
+      if (!mounted) return;
+      navigator.pop(true);
+      messenger.showSnackBar(
+        SnackBar(content: Text('${widget.stage.label} recorded')),
+      );
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _uploadPhotos(ApiClient api) async {
+    final stage = widget.stage.wire;
+    final id = widget.sample.id;
+
+    if (_odometerPhoto != null) {
+      await api.upload('/transport/samples/$id/photos/odometer?stage=$stage',
+          files: [_odometerPhoto!]);
+    }
+    if (_boxPhoto != null) {
+      await api.upload('/transport/samples/$id/photos/box?stage=$stage',
+          files: [_boxPhoto!]);
+    }
+    if (_needsSignature && _signature.isNotEmpty) {
+      final bytes = await _signature.toPngBytes();
+      if (bytes != null) {
+        final file = File(
+          '${Directory.systemTemp.path}/signature-${DateTime.now().millisecondsSinceEpoch}.png',
+        );
+        await file.writeAsBytes(bytes);
+        await api.upload('/transport/samples/$id/photos/signature?stage=$stage',
+            files: [file]);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = _arrival;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.stage.label),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(18),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Text(
+                widget.site?.name ?? widget.sample.qrCode,
+                style: const TextStyle(color: AppColors.inkSoft, fontSize: 13),
+              ),
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton(
+            onPressed: _saving ? null : () => _save(),
+            child: _saving
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : Text('Record ${widget.stage.label.toLowerCase()}'),
+          ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Location verdict comes first: it is the evidence this stage rests on.
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  if (_checking)
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else
+                    Icon(
+                      a == null
+                          ? Icons.my_location
+                          : a.withinRange
+                              ? Icons.verified
+                              : Icons.error_outline,
+                      color: a == null
+                          ? AppColors.inkFaint
+                          : a.withinRange
+                              ? AppColors.ok
+                              : AppColors.warn,
+                    ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _checking
+                              ? 'Checking your location…'
+                              : a?.message ?? 'Location not checked',
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.ink),
+                        ),
+                        if (_fix != null && !_checking)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              'Accurate to ${_fix!.accuracyM.round()} m',
+                              style: const TextStyle(
+                                  fontSize: 11, color: AppColors.inkFaint),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _checking ? null : _checkLocation,
+                    icon: const Icon(Icons.refresh, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            ErrorNote(_error!, onRetry: _checkLocation),
+          ],
+
+          const SizedBox(height: 22),
+          const SectionHeader('Odometer'),
+          _PhotoTile(
+            label: 'Photo of the odometer',
+            file: _odometerPhoto,
+            onTap: () async {
+              final f = await _capture('Crop odometer');
+              if (f != null) setState(() => _odometerPhoto = f);
+            },
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _odometer,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Reading',
+              suffixText: 'KM',
+              helperText: 'Cross-check only — distance is measured by GPS.',
+              helperMaxLines: 2,
+            ),
+          ),
+
+          if (_needsTemperature) ...[
+            const SizedBox(height: 22),
+            const SectionHeader('Sample box'),
+            _PhotoTile(
+              label: 'Photo of the sample box',
+              file: _boxPhoto,
+              onTap: () async {
+                final f = await _capture('Crop sample box');
+                if (f != null) setState(() => _boxPhoto = f);
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _temperature,
+              keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true, signed: true),
+              decoration: const InputDecoration(
+                labelText: 'Temperature',
+                suffixText: '°C',
+                helperText: 'Cold-chain reading from the box.',
+              ),
+            ),
+          ],
+
+          if (_needsSignature) ...[
+            const SizedBox(height: 22),
+            SectionHeader(
+              widget.stage == Stage.submitToLab
+                  ? 'Lab technician acknowledgement'
+                  : 'Receiver acknowledgement',
+            ),
+            TextField(
+              controller: _ackName,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Name'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _ackDesignation,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Designation'),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              height: 170,
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                border: Border.all(color: AppColors.line),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Signature(
+                controller: _signature,
+                backgroundColor: AppColors.surface,
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _signature.clear()),
+                icon: const Icon(Icons.undo, size: 16),
+                label: const Text('Clear signature'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PhotoTile extends StatelessWidget {
+  const _PhotoTile({required this.label, required this.file, required this.onTap});
+
+  final String label;
+  final File? file;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: file == null ? 92 : 190,
+        decoration: BoxDecoration(
+          color: AppColors.muted,
+          border: Border.all(
+            color: file == null ? AppColors.line : AppColors.accent,
+          ),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: file == null
+            ? Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.photo_camera_outlined,
+                      color: AppColors.inkFaint),
+                  const SizedBox(height: 6),
+                  Text(label,
+                      style: const TextStyle(
+                          fontSize: 13, color: AppColors.inkSoft)),
+                ],
+              )
+            : Image.file(file!, fit: BoxFit.cover, width: double.infinity),
+      ),
+    );
+  }
+}

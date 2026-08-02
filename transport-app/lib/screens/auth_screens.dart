@@ -1,0 +1,322 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../core/api_client.dart';
+import '../core/auth.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+
+class SignInScreen extends StatefulWidget {
+  const SignInScreen({super.key});
+
+  @override
+  State<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends State<SignInScreen> {
+  final _form = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+
+  bool _registering = false;
+  bool _busy = false;
+  bool _obscure = true;
+  String? _error;
+
+  /// Also covers first-time claims for accounts migrated from Google sign-in —
+  /// the API decides which it is based on whether a password exists.
+  Future<void> _forgotPassword() async {
+    final controller = TextEditingController(text: _email.text);
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Set or reset password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Enter your email and we will send a link to set a new password. '
+              'If your account was moved over from the old app, use this to '
+              'choose a password for the first time.',
+              style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              decoration: const InputDecoration(labelText: 'Email'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(minimumSize: const Size(90, 42)),
+            child: const Text('Send link'),
+          ),
+        ],
+      ),
+    );
+
+    if (send != true || !mounted) return;
+
+    final api = context.read<ApiClient>();
+    try {
+      final res = await api.post('/auth/forgot-password',
+          body: {'email': controller.text.trim()}) as Map<String, dynamic>;
+      if (mounted) await showMessage(context, res['message'] as String);
+    } on ApiException catch (e) {
+      if (mounted) await showMessage(context, e.message);
+    }
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    final auth = context.read<AuthController>();
+    try {
+      if (_registering) {
+        await auth.register(
+          name: _name.text,
+          email: _email.text,
+          password: _password.text,
+        );
+      } else {
+        await auth.signIn(_email.text, _password.text);
+      }
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (_) {
+      setState(() => _error = 'Something went wrong. Please try again.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text(
+                          'M',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'MJK Transport',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _registering
+                          ? 'Create an account to get started'
+                          : 'Sign in to start your run',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.inkSoft),
+                    ),
+                    const SizedBox(height: 28),
+
+                    if (_registering) ...[
+                      TextFormField(
+                        controller: _name,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(labelText: 'Full name'),
+                        validator: (v) => (v == null || v.trim().length < 2)
+                            ? 'Enter your name'
+                            : null,
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+
+                    TextFormField(
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      decoration: const InputDecoration(labelText: 'Email'),
+                      validator: (v) => (v == null || !v.contains('@'))
+                          ? 'Enter a valid email'
+                          : null,
+                    ),
+                    const SizedBox(height: 14),
+
+                    TextFormField(
+                      controller: _password,
+                      obscureText: _obscure,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            color: AppColors.inkFaint,
+                          ),
+                          onPressed: () => setState(() => _obscure = !_obscure),
+                        ),
+                      ),
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Enter your password';
+                        if (_registering && v.length < 8) {
+                          return 'Use at least 8 characters';
+                        }
+                        return null;
+                      },
+                    ),
+
+                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      ErrorNote(_error!),
+                    ],
+
+                    const SizedBox(height: 22),
+                    FilledButton(
+                      onPressed: _busy ? null : _submit,
+                      child: _busy
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(_registering ? 'Create account' : 'Sign in'),
+                    ),
+                    const SizedBox(height: 10),
+                    if (!_registering)
+                      TextButton(
+                        onPressed: _busy ? null : _forgotPassword,
+                        child: const Text(
+                          'Forgot password?',
+                          style: TextStyle(color: AppColors.accent),
+                        ),
+                      ),
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() {
+                                _registering = !_registering;
+                                _error = null;
+                              }),
+                      child: Text(
+                        _registering
+                            ? 'I already have an account'
+                            : 'Create an account',
+                        style: const TextStyle(color: AppColors.accent),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'New accounts need administrator approval before first sign in.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.inkFaint, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when the account exists but an admin has not approved it yet — the same
+/// gate the old app had, but saying clearly what happens next.
+class PendingApprovalScreen extends StatelessWidget {
+  const PendingApprovalScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthController>();
+
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(Icons.hourglass_top_rounded,
+                  size: 48, color: AppColors.warn),
+              const SizedBox(height: 18),
+              const Text(
+                'Waiting for approval',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                auth.pendingEmail == null
+                    ? 'An administrator needs to approve your account before you can sign in.'
+                    : 'An administrator needs to approve ${auth.pendingEmail} before you can sign in. '
+                        'You will be able to sign in as soon as that is done.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.inkSoft, height: 1.4),
+              ),
+              const SizedBox(height: 28),
+              OutlinedButton(
+                onPressed: () => context.read<AuthController>().backToSignIn(),
+                child: const Text('Back to sign in'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

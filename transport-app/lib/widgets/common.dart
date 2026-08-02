@@ -1,0 +1,202 @@
+import 'package:flutter/material.dart';
+
+import '../theme.dart';
+
+/// Small pill used for statuses and counts.
+class StatusPill extends StatelessWidget {
+  const StatusPill(this.label, {super.key, this.tone = ChipTone.neutral, this.icon});
+
+  final String label;
+  final ChipTone tone;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = switch (tone) {
+      ChipTone.ok => (AppColors.okSoft, AppColors.ok),
+      ChipTone.warn => (AppColors.warnSoft, AppColors.warn),
+      ChipTone.danger => (AppColors.dangerSoft, AppColors.danger),
+      ChipTone.accent => (AppColors.accentSoft, AppColors.accent),
+      ChipTone.neutral => (AppColors.muted, AppColors.inkSoft),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: fg),
+            const SizedBox(width: 4),
+          ],
+          // Nikshay status strings are long ("Contact Tracing form Not
+          // Updated") — let the label shrink instead of overflowing the card.
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+enum ChipTone { neutral, ok, warn, danger, accent }
+
+/// Nikshay follow-up fields are free text; "Not Updated" is the pending marker.
+class FollowUpChip extends StatelessWidget {
+  const FollowUpChip(this.value, {super.key});
+
+  final String? value;
+
+  @override
+  Widget build(BuildContext context) {
+    if (value == null || value!.isEmpty) {
+      return const Text('—', style: TextStyle(color: AppColors.inkFaint));
+    }
+    final pending = value!.toLowerCase().contains('not updated');
+    return Flexible(
+      child: StatusPill(
+        value!,
+        tone: pending ? ChipTone.warn : ChipTone.ok,
+        icon: pending ? Icons.error_outline : Icons.check_circle_outline,
+      ),
+    );
+  }
+}
+
+class EmptyState extends StatelessWidget {
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.hint,
+    this.action,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? hint;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 40, color: AppColors.inkFaint),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.ink,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (hint != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                hint!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.inkSoft, fontSize: 14),
+              ),
+            ],
+            if (action != null) const SizedBox(height: 16),
+            ?action,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ErrorNote extends StatelessWidget {
+  const ErrorNote(this.message, {super.key, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.dangerSoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            message,
+            style: const TextStyle(color: AppColors.danger, fontSize: 14),
+          ),
+          if (onRetry != null)
+            TextButton(
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 32),
+              ),
+              child: const Text('Try again'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class SectionHeader extends StatelessWidget {
+  const SectionHeader(this.title, {super.key, this.trailing});
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title.toUpperCase(),
+              style: const TextStyle(
+                color: AppColors.inkSoft,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> showMessage(BuildContext context, String message) async {
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
