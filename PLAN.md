@@ -299,6 +299,39 @@ ask the user before adding new UX features. Deploy target: AWS, ~100 concurrent 
       A stale `postmaster.pid` after a reboot blocks startup; check the PID is really
       Postgres before clearing it.
 
+18. **Demo deployment prepared — BLOCKED ON AWS PERMISSIONS (2026-08-02).**
+    User decided: **demo runs on generated fake data, no domain**, real migration
+    happens only after NGO approval.
+    - **`prisma/seed-demo.ts`** — a full invented dataset (refuses to run without
+      `DEMO_SEED=1` because it wipes everything; fixed RNG seed so re-runs are
+      identical). 8 wards, 2 admins + 8 staff + 3 couriers + 2 pending approvals,
+      96 facilities (60% with coordinates — the rest await first arrival, matching
+      the real state), 177 patients, 177 documents with real placeholder JPEGs on
+      disk, 35 visits, 25 tasks, 36 transport runs with GPS tracks and 18
+      deliberately failed location checks so the verification trail has content.
+      One patient in an unmapped district (SION) keeps the regions warning honest.
+      Local DB: **`mjk_demo`**, `STORAGE_DIR=./storage-demo`.
+    - **`deploy/`** — provision.sh (Ubuntu 24.04: Node 22, PM2, nginx, Postgres,
+      certbot, ufw; generates .env with a fresh JWT secret), nginx.conf,
+      deploy.sh, ecosystem.config.js, README.md runbook.
+    - **No domain → `<dashed-ip>.nip.io`.** nip.io resolves the name to the IP, so
+      Let's Encrypt issues a real cert and the demo is HTTPS from day one. Needs an
+      **Elastic IP**: the APKs compile `API_BASE` in, so a changing IP means
+      reinstalling on every tester's phone.
+    - **admin-web is now `output: 'export'`** + `trailingSlash` (nginx try_files).
+    - **CI/CD**: `.github/workflows/deploy.yml` — push to main → typecheck, build,
+      rsync, `prisma migrate deploy`, `pm2 startOrReload`, smoke test. Known-hosts
+      is pinned, not keyscanned. **CI does not cover the Flutter apps** — a
+      sideloaded APK never auto-updates.
+    - **Git repo initialised** (359 files, first commit). `.gitignore` excludes
+      `export/dump|full|samples` — 26 MB of REAL patient records that must never
+      be pushed. Verified: 0 such files tracked, no secrets in the staged content.
+    - **BLOCKER: `mjk-app-user` has S3 only.** `aws ec2 describe-regions` →
+      AccessDenied, same for rds/iam. Nothing can be provisioned until that user
+      gets EC2 rights (or a console session does it). Also: default region is
+      **eu-north-1**; the demo should be **ap-south-1** (Mumbai).
+    - Cost estimate: t3.small + 30 GB gp3 + EIP ≈ **$18/mo** in ap-south-1.
+
 ## Next up 🔨 (in order)
 
 ### Phase B leftover — ASK USER
@@ -308,7 +341,9 @@ ask the user before adding new UX features. Deploy target: AWS, ~100 concurrent 
 ### Phase E — Next.js admin frontend — ALL PAGES BUILT (2026-08-01)
 Location: `~/mjk-rebuild/admin-web` (Next 16, React 19, Tailwind 4, static-export safe).
 Run: API `cd ~/mjk-rebuild/api && npm run start:prod` (:3000);
-UI `cd ~/mjk-rebuild/admin-web && npx next start -p 3100`.
+UI `cd ~/mjk-rebuild/admin-web && npx next build && npx serve out -p 3100 -s`
+(**`next start` no longer works** — `output: 'export'` is on as of 2026-08-02;
+use `next dev` while developing).
 Screenshots: `node shots.mjs` / `shots3.mjs` with SHOT_DIR set (playwright installed).
 
 Pages: login, dashboard (action-queue first), patients (search + slide-over + doc
