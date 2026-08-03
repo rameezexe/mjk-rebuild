@@ -39,7 +39,6 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
     penColor: AppColors.ink,
   );
 
-  UploadFile? _odometerPhoto;
   UploadFile? _boxPhoto;
 
   Fix? _fix;
@@ -231,10 +230,6 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
     final stage = widget.stage.wire;
     final id = widget.sample.id;
 
-    if (_odometerPhoto != null) {
-      await api.uploadBytes('/transport/samples/$id/photos/odometer?stage=$stage',
-          files: [_odometerPhoto!]);
-    }
     if (_boxPhoto != null) {
       await api.uploadBytes('/transport/samples/$id/photos/box?stage=$stage',
           files: [_boxPhoto!]);
@@ -352,16 +347,14 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
           ],
 
           const SizedBox(height: 22),
+          const SectionHeader('Position'),
+          // Replaces the old odometer photo. A photo of a dial proves a number
+          // was displayed, not where the courier was; the fix below is what the
+          // server actually checks and what the distance is billed from.
+          _FixDetails(fix: _fix, arrival: a, onRecheck: _checking ? null : _checkLocation),
+
+          const SizedBox(height: 22),
           const SectionHeader('Odometer'),
-          _PhotoTile(
-            label: 'Photo of the odometer',
-            file: _odometerPhoto,
-            onTap: () async {
-              final f = await _capture('Crop odometer');
-              if (f != null) setState(() => _odometerPhoto = f);
-            },
-          ),
-          const SizedBox(height: 10),
           TextField(
             controller: _odometer,
             keyboardType: TextInputType.number,
@@ -439,6 +432,88 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// The live fix this stage will be recorded with: the numbers the server checks.
+class _FixDetails extends StatelessWidget {
+  const _FixDetails({required this.fix, required this.arrival, this.onRecheck});
+
+  final Fix? fix;
+  final ArrivalResult? arrival;
+  final VoidCallback? onRecheck;
+
+  @override
+  Widget build(BuildContext context) {
+    if (fix == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Waiting for a location fix…',
+                  style: TextStyle(color: AppColors.inkSoft, fontSize: 14),
+                ),
+              ),
+              if (onRecheck != null)
+                TextButton(onPressed: onRecheck, child: const Text('Retry')),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final f = fix!;
+    final rows = <List<String>>[
+      ['Coordinates', '${f.latitude.toStringAsFixed(5)}, ${f.longitude.toStringAsFixed(5)}'],
+      ['Accuracy', '±${f.accuracyM.round()} m'],
+      if (arrival?.distanceM != null) ['Distance to site', '${arrival!.distanceM} m'],
+      if (arrival != null && arrival!.siteHasLocation == false)
+        ['This site', 'No location on file — this fix will set it'],
+      ['Taken', TimeOfDay.fromDateTime(f.capturedAt.toLocal()).format(context)],
+    ];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final r in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 118,
+                      child: Text(r[0],
+                          style: const TextStyle(
+                              color: AppColors.inkFaint, fontSize: 12)),
+                    ),
+                    Expanded(
+                      child: Text(r[1],
+                          style: const TextStyle(
+                              color: AppColors.ink, fontSize: 13)),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onRecheck,
+                icon: const Icon(Icons.my_location, size: 16),
+                label: const Text('Check my location again'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

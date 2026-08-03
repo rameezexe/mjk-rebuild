@@ -93,6 +93,12 @@ case "${1:-start}" in
     serve_static field     ppsa/build/web             3200 / -s
     serve_static transport transport-app/build/web    3300 / -s
     serve_static apps      demo-apk                   3400
+    # Localhost-only helper that moves the demo sites to your real position.
+    if [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:3401/)" != "200" ]]; then
+      ( nohup node demo-apk/locate.js > "$LOGS/locate.log" 2>&1 & )
+      sleep 1
+    fi
+    printf '  %-10s up\n' "locate"
 
     # Everything is built against localhost, so the demo does not care whether
     # there is wifi. Anything still pointing at a LAN address would break the
@@ -128,9 +134,11 @@ Ready — everything runs on this laptop, no network needed.
 
   On a real phone   join the same wifi, then open on the phone:
                       http://$(lan_ip):3400        (download + install the apps)
-                    A phone reports its true position, so either pick a site that
-                    still says "No GPS yet" (the first arrival sets it), or run
-                    ./demo.sh relocate <lat> <lng> to bring the sites to you.
+
+  Use YOUR location  open http://localhost:3401 and click the button once.
+                     It puts a real collection point exactly where you are, and
+                     leaves the rest 1-2 km away so the geofence still fails
+                     when it should. Do this before the demo, not during.
 EOF
     ;;
 
@@ -138,7 +146,8 @@ EOF
     "$PG_BIN/pg_isready" -h localhost -p 5432 >/dev/null 2>&1 \
       && echo "  postgres   up" || echo "  postgres   down"
     for s in "api:3000:/api/auth/me:401" "panel:3100:/login/:200" \
-             "field:3200:/:200" "transport:3300:/:200" "apps:3400:/:200"; do
+             "field:3200:/:200" "transport:3300:/:200" "apps:3400:/:200" \
+             "locate:3401:/:200"; do
       IFS=: read -r label port path want <<< "$s"
       got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:$port$path")
       [[ "$got" == "$want" ]] && printf '  %-10s up\n' "$label" || printf '  %-10s down\n' "$label"
@@ -161,6 +170,7 @@ EOF
   stop)
     pkill -f "node dist/src/main" 2>/dev/null && echo "  api        stopped"
     pkill -f "node_modules/.bin/serve" 2>/dev/null && echo "  web apps   stopped"
+    pkill -f "demo-apk/locate.js" 2>/dev/null && echo "  locate     stopped"
     "$PG_BIN/pg_ctl" -D "$PGDATA" stop -m fast >/dev/null 2>&1 && echo "  postgres   stopped"
     ;;
 

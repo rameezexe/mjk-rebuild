@@ -474,6 +474,21 @@ server, sign out).
 Consider screenshot blocking (old app used flutter_windowmanager) and offline
 queueing for uploads on poor networks. Not built.
 
+### Odometer photo dropped for a position panel (2026-08-03)
+The record-leg screen no longer asks for a photo of the odometer: a picture of a
+dial proves a number was displayed, not where the courier was. In its place a
+**Position** card shows the exact fix the stage will be recorded with —
+coordinates, accuracy, distance to the site, whether the site has a location yet,
+and a "Check my location again" button. The odometer *reading* stays as the
+cross-check; the sample-box photo and the signature are untouched.
+
+`demo-apk/locate.js` (port 3401, localhost only, started by demo.sh) serves a
+one-button page: allow location once and `relocate-demo.ts` moves the demo sites
+to you. It anchors on a real collection point so **that site sits exactly at your
+position** — anchoring on the cluster centroid left the nearest site ~500 m away,
+outside the 300 m geofence, so every arrival check failed and the demo proved
+nothing. The other sites land 1-2 km out, which keeps the failure case honest.
+
 ### Phase F — Migration
 - Full Firestore export (no subcollection scan) → import scripts into Postgres.
 - **PATIENT FILE MIGRATION IS OUT OF SCOPE** — confirmed by the NGO 2026-08-01. The

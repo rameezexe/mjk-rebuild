@@ -40,13 +40,19 @@ async function main() {
     return;
   }
 
-  // Anchor on the current centroid so the whole cluster lands on the target.
-  const centroid = {
-    lat: sites.reduce((a, s) => a + s.latitude!, 0) / sites.length,
-    lng: sites.reduce((a, s) => a + s.longitude!, 0) / sites.length,
-  };
-  const dLat = lat - centroid.lat;
-  const dLng = lng - centroid.lng;
+  // Anchor on one real site rather than the cluster's centre, and put that site
+  // exactly where you are standing. Centring the cluster instead leaves the
+  // nearest site a few hundred metres away — outside the geofence — so the
+  // arrival check would fail at every site and the demo would prove nothing.
+  const anchor = await prisma.facility.findFirst({
+    where: { latitude: { not: null }, type: 'PVTHF' },
+    orderBy: { hfid: 'asc' },
+    select: { hfid: true, name: true, latitude: true, longitude: true },
+  });
+  if (!anchor) throw new Error('No sited collection point to anchor on');
+
+  const dLat = lat - anchor.latitude!;
+  const dLng = lng - anchor.longitude!;
 
   await prisma.$transaction(
     sites.map((s) =>
@@ -65,10 +71,11 @@ async function main() {
   const pings = await prisma.courierPing.deleteMany();
 
   console.log(
-    `Moved ${sites.length} sites to ${lat.toFixed(6)}, ${lng.toFixed(6)} ` +
-      `(cleared ${legs.count} stage positions and ${pings.count} breadcrumbs).`,
+    `Moved ${sites.length} sites (cleared ${legs.count} stage positions and ` +
+      `${pings.count} breadcrumbs).`,
   );
-  console.log('Nearest few sites to that point:');
+  console.log(`You are standing at: ${anchor.name}  (HFID ${anchor.hfid})`);
+  console.log('Nearest sites to you:');
   const near = await prisma.facility.findMany({
     where: { latitude: { not: null } },
     select: { hfid: true, name: true, latitude: true, longitude: true },
