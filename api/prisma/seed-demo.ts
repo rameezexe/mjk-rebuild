@@ -262,7 +262,13 @@ async function main() {
 
   /* ---------------------------------------------------------- facilities */
   const NAME_A = ['Sunrise', 'Shree', 'Aastha', 'City', 'Nova', 'Prime', 'Care', 'Asha'];
-  const NAME_B = ['Clinic', 'Diagnostics', 'Health Centre', 'Chemist', 'Polyclinic', 'Lab'];
+  // The suffix follows the facility type, so a collection point is not called
+  // "Lab" — during a demo that reads as a mistake in the data.
+  const NAME_B: Record<string, string[]> = {
+    PVTHF: ['Clinic', 'Polyclinic', 'Health Centre', 'Nursing Home'],
+    PVTLAB: ['Lab', 'Diagnostics', 'Diagnostic Centre', 'Pathology'],
+    PVTCHEM: ['Chemist', 'Medical Stores', 'Pharmacy'],
+  };
   let hfid = 700001;
   const facilities: {
     hfid: number;
@@ -272,19 +278,35 @@ async function main() {
     lng: number;
   }[] = [];
 
+  // Two sites with the same name in the same ward is a live-demo trap: you
+  // search, get two identical rows, and pick the wrong one.
+  const usedNames = new Set<string>();
   for (const w of WARDS) {
     for (let i = 0; i < 12; i++) {
       const type = FACILITY_TYPES[i % 3]!;
+      let name = '';
+      for (let tries = 0; tries < 40; tries++) {
+        name = `${pick(NAME_A)} ${pick(NAME_B[type]!)}, ${w.name}`.toUpperCase();
+        if (!usedNames.has(name)) break;
+      }
+      usedNames.add(name);
+
       const pos = jitter(w.lat, w.lng, 3500);
       // Only sites a courier has already visited have coordinates — the rest are
       // waiting on first arrival, which is exactly the real state of the data.
-      const known = chance(0.6);
+      //
+      // Dadar is the ward the demo script walks through, so its first three
+      // sites are pinned rather than left to chance: a collection point and a
+      // lab that both verify, and a second collection point with no location so
+      // the "first arrival sets it" behaviour can be shown.
+      const known =
+        w.name === 'Dadar' && i < 4 ? i < 2 : w.name === 'Dadar' && i === 3 ? false : chance(0.6);
       await prisma.facility.create({
         data: {
           hfid,
           // Locality in the name, as the real registry does — it also keeps
           // "CITY LAB" in two wards from looking like the same site.
-          name: `${pick(NAME_A)} ${pick(NAME_B)}, ${w.name}`.toUpperCase(),
+          name,
           address: `${int(1, 120)}, ${pick(NAME_A)} Road, ${w.name}`,
           contact: phone(),
           type,
