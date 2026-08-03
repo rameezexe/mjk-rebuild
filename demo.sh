@@ -5,6 +5,7 @@
 #   ./demo.sh start     bring everything up and print the URLs
 #   ./demo.sh status    what is running
 #   ./demo.sh stop      shut it all down
+#   ./demo.sh build     rebuild the panel + both apps after code changes
 #   ./demo.sh reseed    reset the demo data back to its original state
 #
 # Uses the mjk_demo database (generated fake data). Never touches mjk_migrate,
@@ -55,18 +56,24 @@ start_api() {
   echo "  api        FAILED — see $LOGS/api.log"
 }
 
-start_web() {
-  if [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:3100/login/)" == "200" ]]; then
-    echo "  panel      already running"
+# Serve a directory of static files and wait for it to answer.
+serve_static() {
+  local label=$1 dir=$2 port=$3 path=${4:-/}
+  if [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:$port$path")" == "200" ]]; then
+    printf '  %-10s already running\n' "$label"
     return
   fi
-  ( cd admin-web && nohup npx serve out -p 3100 -s > "$LOGS/web.log" 2>&1 & )
-  for _ in $(seq 30); do
+  if [[ ! -d "$dir" ]]; then
+    printf '  %-10s NOT BUILT — see ./demo.sh build\n' "$label"
+    return
+  fi
+  ( nohup npx serve "$dir" -p "$port" -s > "$LOGS/$label.log" 2>&1 & )
+  for _ in $(seq 40); do
     sleep 0.5
-    [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:3100/login/)" == "200" ]] \
-      && { echo "  panel      started"; return; }
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:$port$path")" == "200" ]] \
+      && { printf '  %-10s started\n' "$label"; return; }
   done
-  echo "  panel      FAILED — see $LOGS/web.log"
+  printf '  %-10s FAILED — see %s/%s.log\n' "$label" "$LOGS" "$label"
 }
 
 case "${1:-start}" in
@@ -74,46 +81,69 @@ case "${1:-start}" in
     echo "Starting…"
     start_postgres || exit 1
     start_api
-    start_web
+    serve_static panel     admin-web/out              3100 /login/
+    serve_static field     ppsa/build/web             3200
+    serve_static transport transport-app/build/web    3300
 
-    ip=$(lan_ip)
-    # The panel is built with the API URL baked in, so if the laptop moved to a
-    # different network the build is pointing somewhere that no longer exists.
-    baked=$(grep -rho "http://[0-9.]*:3000/api" admin-web/out/_next/static/chunks/*.js 2>/dev/null | head -1)
-    if [[ -n "$ip" && "$baked" != "http://$ip:3000/api" ]]; then
+    # Everything is built against localhost, so the demo does not care whether
+    # there is wifi. Anything still pointing at a LAN address would break the
+    # moment the laptop changes network, so say so.
+    stale=$(grep -rhoE "http://192\.168\.[0-9.]+:3000/api" \
+      admin-web/out/_next/static/chunks/*.js 2>/dev/null | head -1)
+    [[ -n "$stale" ]] && {
       echo
-      echo "  ⚠  The panel was built for ${baked:-<unknown>} but this laptop is now $ip."
-      echo "     Rebuild before demoing:"
-      echo "       cd admin-web && NEXT_PUBLIC_API_BASE=\"http://$ip:3000/api\" npx next build"
-      echo "     The phone apps also point at the old address and need rebuilding."
-    fi
+      echo "  ⚠  The panel is built for $stale, not localhost. Rebuild:"
+      echo "       cd admin-web && NEXT_PUBLIC_API_BASE=http://localhost:3000/api npx next build"
+    }
 
     cat <<EOF
 
-Ready.
+Ready — everything runs on this laptop, no network needed.
 
-  On this laptop     http://localhost:3100
-  From a phone       http://$ip:3100        (same wifi)
+  Admin panel        http://localhost:3100
+  MJK Field  (PPSA)  http://localhost:3200
+  MJK Transport      http://localhost:3300
 
   Admin      priya.desai@demo.mjkngo.in
-  Staff      sneha.iyer@demo.mjkngo.in     (sees one ward only)
+  Staff      sneha.iyer@demo.mjkngo.in     (sees Dadar only)
   Courier    ananya.mehta.courier@demo.mjkngo.in
   Password   MjkDemo2026!
 
-  Phone apps: ~/Downloads/MJK-Field.apk and MJK-Transport.apk
+  For the GPS demo, set Chrome's location once:
+    DevTools (⌥⌘I) > ⋮ > More tools > Sensors > Location > Other…
+    19.030687, 72.855729   (CARE POLYCLINIC, DADAR)
+
+  Real phones: ~/Downloads/*.apk, same wifi, API at http://$(lan_ip):3000
 EOF
     ;;
 
   status)
     "$PG_BIN/pg_isready" -h localhost -p 5432 >/dev/null 2>&1 \
       && echo "  postgres   up" || echo "  postgres   down"
-    echo "  api        $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:3000/api/auth/me | grep -q 401 && echo up || echo down)"
-    echo "  panel      $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://localhost:3100/login/ | grep -q 200 && echo up || echo down)"
+    for s in "api:3000:/api/auth/me:401" "panel:3100:/login/:200" \
+             "field:3200:/:200" "transport:3300:/:200"; do
+      IFS=: read -r label port path want <<< "$s"
+      got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:$port$path")
+      [[ "$got" == "$want" ]] && printf '  %-10s up\n' "$label" || printf '  %-10s down\n' "$label"
+    done
+    ;;
+
+  build)
+    # Rebuild all three front-ends against localhost. Only needed after code
+    # changes — the checked-in builds are already correct.
+    export PATH="$PATH:$HOME/development/flutter/bin"
+    ( cd admin-web && NEXT_PUBLIC_API_BASE=http://localhost:3000/api npx next build )
+    ( cd api && npm run build )
+    for app in ppsa transport-app; do
+      ( cd "$app" && flutter build web --release \
+          --dart-define=API_BASE=http://localhost:3000/api )
+    done
+    echo "Built. Run ./demo.sh stop && ./demo.sh start"
     ;;
 
   stop)
     pkill -f "node dist/src/main" 2>/dev/null && echo "  api        stopped"
-    pkill -f "serve out" 2>/dev/null && echo "  panel      stopped"
+    pkill -f "node_modules/.bin/serve" 2>/dev/null && echo "  web apps   stopped"
     "$PG_BIN/pg_ctl" -D "$PGDATA" stop -m fast >/dev/null 2>&1 && echo "  postgres   stopped"
     ;;
 
@@ -126,7 +156,7 @@ EOF
     ;;
 
   *)
-    echo "usage: ./demo.sh [start|status|stop|reseed]" >&2
+    echo "usage: ./demo.sh [start|status|stop|build|reseed]" >&2
     exit 1
     ;;
 esac

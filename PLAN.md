@@ -333,6 +333,24 @@ ask the user before adding new UX features. Deploy target: AWS, ~100 concurrent 
     - Cost estimate: t3.small + 30 GB gp3 + EIP ≈ **$18/mo** in ap-south-1.
 
 ### Running the demo on the laptop (2026-08-03)
+**All three front-ends run locally with no network at all** — the two Flutter
+apps are built for **web** (`flutter build web`, Chrome target) and served as
+static files, so the NGO sees the real apps in a browser window without phones,
+emulators or wifi. `transport-app` had no web target; `flutter create
+--platforms=web .` added one. All deps (geolocator, mobile_scanner, signature,
+image_picker) work on web.
+- Ports: panel 3100, MJK Field 3200, MJK Transport 3300. API base is
+  **http://localhost:3000/api** in every build — nothing depends on the LAN IP.
+- **GPS on web**: the browser reports the laptop's real position, which is
+  nowhere near the seeded Mumbai facilities, so every arrival check would fail.
+  Set Chrome DevTools > Sensors > Location to **19.030687, 72.855729**
+  (CARE POLYCLINIC, DADAR) and the geofence passes. Verified end to end under
+  playwright: signing in, the site list, and an arrival that saved the site's
+  coordinates ("Location saved for this site") all work in the browser.
+- The APKs in ~/Downloads still point at the LAN IP (192.168.29.73) and are the
+  fallback for demoing on a real phone.
+
+
 `./demo.sh start|status|stop|reseed` — brings up Postgres, the API (on **mjk_demo**
 with `STORAGE_DIR=./storage-demo`) and the static panel on :3100, then prints the
 URLs and the demo logins. It clears a stale `postmaster.pid` automatically and
