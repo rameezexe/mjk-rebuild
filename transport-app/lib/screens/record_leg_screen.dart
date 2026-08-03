@@ -103,10 +103,12 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
       _fix = fix;
 
       if (widget.site != null) {
-        final json = await api.post('/transport/arrival-check', body: {
-          'facilityId': widget.site!.hfid,
-          ...fix.toJson(),
-        }) as Map<String, dynamic>;
+        final json =
+            await api.post(
+                  '/transport/arrival-check',
+                  body: {'facilityId': widget.site!.hfid, ...fix.toJson()},
+                )
+                as Map<String, dynamic>;
         if (!mounted) return;
         setState(() => _arrival = ArrivalResult.fromJson(json));
       }
@@ -116,8 +118,10 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _error =
-            'Could not get a location fix. Move into the open and retry.');
+        setState(
+          () => _error =
+              'Could not get a location fix. Move into the open and retry.',
+        );
       }
     } finally {
       if (mounted) setState(() => _checking = false);
@@ -137,8 +141,10 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
     // image_cropper needs platform views that the web build does not carry, so
     // on web the photo is used as taken.
     if (kIsWeb) {
-      return UploadFile('${title.toLowerCase().replaceAll(' ', '-')}.jpg',
-          await picked.readAsBytes());
+      return UploadFile(
+        '${title.toLowerCase().replaceAll(' ', '-')}.jpg',
+        await picked.readAsBytes(),
+      );
     }
 
     final cropped = await ImageCropper().cropImage(
@@ -153,7 +159,10 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
       ],
     );
     if (cropped == null) return null;
-    return UploadFile(cropped.path.split('/').last, await cropped.readAsBytes());
+    return UploadFile(
+      cropped.path.split('/').last,
+      await cropped.readAsBytes(),
+    );
   }
 
   Future<void> _save({bool override = false}) async {
@@ -208,19 +217,22 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
         // Fall back to the earlier fix; the server will judge its freshness.
       }
 
-      await api.post('/transport/samples/${widget.sample.id}/legs', body: {
-        'stage': widget.stage.wire,
-        if (widget.site != null) 'facilityId': widget.site!.hfid,
-        if (_odometer.text.trim().isNotEmpty)
-          'odometerKm': int.tryParse(_odometer.text.trim()),
-        if (_needsTemperature && _temperature.text.trim().isNotEmpty)
-          'temperatureC': double.tryParse(_temperature.text.trim()),
-        if (_ackName.text.trim().isNotEmpty) 'ackName': _ackName.text.trim(),
-        if (_ackDesignation.text.trim().isNotEmpty)
-          'ackDesignation': _ackDesignation.text.trim(),
-        if (fix != null) ...fix.toJson(),
-        'geofenceOverridden': needsOverride,
-      });
+      await api.post(
+        '/transport/samples/${widget.sample.id}/legs',
+        body: {
+          'stage': widget.stage.wire,
+          if (widget.site != null) 'facilityId': widget.site!.hfid,
+          if (_odometer.text.trim().isNotEmpty)
+            'odometerKm': int.tryParse(_odometer.text.trim()),
+          if (_needsTemperature && _temperature.text.trim().isNotEmpty)
+            'temperatureC': double.tryParse(_temperature.text.trim()),
+          if (_ackName.text.trim().isNotEmpty) 'ackName': _ackName.text.trim(),
+          if (_ackDesignation.text.trim().isNotEmpty)
+            'ackDesignation': _ackDesignation.text.trim(),
+          if (fix != null) ...fix.toJson(),
+          'geofenceOverridden': needsOverride,
+        },
+      );
 
       await _uploadPhotos(api);
 
@@ -248,15 +260,18 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
     final id = widget.sample.id;
 
     if (_boxPhoto != null) {
-      await api.uploadBytes('/transport/samples/$id/photos/box?stage=$stage',
-          files: [_boxPhoto!]);
+      await api.uploadBytes(
+        '/transport/samples/$id/photos/box?stage=$stage',
+        files: [_boxPhoto!],
+      );
     }
     if (_needsSignature && _signature.isNotEmpty) {
       final bytes = await _signedPanelBytes();
       if (bytes != null) {
         await api.uploadBytes(
-            '/transport/samples/$id/photos/signature?stage=$stage',
-            files: [UploadFile('signature.png', bytes)]);
+          '/transport/samples/$id/photos/signature?stage=$stage',
+          files: [UploadFile('signature.png', bytes)],
+        );
       }
     }
   }
@@ -288,221 +303,226 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: Text(
                 widget.site?.name ?? widget.sample.qrCode,
-                style: const TextStyle(color: AppColors.inkSoft, fontSize: 13),
+                // Sits on the blue bar now, so it needs light ink.
+                style: const TextStyle(color: Colors.white70, fontSize: 13),
               ),
             ),
           ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton(
-            onPressed: _saving ? null : () => _save(),
-            child: _saving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : Text('Record ${widget.stage.label.toLowerCase()}'),
-          ),
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          // Location verdict comes first: it is the evidence this stage rests on.
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  if (_checking)
-                    const SizedBox(
+      // The sheet is light; without a matching backdrop the action bar would
+      // float on blue and stop reading as a button.
+      bottomNavigationBar: Container(
+        color: AppColors.canvas,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: FilledButton(
+              onPressed: _saving ? null : () => _save(),
+              child: _saving
+                  ? const SizedBox(
                       width: 20,
                       height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
-                  else
-                    Icon(
-                      a == null
-                          ? Icons.my_location
-                          : a.withinRange
-                              ? Icons.verified
-                              : Icons.error_outline,
-                      color: a == null
-                          ? AppColors.inkFaint
-                          : a.withinRange
-                              ? AppColors.ok
-                              : AppColors.warn,
-                    ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _checking
-                              ? 'Checking your location…'
-                              : a?.message ?? 'Location not checked',
-                          style: const TextStyle(
-                              fontSize: 13, color: AppColors.ink),
-                        ),
-                        if (_fix != null && !_checking)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              'Accurate to ${_fix!.accuracyM.round()} m',
-                              style: const TextStyle(
-                                  fontSize: 11, color: AppColors.inkFaint),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: _checking ? null : _checkLocation,
-                    icon: const Icon(Icons.refresh, size: 20),
-                  ),
-                ],
-              ),
+                  : Text('Record ${widget.stage.label.toLowerCase()}'),
             ),
           ),
-
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            ErrorNote(_error!, onRetry: _checkLocation),
-          ],
-
-          const SizedBox(height: 22),
-          const SectionHeader('Position'),
-          // Replaces the old odometer photo. A photo of a dial proves a number
-          // was displayed, not where the courier was; the fix below is what the
-          // server actually checks and what the distance is billed from.
-          _FixDetails(fix: _fix, arrival: a, onRecheck: _checking ? null : _checkLocation),
-
-          const SizedBox(height: 22),
-          const SectionHeader('Odometer'),
-          TextField(
-            controller: _odometer,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Reading',
-              suffixText: 'KM',
-              helperText: 'Cross-check only — distance is measured by GPS.',
-              helperMaxLines: 2,
-            ),
-          ),
-
-          if (_needsTemperature) ...[
-            const SizedBox(height: 22),
-            const SectionHeader('Sample box'),
-            _PhotoTile(
-              label: 'Photo of the sample box',
-              file: _boxPhoto,
-              onTap: () async {
-                final f = await _capture('Crop sample box');
-                if (f != null) setState(() => _boxPhoto = f);
-              },
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _temperature,
-              keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true, signed: true),
-              decoration: const InputDecoration(
-                labelText: 'Temperature',
-                suffixText: '°C',
-                helperText: 'Cold-chain reading from the box.',
-              ),
-            ),
-          ],
-
-          if (_needsSignature) ...[
-            const SizedBox(height: 22),
-            SectionHeader(
-              widget.stage == Stage.submitToLab
-                  ? 'Lab technician acknowledgement'
-                  : 'Receiver acknowledgement',
-            ),
-            TextField(
-              controller: _ackName,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Name'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _ackDesignation,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Designation'),
-            ),
-            const SizedBox(height: 12),
-            RepaintBoundary(
-              key: _signatureBoundary,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border.all(color: AppColors.line),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
+        ),
+      ),
+      backgroundColor: AppColors.accent,
+      body: SheetBody(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            // Location verdict comes first: it is the evidence this stage rests on.
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
                   children: [
-                    SizedBox(
-                      height: 170,
-                      child: Signature(
-                        controller: _signature,
-                        backgroundColor: AppColors.surface,
+                    if (_checking)
+                      const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      Icon(
+                        a == null
+                            ? Icons.my_location
+                            : a.withinRange
+                            ? Icons.verified
+                            : Icons.error_outline,
+                        color: a == null
+                            ? AppColors.inkFaint
+                            : a.withinRange
+                            ? AppColors.ok
+                            : AppColors.warn,
                       ),
-                    ),
-                    Container(
-                      width: double.infinity,
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      decoration: const BoxDecoration(
-                        color: AppColors.muted,
-                        border: Border(
-                          top: BorderSide(color: AppColors.line),
-                        ),
-                      ),
-                      child: Row(
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.schedule,
-                              size: 14, color: AppColors.inkFaint),
-                          const SizedBox(width: 6),
                           Text(
-                            DateFormat('d MMM yyyy, h:mm:ss a').format(_now),
+                            _checking
+                                ? 'Checking your location…'
+                                : a?.message ?? 'Location not checked',
                             style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
                               color: AppColors.ink,
-                              fontFeatures: [ui.FontFeature.tabularFigures()],
                             ),
                           ),
-                          const Spacer(),
-                          Text(
-                            'Signed at',
-                            style: const TextStyle(
-                                fontSize: 11, color: AppColors.inkFaint),
-                          ),
+                          if (_fix != null && !_checking)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                'Accurate to ${_fix!.accuracyM.round()} m',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.inkFaint,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      onPressed: _checking ? null : _checkLocation,
+                      icon: const Icon(Icons.refresh, size: 20),
                     ),
                   ],
                 ),
               ),
             ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => setState(() => _signature.clear()),
-                icon: const Icon(Icons.undo, size: 16),
-                label: const Text('Clear signature'),
+
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              ErrorNote(_error!, onRetry: _checkLocation),
+            ],
+
+            const SizedBox(height: 22),
+            const SectionHeader('Position'),
+            // Replaces the old odometer photo. A photo of a dial proves a number
+            // was displayed, not where the courier was; the fix below is what the
+            // server actually checks and what the distance is billed from.
+            _FixDetails(
+              fix: _fix,
+              arrival: a,
+              onRecheck: _checking ? null : _checkLocation,
+            ),
+
+            const SizedBox(height: 22),
+            const SectionHeader('Odometer'),
+            TextField(
+              controller: _odometer,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Reading',
+                suffixText: 'KM',
+                helperText: 'Cross-check only — distance is measured by GPS.',
+                helperMaxLines: 2,
               ),
             ),
+
+            if (_needsTemperature) ...[
+              const SizedBox(height: 22),
+              const SectionHeader('Sample box'),
+              _PhotoTile(
+                label: 'Photo of the sample box',
+                file: _boxPhoto,
+                onTap: () async {
+                  final f = await _capture('Crop sample box');
+                  if (f != null) setState(() => _boxPhoto = f);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _temperature,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                  signed: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Temperature',
+                  suffixText: '°C',
+                  helperText: 'Cold-chain reading from the box.',
+                ),
+              ),
+            ],
+
+            if (_needsSignature) ...[
+              const SizedBox(height: 22),
+              SectionHeader(
+                widget.stage == Stage.submitToLab
+                    ? 'Lab technician acknowledgement'
+                    : 'Receiver acknowledgement',
+              ),
+              TextField(
+                controller: _ackName,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _ackDesignation,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Designation'),
+              ),
+              const SizedBox(height: 12),
+              RepaintBoundary(
+                key: _signatureBoundary,
+                child: Container(
+                  height: 190,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border.all(color: AppColors.line),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Signature(
+                          controller: _signature,
+                          backgroundColor: AppColors.surface,
+                        ),
+                      ),
+                      // Bottom-right, inside the pad — where the old app printed
+                      // it, and captured with the strokes so the two cannot be
+                      // separated afterwards.
+                      Positioned(
+                        right: 10,
+                        bottom: 8,
+                        child: Text(
+                          DateFormat('dd-MM-yyyy  hh:mm a').format(_now),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.inkSoft,
+                            fontFeatures: [ui.FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _signature.clear()),
+                  icon: const Icon(Icons.undo, size: 16),
+                  label: const Text('Clear signature'),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -540,9 +560,13 @@ class _FixDetails extends StatelessWidget {
 
     final f = fix!;
     final rows = <List<String>>[
-      ['Coordinates', '${f.latitude.toStringAsFixed(5)}, ${f.longitude.toStringAsFixed(5)}'],
+      [
+        'Coordinates',
+        '${f.latitude.toStringAsFixed(5)}, ${f.longitude.toStringAsFixed(5)}',
+      ],
       ['Accuracy', '±${f.accuracyM.round()} m'],
-      if (arrival?.distanceM != null) ['Distance to site', '${arrival!.distanceM} m'],
+      if (arrival?.distanceM != null)
+        ['Distance to site', '${arrival!.distanceM} m'],
       if (arrival != null && arrival!.siteHasLocation == false)
         ['This site', 'No location on file — this fix will set it'],
       ['Taken', TimeOfDay.fromDateTime(f.capturedAt.toLocal()).format(context)],
@@ -562,14 +586,22 @@ class _FixDetails extends StatelessWidget {
                   children: [
                     SizedBox(
                       width: 118,
-                      child: Text(r[0],
-                          style: const TextStyle(
-                              color: AppColors.inkFaint, fontSize: 12)),
+                      child: Text(
+                        r[0],
+                        style: const TextStyle(
+                          color: AppColors.inkFaint,
+                          fontSize: 12,
+                        ),
+                      ),
                     ),
                     Expanded(
-                      child: Text(r[1],
-                          style: const TextStyle(
-                              color: AppColors.ink, fontSize: 13)),
+                      child: Text(
+                        r[1],
+                        style: const TextStyle(
+                          color: AppColors.ink,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -591,7 +623,11 @@ class _FixDetails extends StatelessWidget {
 }
 
 class _PhotoTile extends StatelessWidget {
-  const _PhotoTile({required this.label, required this.file, required this.onTap});
+  const _PhotoTile({
+    required this.label,
+    required this.file,
+    required this.onTap,
+  });
 
   final String label;
   final UploadFile? file;
@@ -615,15 +651,25 @@ class _PhotoTile extends StatelessWidget {
             ? Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.photo_camera_outlined,
-                      color: AppColors.inkFaint),
+                  const Icon(
+                    Icons.photo_camera_outlined,
+                    color: AppColors.inkFaint,
+                  ),
                   const SizedBox(height: 6),
-                  Text(label,
-                      style: const TextStyle(
-                          fontSize: 13, color: AppColors.inkSoft)),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.inkSoft,
+                    ),
+                  ),
                 ],
               )
-            : Image.memory(file!.bytes, fit: BoxFit.cover, width: double.infinity),
+            : Image.memory(
+                file!.bytes,
+                fit: BoxFit.cover,
+                width: double.infinity,
+              ),
       ),
     );
   }

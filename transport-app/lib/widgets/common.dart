@@ -200,3 +200,26 @@ Future<void> showMessage(BuildContext context, String message) async {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
 }
+
+/// The old app's silhouette: a white sheet with rounded top corners tucked
+/// under the blue header. Couriers recognise this shape before they read a
+/// word of it, so it is worth keeping even though the contents are new.
+class SheetBody extends StatelessWidget {
+  const SheetBody({super.key, required this.child, this.padding});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: AppColors.canvas,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
+    );
+  }
+}

@@ -497,9 +497,20 @@ parked — do not spend time on it.
    RepaintBoundary, so the time is baked into the uploaded PNG rather than
    living in a separate editable field. Verified: the stored image is 970×518
    and reads "3 Aug 2026, 11:40:53 PM · Signed at".
-2. **UI direction — BLOCKED, need the reference video.** The NGO said the
-   current look does not feel like an NGO product and pointed at a video. Ask
-   for the file/link before touching the design; guessing here wastes a rebuild.
+2. **UI direction — FIRST PASS DONE.** The reference is the same old-app video
+   (~/Documents/VID-20260731-WA0003.mp4), "modern version of this". Frames
+   extracted with ffmpeg scene detection show the language they recognise:
+   **sky-blue header (~#4A9CBB) with a centred white title, a white sheet with
+   rounded top corners tucked under it, big full-width blue action buttons**, and
+   — importantly — the **date/time printed inside the signature box, bottom
+   right**, which is exactly the feature they asked for.
+   Applied: `transport-app/lib/theme.dart` now carries the blue (deepened to
+   #2C8FB4 so white text clears 4.5:1 — the original did not), blue AppBar with
+   centred white title, 12–14px radii, filled inputs, 54px primary buttons;
+   `SheetBody` in widgets/common.dart is the rounded white sheet. The admin
+   panel's accent moved to the same blue in globals.css so the two read as one
+   product. Still to do if they want it: the site cards with photo thumbnails
+   and "Navigate here" / "Already reached" buttons from the old list screen.
 3. **Home collection from a patient's house — ON HOLD, idea only.** No fixed
    site to geofence against. Sketch: bind the visit to the patient's registered
    address geocoded once by an admin, require an OTP to the patient's phone or a
