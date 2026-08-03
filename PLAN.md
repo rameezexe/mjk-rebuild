@@ -332,6 +332,14 @@ ask the user before adding new UX features. Deploy target: AWS, ~100 concurrent 
       **eu-north-1**; the demo should be **ap-south-1** (Mumbai).
     - Cost estimate: t3.small + 30 GB gp3 + EIP ≈ **$18/mo** in ap-south-1.
 
+### Running the demo on the laptop (2026-08-03)
+`./demo.sh start|status|stop|reseed` — brings up Postgres, the API (on **mjk_demo**
+with `STORAGE_DIR=./storage-demo`) and the static panel on :3100, then prints the
+URLs and the demo logins. It clears a stale `postmaster.pid` automatically and
+**warns when the LAN IP no longer matches the API base baked into the panel build**
+— that mismatch is invisible until a login silently fails, and it also means the
+APKs need rebuilding. Phone access: same wifi, `http://<lan-ip>:3100`.
+
 ## Next up 🔨 (in order)
 
 ### Phase B leftover — ASK USER
