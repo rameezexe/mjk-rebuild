@@ -11,7 +11,15 @@ set -euo pipefail
 : "${HOST:?Set HOST, e.g. 13-234-56-78.nip.io}"
 : "${SSH_TARGET:?Set SSH_TARGET, e.g. ubuntu@13.234.56.78}"
 SEED="${SEED:-0}"          # SEED=1 to (re)load demo data — this WIPES the database
+SSH_KEY="${SSH_KEY:-}"     # optional identity file, e.g. ~/.ssh/mjk-demo.pem
 APP_DIR=/srv/mjk
+
+# One place to define how we reach the box, so rsync and ssh cannot disagree
+# about which key to use.
+SSH_OPTS=()
+[[ -n "$SSH_KEY" ]] && SSH_OPTS=(-i "$SSH_KEY")
+ssh_run() { ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$@"; }
+RSH="ssh ${SSH_OPTS[*]}"
 
 echo "==> Building API"
 pushd api >/dev/null
@@ -28,16 +36,25 @@ popd >/dev/null
 echo "==> Shipping"
 # --delete keeps the server from accumulating files that no longer exist in the
 # build; storage/ and .env live outside these paths and are never touched.
-rsync -az --delete api/dist api/package.json api/package-lock.json \
-  api/prisma api/generated "$SSH_TARGET:$APP_DIR/api/"
-rsync -az --delete admin-web/out/ "$SSH_TARGET:$APP_DIR/web/"
-rsync -az deploy/ecosystem.config.js "$SSH_TARGET:$APP_DIR/"
+rsync -az -e "$RSH" --delete api/dist api/package.json api/package-lock.json \
+  api/prisma.config.ts api/prisma api/generated "$SSH_TARGET:$APP_DIR/api/"
+rsync -az -e "$RSH" --delete admin-web/out/ "$SSH_TARGET:$APP_DIR/web/"
+rsync -az -e "$RSH" deploy/ecosystem.config.js "$SSH_TARGET:$APP_DIR/"
 
 echo "==> Restarting"
-ssh "$SSH_TARGET" bash -se <<EOF
+ssh_run bash -se <<EOF
 set -euo pipefail
 cd $APP_DIR/api
-npm ci --omit=dev
+# NOTE: this heredoc is unquoted so \$HOST and friends expand locally — never
+# put backticks in here, they run on the laptop and their output lands in the
+# middle of the remote script.
+# install, not ci: the lockfile is written on macOS/arm64 and omits optional
+# native deps that only exist on linux/x64 (@emnapi/*), which makes a strict ci
+# refuse the tree. install starts from the same lockfile and fills in the rest.
+npm install --omit=dev --no-audit --no-fund
+# dotenv is a dev dependency, so prisma.config.ts cannot read .env on the
+# server. Export it here instead — prisma migrate needs DATABASE_URL.
+set -a; . /srv/mjk/api/.env; set +a
 npx prisma migrate deploy
 if [ "$SEED" = "1" ]; then
   echo "Seeding demo data (this wipes the database)"

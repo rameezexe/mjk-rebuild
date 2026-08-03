@@ -8,7 +8,10 @@
 # Idempotent: safe to re-run.
 set -euo pipefail
 
-APP_USER=mjk
+# Deploys arrive over SSH as `ubuntu`, and PM2 runs under the same account, so
+# that is who owns the tree. A separate service user would only be worth it if
+# deploys came in some other way.
+APP_USER=ubuntu
 APP_DIR=/srv/mjk
 DB_NAME=mjk
 DB_USER=mjk
@@ -36,10 +39,12 @@ if ! command -v node >/dev/null || [[ "$(node -v)" != v22* ]]; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   apt-get install -y -qq nodejs
 fi
-npm install -g pm2@latest >/dev/null
+# Pin npm to the same major used to write the lockfile. Node 22 ships npm 10,
+# which reads an npm 11 lockfile differently and fails `npm ci` on optional
+# native deps that npm 11 omits from the tree.
+npm install -g npm@11 pm2@latest >/dev/null
 
-id -u "$APP_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$APP_USER"
-mkdir -p "$APP_DIR"/{api,web,storage}
+mkdir -p "$APP_DIR"/{api,web,storage,logs,downloads}
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
 # ------------------------------------------------------------------ Postgres

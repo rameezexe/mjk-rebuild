@@ -547,7 +547,37 @@ it closes the app. Two causes addressed, neither reproducible from this machine:
   file. New uploads go to S3 as normal. No server access needed from the user.
 - Users: migrate with firebaseUid, passwordHash=null → account-claim flow (BUILT, see below).
 
-### Phase G — AWS deploy
+### LIVE (2026-08-04) — https://52-66-64-79.nip.io
+AWS account **321043733133**, user `mjk-deploy`, profile `mjk`, region
+**ap-south-1**. One t3.small (`i-01aac00fb9b0091de`, Ubuntu 24.04) with Elastic
+IP **52.66.64.79**, security group `sg-03413ff76443ba0ad` (22 from the office IP
+only, 80/443 open). SSH key `~/.ssh/mjk-demo.pem` — **the only copy**.
+Let's Encrypt cert for `52-66-64-79.nip.io`, auto-renewing.
+
+- Panel: https://52-66-64-79.nip.io · API: `/api` · APK: `/app/`
+- Data: **generated demo data** (`SEED=1` on first deploy). No real records.
+- Deploy: `HOST=52-66-64-79.nip.io SSH_TARGET=ubuntu@52.66.64.79 SSH_KEY=~/.ssh/mjk-demo.pem deploy/deploy.sh`
+  (add `SEED=1` only to wipe and reload demo data).
+
+**Five things that broke on the way, all fixed in the scripts:**
+1. `/srv/mjk` was owned by a service user while deploys arrive as `ubuntu` —
+   provision.sh now uses `ubuntu` throughout.
+2. `deploy.sh` passed the SSH key to rsync but not to ssh. Both now come from
+   one `SSH_KEY` variable.
+3. **Backticks inside the unquoted heredoc ran on the laptop** and their output
+   was injected into the remote script (`bash: line 4: added: command not found`).
+   Never put backticks in that block.
+4. `npm ci` fails on the server: the lockfile is written on macOS/arm64 and omits
+   linux-only optional deps (`@emnapi/*`). Uses `npm install --omit=dev` instead.
+   Both lockfiles also had to be resynced locally.
+5. `prisma.config.ts` was not in the rsync list, so `prisma migrate deploy` had
+   no datasource url; and `dotenv` was a devDependency, so with `--omit=dev`
+   nothing read `.env`. Config file now shipped, dotenv moved to dependencies.
+
+**APKs live at `/app/`, served from `/srv/mjk/downloads`** — deliberately outside
+the web root, which every deploy rsyncs with `--delete`.
+
+### Phase G — AWS deploy (superseded by the section above)
 - VPC: EC2 public subnet, RDS private. nginx TLS (certbot) → NestJS (PM2).
 - S3 + CloudFront for admin-web static export and for docs bucket (OAC, signed URLs).
 - Backups: RDS automated snapshots daily. CloudWatch basic alarms.

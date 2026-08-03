@@ -70,13 +70,14 @@ jobs:
         run: |
           # Reuse the artifacts just built rather than building twice.
           rsync -az --delete api/dist api/package.json api/package-lock.json \
-            api/prisma api/generated "$SSH_TARGET:/srv/mjk/api/"
+            api/prisma.config.ts api/prisma api/generated "$SSH_TARGET:/srv/mjk/api/"
           rsync -az --delete admin-web/out/ "$SSH_TARGET:/srv/mjk/web/"
           rsync -az deploy/ecosystem.config.js "$SSH_TARGET:/srv/mjk/"
           ssh "$SSH_TARGET" bash -se <<EOF
           set -euo pipefail
           cd /srv/mjk/api
-          npm ci --omit=dev
+          npm install --omit=dev --no-audit --no-fund
+          set -a; . /srv/mjk/api/.env; set +a
           npx prisma migrate deploy
           if [ "$SEED" = "1" ]; then DEMO_SEED=1 npx tsx prisma/seed-demo.ts; fi
           cd /srv/mjk
