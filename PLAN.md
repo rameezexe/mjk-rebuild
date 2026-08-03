@@ -489,6 +489,27 @@ position** — anchoring on the cluster centroid left the nearest site ~500 m aw
 outside the 300 m geofence, so every arrival check failed and the demo proved
 nothing. The other sites land 1-2 km out, which keeps the failure case honest.
 
+### NGO feedback, meeting of 2026-08-03
+Priorities changed: **Transport app + web admin only**. The Field (PPSA) app is
+parked — do not spend time on it.
+1. **Signed-at timestamp — DONE.** The signature pad now carries a live ticking
+   clock, and the pad *and* the clock are captured together via a
+   RepaintBoundary, so the time is baked into the uploaded PNG rather than
+   living in a separate editable field. Verified: the stored image is 970×518
+   and reads "3 Aug 2026, 11:40:53 PM · Signed at".
+2. **UI direction — BLOCKED, need the reference video.** The NGO said the
+   current look does not feel like an NGO product and pointed at a video. Ask
+   for the file/link before touching the design; guessing here wastes a rebuild.
+3. **Home collection from a patient's house — ON HOLD, idea only.** No fixed
+   site to geofence against. Sketch: bind the visit to the patient's registered
+   address geocoded once by an admin, require an OTP to the patient's phone or a
+   patient signature, keep the continuous track from the last verified site, and
+   flag anything where the courier never left the road. Do not build until
+   deployment is done.
+4. **Deploy first** — the NGO wants to demo on a live URL themselves. A new AWS
+   account exists; credentials not yet on this machine (`~/.aws` still holds
+   only the old `mjk-app-user` in 310544499073, S3-only).
+
 ### Phase F — Migration
 - Full Firestore export (no subcollection scan) → import scripts into Postgres.
 - **PATIENT FILE MIGRATION IS OUT OF SCOPE** — confirmed by the NGO 2026-08-01. The

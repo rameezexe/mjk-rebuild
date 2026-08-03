@@ -1,5 +1,11 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:intl/intl.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -41,6 +47,13 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
 
   UploadFile? _boxPhoto;
 
+  /// The signature is captured as a picture of the pad *including* the clock
+  /// below it, so the time the person signed is part of the evidence rather
+  /// than a separate field someone could edit later.
+  final _signatureBoundary = GlobalKey();
+  Timer? _clock;
+  DateTime _now = DateTime.now();
+
   Fix? _fix;
   ArrivalResult? _arrival;
   bool _checking = false;
@@ -61,10 +74,14 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
   void initState() {
     super.initState();
     _checkLocation();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
   }
 
   @override
   void dispose() {
+    _clock?.cancel();
     _odometer.dispose();
     _temperature.dispose();
     _ackName.dispose();
@@ -235,13 +252,25 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
           files: [_boxPhoto!]);
     }
     if (_needsSignature && _signature.isNotEmpty) {
-      final bytes = await _signature.toPngBytes();
+      final bytes = await _signedPanelBytes();
       if (bytes != null) {
         await api.uploadBytes(
             '/transport/samples/$id/photos/signature?stage=$stage',
             files: [UploadFile('signature.png', bytes)]);
       }
     }
+  }
+
+  /// Snapshot of the signature pad and its timestamp, as one image.
+  Future<Uint8List?> _signedPanelBytes() async {
+    final boundary = _signatureBoundary.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary) {
+      // Fall back to the plain signature rather than losing it entirely.
+      return _signature.toPngBytes();
+    }
+    final image = await boundary.toImage(pixelRatio: 2.5);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return data?.buffer.asUint8List();
   }
 
   @override
@@ -409,17 +438,59 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
               decoration: const InputDecoration(labelText: 'Designation'),
             ),
             const SizedBox(height: 12),
-            Container(
-              height: 170,
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                border: Border.all(color: AppColors.line),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Signature(
-                controller: _signature,
-                backgroundColor: AppColors.surface,
+            RepaintBoundary(
+              key: _signatureBoundary,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  border: Border.all(color: AppColors.line),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 170,
+                      child: Signature(
+                        controller: _signature,
+                        backgroundColor: AppColors.surface,
+                      ),
+                    ),
+                    Container(
+                      width: double.infinity,
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: const BoxDecoration(
+                        color: AppColors.muted,
+                        border: Border(
+                          top: BorderSide(color: AppColors.line),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.schedule,
+                              size: 14, color: AppColors.inkFaint),
+                          const SizedBox(width: 6),
+                          Text(
+                            DateFormat('d MMM yyyy, h:mm:ss a').format(_now),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                              fontFeatures: [ui.FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            'Signed at',
+                            style: const TextStyle(
+                                fontSize: 11, color: AppColors.inkFaint),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             Align(
