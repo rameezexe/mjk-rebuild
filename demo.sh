@@ -7,6 +7,9 @@
 #   ./demo.sh stop      shut it all down
 #   ./demo.sh build     rebuild the panel + both apps after code changes
 #   ./demo.sh reseed    reset the demo data back to its original state
+#   ./demo.sh relocate <lat> <lng>
+#                       move the demo sites to where you are, so a real phone's
+#                       GPS lands on them (the laptop demo does not need this)
 #
 # Uses the mjk_demo database (generated fake data). Never touches mjk_migrate,
 # which holds the real migrated patient records.
@@ -122,7 +125,11 @@ Ready — everything runs on this laptop, no network needed.
     19.030687, 72.855729   CARE POLYCLINIC, DADAR  (collection point)
     19.019677, 72.862041   AASTHA DIAGNOSTICS, DADAR  (the lab)
 
-  Real phones: ~/Downloads/*.apk, same wifi, API at http://$(lan_ip):3000
+  On a real phone   install ~/Downloads/MJK-Transport.apk (and MJK-Field.apk),
+                    join the same wifi as this laptop, API is http://$(lan_ip):3000
+                    A phone reports its true position, so either pick a site that
+                    still says "No GPS yet" (the first arrival sets it), or run
+                    ./demo.sh relocate <lat> <lng> to bring the sites to you.
 EOF
     ;;
 
@@ -156,6 +163,15 @@ EOF
     "$PG_BIN/pg_ctl" -D "$PGDATA" stop -m fast >/dev/null 2>&1 && echo "  postgres   stopped"
     ;;
 
+  relocate)
+    if [[ $# -lt 3 ]]; then
+      echo "usage: ./demo.sh relocate <lat> <lng>" >&2
+      echo "  Get the numbers from Google Maps: long-press your spot, copy the pair." >&2
+      exit 1
+    fi
+    ( cd api && DATABASE_URL="$DB_URL" npx tsx prisma/relocate-demo.ts "$2" "$3" )
+    ;;
+
   reseed)
     echo "This wipes mjk_demo and regenerates the demo data."
     read -r -p "Continue? [y/N] " a
@@ -165,7 +181,7 @@ EOF
     ;;
 
   *)
-    echo "usage: ./demo.sh [start|status|stop|build|reseed]" >&2
+    echo "usage: ./demo.sh [start|status|stop|build|reseed|relocate <lat> <lng>]" >&2
     exit 1
     ;;
 esac
