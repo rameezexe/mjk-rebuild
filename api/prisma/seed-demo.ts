@@ -189,7 +189,7 @@ async function main() {
   /* --------------------------------------------------------------- users */
   const admins = await Promise.all(
     [
-      ['Priya Desai', 'priya.desai@demo.mjkngo.in'],
+      ['Akbar Ali Sayyed', 'akbar.ali.sayyed@demo.mjkngo.in'],
       ['Rahul Mehta', 'rahul.mehta@demo.mjkngo.in'],
     ].map(([name, email]) =>
       prisma.user.create({
@@ -236,8 +236,12 @@ async function main() {
   }
 
   const couriers: { id: string; email: string; name: string }[] = [];
+  // The first courier is the account the demo is given from, so it is named
+  // rather than generated.
+  const courierNames = ['Rameez Shaikh', null, null];
+  let courierIndex = 0;
   for (const wards of [['Dadar', 'Parel'], ['Goregoan', 'Malad'], ['Andheri', 'Bandra']]) {
-    const name = person();
+    const name = courierNames[courierIndex++] ?? person();
     couriers.push(
       await prisma.user.create({
         data: {

@@ -75,6 +75,9 @@ PUBLIC_URL=https://$HOST
 WEB_URL=https://$HOST
 PORT=3000
 NODE_ENV=production
+# Enables /transport/demo — lets an admin move the seeded sites to wherever the
+# demo is happening. Remove this line before any real data goes on the box.
+DEMO_MODE=1
 EOF
   chown "$APP_USER:$APP_USER" "$ENV_FILE"
   chmod 600 "$ENV_FILE"

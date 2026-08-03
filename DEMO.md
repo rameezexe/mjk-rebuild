@@ -1,67 +1,65 @@
 # MJK demo — run sheet
 
-Everything runs on this laptop. No internet needed for the laptop demo; wifi is
-only needed if you want the apps on a real phone.
+**Live: https://52-66-64-79.nip.io** — works from anywhere, nothing to start.
+
+| | |
+| --- | --- |
+| Admin panel | https://52-66-64-79.nip.io |
+| Install the courier app | https://52-66-64-79.nip.io/app/ |
+| QR codes to scan | https://52-66-64-79.nip.io/app/qr.html |
+
+| Account | Sign in as |
+| --- | --- |
+| Administrator | `akbar.ali.sayyed@demo.mjkngo.in` |
+| Courier | `rameez.shaikh.courier@demo.mjkngo.in` |
+| Field staff (Dadar only) | `sneha.iyer@demo.mjkngo.in` |
+
+Password for all: `MjkDemo2026!`
 
 All data is invented — names, phone numbers, Nikshay IDs, facilities. Say that
 out loud early so nobody thinks they are looking at their live records.
 
 ---
 
-## Before they arrive (10 minutes)
+## Demoing from anywhere (do this first, once)
 
-```bash
-cd ~/mjk-rebuild && ./demo.sh start
-```
+The seeded collection points and labs sit in Mumbai. A phone reports where it
+really is, so somewhere else every arrival check would fail as "out of range".
 
-It prints the URLs and logins, and `./demo.sh status` should show seven greens.
+**Fix it in ten seconds:** sign into the panel as the administrator →
+**Transport** → **Move demo sites to me** → allow location.
 
-Open these tabs in Chrome and log in to each, so nothing is typed in the room:
+A real collection point lands exactly where you are standing, and the lab stays
+a few kilometres away — so arriving at the first site is confirmed, and the next
+one is correctly refused. That contrast is the demo.
 
-| Tab | URL | Sign in as |
-| --- | --- | --- |
-| 1. Admin panel | http://localhost:3100 | `priya.desai@demo.mjkngo.in` |
-| 2. MJK Field | http://localhost:3200 | `sneha.iyer@demo.mjkngo.in` |
-| 3. MJK Transport | http://localhost:3300 | `ananya.mehta.courier@demo.mjkngo.in` |
-| 4. QR codes | file → `demo-qr/index.html` | — |
+Anyone presenting can do this from their own location; it only needs redoing
+when you move. It clears positions recorded on earlier runs, so do it **before**
+you start, not in the middle.
 
-Password for all three: `MjkDemo2026!`
-
-**Set the location in tab 3** (this is the one step people forget):
-DevTools `⌥⌘I` → `⋮` → More tools → **Sensors** → Location → Other… →
-
-```
-19.031465    72.840622        ASHA NURSING HOME, DADAR   (the collection point)
-```
-
-Keep that tab's DevTools open — you will change these numbers once, mid-demo.
-
-If a previous run left the data messy: `./demo.sh reseed`.
+*(No button? You are signed in as staff, not the administrator.)*
 
 ---
 
-## Putting the apps on a real phone
+## The old laptop-only setup
 
-Only if you want to show it on actual hardware. Android only.
+Still works and needs no internet: `cd ~/mjk-rebuild && ./demo.sh start`, then
+localhost:3100 / :3200 / :3300, with Chrome DevTools → Sensors for the location.
+Everything below applies to both.
 
-1. Phone on the **same wifi** as the laptop, and the laptop must stay awake.
-2. On the phone's browser open **http://192.168.29.73:3400**
-   (if that IP has changed, `./demo.sh start` prints the current one)
-3. Tap **Download** under MJK Transport → open the file when it finishes.
-4. Android asks to allow installs from the browser — allow it once.
-5. Sign in as the courier, and **allow location and camera** when asked.
+---
 
-**Then move the demo sites to you**, or every arrival check will fail — the
-seeded sites are in Mumbai and your phone reports where it really is:
+## Putting the app on a phone
 
-open **http://localhost:3401** on the laptop → click the button → allow location.
+Android only. No shared wifi needed — it talks to the live server.
 
-A real collection point lands exactly where you are standing; the rest sit 1–2 km
-away, so the geofence still refuses when it should. Do this *before* the demo —
-it clears recorded positions.
+1. On the phone's browser open **https://52-66-64-79.nip.io/app/**
+2. Tap **Download** → open the file when it finishes.
+3. Android asks to allow installs from the browser — allow it once.
+4. Sign in as the courier, and **allow location and camera** when asked.
 
-A phone browser is not an option for the apps: the camera and GPS need HTTPS, and
-the laptop serves plain HTTP over the LAN. Use the installed app.
+Send that link to anyone who needs it. A phone *browser* is not an option for
+the app itself — use the installed one; the browser build is for the laptop.
 
 ---
 
