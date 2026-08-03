@@ -92,6 +92,7 @@ case "${1:-start}" in
     serve_static panel     admin-web/out              3100 /login/
     serve_static field     ppsa/build/web             3200 / -s
     serve_static transport transport-app/build/web    3300 / -s
+    serve_static apps      demo-apk                   3400
 
     # Everything is built against localhost, so the demo does not care whether
     # there is wifi. Anything still pointing at a LAN address would break the
@@ -125,8 +126,8 @@ Ready — everything runs on this laptop, no network needed.
     19.030687, 72.855729   CARE POLYCLINIC, DADAR  (collection point)
     19.019677, 72.862041   AASTHA DIAGNOSTICS, DADAR  (the lab)
 
-  On a real phone   install ~/Downloads/MJK-Transport.apk (and MJK-Field.apk),
-                    join the same wifi as this laptop, API is http://$(lan_ip):3000
+  On a real phone   join the same wifi, then open on the phone:
+                      http://$(lan_ip):3400        (download + install the apps)
                     A phone reports its true position, so either pick a site that
                     still says "No GPS yet" (the first arrival sets it), or run
                     ./demo.sh relocate <lat> <lng> to bring the sites to you.
@@ -137,7 +138,7 @@ EOF
     "$PG_BIN/pg_isready" -h localhost -p 5432 >/dev/null 2>&1 \
       && echo "  postgres   up" || echo "  postgres   down"
     for s in "api:3000:/api/auth/me:401" "panel:3100:/login/:200" \
-             "field:3200:/:200" "transport:3300:/:200"; do
+             "field:3200:/:200" "transport:3300:/:200" "apps:3400:/:200"; do
       IFS=: read -r label port path want <<< "$s"
       got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:$port$path")
       [[ "$got" == "$want" ]] && printf '  %-10s up\n' "$label" || printf '  %-10s down\n' "$label"

@@ -347,8 +347,18 @@ image_picker) work on web.
   (CARE POLYCLINIC, DADAR) and the geofence passes. Verified end to end under
   playwright: signing in, the site list, and an arrival that saved the site's
   coordinates ("Location saved for this site") all work in the browser.
-- The APKs in ~/Downloads still point at the LAN IP (192.168.29.73) and are the
-  fallback for demoing on a real phone.
+- **Demoing on a real Android phone** (2026-08-03): `demo.sh` serves `demo-apk/`
+  on :3400 — open `http://<lan-ip>:3400` on the phone and install from there, no
+  cable needed. APKs rebuilt against `http://192.168.29.73:3000/api`; verified
+  INTERNET/FINE_LOCATION/CAMERA are in the release manifest and that a courier
+  login succeeds through the LAN IP (macOS firewall already allows node).
+  **The phone reports its real position**, so either use a site still showing
+  "No GPS yet" (first arrival sets it — `location.service.verify` returns
+  VERIFIED when the site has no coordinates) or run
+  `./demo.sh relocate <lat> <lng>`, which shifts every sited facility by one
+  offset so the layout — and therefore the pass/fail geofence story — survives.
+  The Flutter **web** builds are useless on a phone browser: camera and
+  geolocation need a secure context, and the LAN IP is plain HTTP.
 - **QR scanning works in the browser.** mobile_scanner drives the webcam on web;
   verified by feeding chromium a generated QR through
   `--use-file-for-fake-video-capture`, which decoded and opened the sample form.
