@@ -10,11 +10,18 @@
     <!-- QR scanning, odometer and sample-box photos. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- enableOnBackInvokedCallback: Android 13+ predictive back. Without it the
+         system can finish the activity on a back gesture instead of letting
+         Flutter handle it, which looks like the app closing itself.
+         largeHeap: photo capture pushes memory, and a bigger heap makes Android
+         less likely to kill this process while the camera is in front. -->
     <application
         android:label="MJK Transport"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:networkSecurityConfig="@xml/network_security_config">
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:enableOnBackInvokedCallback="true"
+        android:largeHeap="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

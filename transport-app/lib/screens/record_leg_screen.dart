@@ -35,7 +35,8 @@ class RecordLegScreen extends StatefulWidget {
   State<RecordLegScreen> createState() => _RecordLegScreenState();
 }
 
-class _RecordLegScreenState extends State<RecordLegScreen> {
+class _RecordLegScreenState extends State<RecordLegScreen>
+    with WidgetsBindingObserver {
   final _odometer = TextEditingController();
   final _temperature = TextEditingController();
   final _ackName = TextEditingController();
@@ -73,6 +74,8 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _recoverLostPhoto();
     _checkLocation();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
@@ -81,6 +84,7 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
     _odometer.dispose();
     _temperature.dispose();
@@ -125,6 +129,39 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
       }
     } finally {
       if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _recoverLostPhoto();
+  }
+
+  /// Android can destroy this activity while the camera app is in front — on a
+  /// phone with little free memory it usually does. The photo is then taken but
+  /// never handed back, and to the courier it looks like the app restarted and
+  /// ate their work. image_picker keeps the result; this collects it on the way
+  /// back in. There is only one photo on this screen, so there is no ambiguity
+  /// about where it belongs.
+  Future<void> _recoverLostPhoto() async {
+    if (kIsWeb) return;
+    try {
+      final lost = await ImagePicker().retrieveLostData();
+      final file = lost.file;
+      if (lost.isEmpty || file == null) return;
+      final recovered = UploadFile(
+        file.path.split('/').last,
+        await file.readAsBytes(),
+      );
+      if (mounted) {
+        setState(() => _boxPhoto = recovered);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Recovered the photo you just took')),
+        );
+      }
+    } catch (_) {
+      // Nothing to recover, or the platform does not support it. Not worth
+      // interrupting the courier over.
     }
   }
 

@@ -521,6 +521,23 @@ parked — do not spend time on it.
    account exists; credentials not yet on this machine (`~/.aws` still holds
    only the old `mjk-app-user` in 310544499073, S3-only).
 
+### Camera back-gesture crash (2026-08-04)
+Reported: tapping the sample-box photo opens the camera, and swiping back from
+it closes the app. Two causes addressed, neither reproducible from this machine:
+- `android:enableOnBackInvokedCallback="true"` — on Android 13+ without it the
+  system can finish the activity on a back gesture instead of routing it to
+  Flutter, which presents as the app closing itself.
+- Android destroying MainActivity while the camera is in front (normal on a
+  low-memory phone). `android:largeHeap="true"` makes it less likely, and
+  `_recoverLostPhoto()` in record_leg_screen calls
+  `ImagePicker().retrieveLostData()` on init and on resume, so a photo taken
+  just before the kill is picked up when the courier reopens that stage. Only
+  one photo remains on the screen (the odometer one was removed), so there is no
+  ambiguity about which slot it belongs to.
+- **Reproduce reliably** with Developer options → "Don't keep activities" ON.
+- **Not covered:** typed odometer/temperature/name are still lost if the process
+  dies. Persisting a per-stage draft would fix that — not built.
+
 ### Phase F — Migration
 - Full Firestore export (no subcollection scan) → import scripts into Postgres.
 - **PATIENT FILE MIGRATION IS OUT OF SCOPE** — confirmed by the NGO 2026-08-01. The
