@@ -349,6 +349,23 @@ image_picker) work on web.
   coordinates ("Location saved for this site") all work in the browser.
 - The APKs in ~/Downloads still point at the LAN IP (192.168.29.73) and are the
   fallback for demoing on a real phone.
+- **QR scanning works in the browser.** mobile_scanner drives the webcam on web;
+  verified by feeding chromium a generated QR through
+  `--use-file-for-fake-video-capture`, which decoded and opened the sample form.
+  `demo-qr/index.html` is a printable sheet of codes (6 unused + runs at each
+  stage); the scan screen also has "Enter code manually" as a fallback.
+- **Photo capture had to be made web-safe (2026-08-03).** The record-leg screen
+  held photos as `dart:io File` and wrote the signature PNG to a temp file —
+  both throw in a browser, so the evidence half of the flow was dead on web and
+  would have failed *after* the leg had already POSTed. Now `ApiClient.uploadBytes`
+  + an in-memory `UploadFile`; on web the cropper is skipped (`kIsWeb`) because
+  image_cropper needs platform views the web build lacks. Verified end to end:
+  a four-stage run recorded from the browser with an uploaded odometer photo and
+  a drawn signature, showing correctly in the admin verification trail.
+- **`serve -s` was wrong for the admin panel.** The blanket rewrite to index.html
+  made a direct link or a refresh on /transport/ render the *dashboard*. The Next
+  export writes a real index.html per route, so the panel is served WITHOUT -s;
+  the two Flutter apps still need it.
 
 
 `./demo.sh start|status|stop|reseed` — brings up Postgres, the API (on **mjk_demo**

@@ -57,8 +57,13 @@ start_api() {
 }
 
 # Serve a directory of static files and wait for it to answer.
+#
+# `single` (-s) rewrites every path to index.html, which the Flutter apps need
+# because their routing is entirely in Dart. The admin panel must NOT get it:
+# the Next export writes a real index.html per route, and the blanket rewrite
+# makes a direct link or a page refresh land on the dashboard instead.
 serve_static() {
-  local label=$1 dir=$2 port=$3 path=${4:-/}
+  local label=$1 dir=$2 port=$3 path=${4:-/} single=${5:-}
   if [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:$port$path")" == "200" ]]; then
     printf '  %-10s already running\n' "$label"
     return
@@ -67,7 +72,7 @@ serve_static() {
     printf '  %-10s NOT BUILT — see ./demo.sh build\n' "$label"
     return
   fi
-  ( nohup npx serve "$dir" -p "$port" -s > "$LOGS/$label.log" 2>&1 & )
+  ( nohup npx serve "$dir" -p "$port" $single > "$LOGS/$label.log" 2>&1 & )
   for _ in $(seq 40); do
     sleep 0.5
     [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:$port$path")" == "200" ]] \
@@ -82,8 +87,8 @@ case "${1:-start}" in
     start_postgres || exit 1
     start_api
     serve_static panel     admin-web/out              3100 /login/
-    serve_static field     ppsa/build/web             3200
-    serve_static transport transport-app/build/web    3300
+    serve_static field     ppsa/build/web             3200 / -s
+    serve_static transport transport-app/build/web    3300 / -s
 
     # Everything is built against localhost, so the demo does not care whether
     # there is wifi. Anything still pointing at a LAN address would break the
@@ -109,9 +114,13 @@ Ready — everything runs on this laptop, no network needed.
   Courier    ananya.mehta.courier@demo.mjkngo.in
   Password   MjkDemo2026!
 
-  For the GPS demo, set Chrome's location once:
+  QR codes to scan   open demo-qr/index.html in a second window
+                     (green = unused, starts a new run)
+
+  For the GPS demo, set Chrome's location once, in the Transport tab:
     DevTools (⌥⌘I) > ⋮ > More tools > Sensors > Location > Other…
-    19.030687, 72.855729   (CARE POLYCLINIC, DADAR)
+    19.030687, 72.855729   CARE POLYCLINIC, DADAR  (collection point)
+    19.019677, 72.862041   AASTHA DIAGNOSTICS, DADAR  (the lab)
 
   Real phones: ~/Downloads/*.apk, same wifi, API at http://$(lan_ip):3000
 EOF

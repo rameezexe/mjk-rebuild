@@ -1,5 +1,4 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
@@ -40,8 +39,8 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
     penColor: AppColors.ink,
   );
 
-  File? _odometerPhoto;
-  File? _boxPhoto;
+  UploadFile? _odometerPhoto;
+  UploadFile? _boxPhoto;
 
   Fix? _fix;
   ArrivalResult? _arrival;
@@ -109,13 +108,23 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
     }
   }
 
-  Future<File?> _capture(String title) async {
+  Future<UploadFile?> _capture(String title) async {
     final picked = await ImagePicker().pickImage(
-      source: ImageSource.camera,
+      // A browser has no camera intent, so it falls back to a file chooser —
+      // which is what we want for the desktop demo.
+      source: kIsWeb ? ImageSource.gallery : ImageSource.camera,
       imageQuality: 85,
       maxWidth: 1800,
     );
     if (picked == null) return null;
+
+    // image_cropper needs platform views that the web build does not carry, so
+    // on web the photo is used as taken.
+    if (kIsWeb) {
+      return UploadFile('${title.toLowerCase().replaceAll(' ', '-')}.jpg',
+          await picked.readAsBytes());
+    }
+
     final cropped = await ImageCropper().cropImage(
       sourcePath: picked.path,
       uiSettings: [
@@ -127,7 +136,8 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
         IOSUiSettings(title: title),
       ],
     );
-    return cropped == null ? null : File(cropped.path);
+    if (cropped == null) return null;
+    return UploadFile(cropped.path.split('/').last, await cropped.readAsBytes());
   }
 
   Future<void> _save({bool override = false}) async {
@@ -222,22 +232,19 @@ class _RecordLegScreenState extends State<RecordLegScreen> {
     final id = widget.sample.id;
 
     if (_odometerPhoto != null) {
-      await api.upload('/transport/samples/$id/photos/odometer?stage=$stage',
+      await api.uploadBytes('/transport/samples/$id/photos/odometer?stage=$stage',
           files: [_odometerPhoto!]);
     }
     if (_boxPhoto != null) {
-      await api.upload('/transport/samples/$id/photos/box?stage=$stage',
+      await api.uploadBytes('/transport/samples/$id/photos/box?stage=$stage',
           files: [_boxPhoto!]);
     }
     if (_needsSignature && _signature.isNotEmpty) {
       final bytes = await _signature.toPngBytes();
       if (bytes != null) {
-        final file = File(
-          '${Directory.systemTemp.path}/signature-${DateTime.now().millisecondsSinceEpoch}.png',
-        );
-        await file.writeAsBytes(bytes);
-        await api.upload('/transport/samples/$id/photos/signature?stage=$stage',
-            files: [file]);
+        await api.uploadBytes(
+            '/transport/samples/$id/photos/signature?stage=$stage',
+            files: [UploadFile('signature.png', bytes)]);
       }
     }
   }
@@ -441,7 +448,7 @@ class _PhotoTile extends StatelessWidget {
   const _PhotoTile({required this.label, required this.file, required this.onTap});
 
   final String label;
-  final File? file;
+  final UploadFile? file;
   final VoidCallback onTap;
 
   @override
@@ -470,7 +477,7 @@ class _PhotoTile extends StatelessWidget {
                           fontSize: 13, color: AppColors.inkSoft)),
                 ],
               )
-            : Image.file(file!, fit: BoxFit.cover, width: double.infinity),
+            : Image.memory(file!.bytes, fit: BoxFit.cover, width: double.infinity),
       ),
     );
   }

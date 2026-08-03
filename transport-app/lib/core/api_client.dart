@@ -1,8 +1,20 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+
+/// A file to upload, held in memory.
+///
+/// Photos are read to bytes rather than passed around as `dart:io` File paths
+/// so the same code runs on a phone and in a browser — there is no filesystem
+/// on web, and the demo build runs there.
+class UploadFile {
+  UploadFile(this.filename, this.bytes);
+  final String filename;
+  final Uint8List bytes;
+}
 
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message);
@@ -111,6 +123,28 @@ class ApiClient {
 
     for (final file in files) {
       request.files.add(await http.MultipartFile.fromPath(field, file.path));
+    }
+
+    final streamed = await request.send().timeout(const Duration(minutes: 2));
+    return _decode(await http.Response.fromStream(streamed));
+  }
+
+  /// Multipart upload from memory. The server decides the file type from the
+  /// filename extension, so that has to be right.
+  Future<dynamic> uploadBytes(
+    String path, {
+    required List<UploadFile> files,
+    String field = 'file',
+    Map<String, String> fields = const {},
+  }) async {
+    final request = http.MultipartRequest('POST', _uri(path))
+      ..headers.addAll(await _headers(json: false))
+      ..fields.addAll(fields);
+
+    for (final file in files) {
+      request.files.add(
+        http.MultipartFile.fromBytes(field, file.bytes, filename: file.filename),
+      );
     }
 
     final streamed = await request.send().timeout(const Duration(minutes: 2));
