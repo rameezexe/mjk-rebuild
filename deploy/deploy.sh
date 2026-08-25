@@ -2,7 +2,11 @@
 #
 # One-command deploy with built-in safety net. Run from the repo root:
 #
-#   HOST=52-66-64-79.nip.io SSH_TARGET=ubuntu@52.66.64.79 SSH_KEY=~/.ssh/mjk-demo.pem deploy/deploy.sh
+#   HOST=52-66-64-79.nip.io SSH_TARGET=ubuntu@i-01aac00fb9b0091de SSH_KEY=~/.ssh/mjk-demo.pem deploy/deploy.sh
+#
+# SSH/rsync reach the box through AWS SSM (see the "Host i-* mi-*" block in
+# ~/.ssh/config) so no inbound port 22 is required. HOST stays the public nip.io
+# name (used only for the end-to-end smoke test over HTTPS).
 #
 # Stages: BUILD (laptop) -> BACKUP db (box: local + S3) -> SNAPSHOT current
 # release -> ship -> REHEARSE migrations on a throwaway mjk_uat (only if any are

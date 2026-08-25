@@ -3,7 +3,8 @@
 # Roll the CODE back to the previous release (the api.prev/web.prev snapshot the
 # last deploy took). Run from the repo root:
 #
-#   HOST=52-66-64-79.nip.io SSH_TARGET=ubuntu@52.66.64.79 SSH_KEY=~/.ssh/mjk-demo.pem deploy/rollback.sh
+#   HOST=52-66-64-79.nip.io SSH_TARGET=ubuntu@i-01aac00fb9b0091de SSH_KEY=~/.ssh/mjk-demo.pem deploy/rollback.sh
+#   (SSH/rsync tunnel through AWS SSM via the "Host i-*" block in ~/.ssh/config.)
 #
 # This restores code only. It does NOT touch the database -- rolling back a
 # patient DB is a deliberate, manual pg_restore of the pre-deploy dump (the last
