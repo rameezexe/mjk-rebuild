@@ -1,17 +1,13 @@
-name: CI / Deploy
+name: CI
 
-# Push to main runs BUILD + TYPECHECK only (a safety net — no prod deploy).
-# Deploying to the box is MANUAL: trigger via "Run workflow" (workflow_dispatch).
-# Keeps prod deploys deliberate and human-initiated.
+# Build + typecheck safety net on every push to main. This does NOT deploy.
+# Deploys are run manually from a laptop via deploy/deploy.sh (backup + snapshot
+# + migration rehearsal + smoke test + auto-rollback baked in), which keeps prod
+# deploys deliberate and human-initiated, and keeps SSH locked to a known IP.
 #
-# The Flutter apps are NOT covered: an installed APK does not auto-update, so
-# mobile changes always mean rebuilding and re-sending the file to testers.
-#
-# `npm install` (not `npm ci`): the lockfile is generated on macOS but CI runs
-# on linux. A wasm/napi transitive dep (@emnapi) resolves to different versions
-# per-platform, so strict `npm ci` fails cross-platform ("Missing @emnapi/...
-# from lock file"). `npm install` resolves per-platform and matches what the
-# prod box actually runs.
+# `npm install` (not `npm ci`): the lockfile is generated on macOS but CI runs on
+# linux; a wasm/napi transitive dep (@emnapi) resolves per-platform, so strict
+# `npm ci` fails cross-platform. `npm install` matches what the prod box runs.
 on:
   push:
     branches: [main]
@@ -19,28 +15,20 @@ on:
       - "api/**"
       - "admin-web/**"
       - "deploy/**"
-      - ".github/workflows/deploy.yml"
-  workflow_dispatch:
-    inputs:
-      seed:
-        description: "Seed master geography and labs (idempotent)"
-        type: boolean
-        default: false
+      - ".github/workflows/*.yml"
 
 concurrency:
-  group: deploy-demo
-  cancel-in-progress: false
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  # Always runs on push and manual dispatch. Pure safety net — never touches the
-  # box. Catches type errors and build breaks early.
   build:
     name: Build & typecheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -64,78 +52,3 @@ jobs:
           npm install --no-audit --no-fund
           npx tsc --noEmit
           npx next build
-
-  # Only runs when YOU manually trigger the workflow (Actions -> Run workflow).
-  # Never fires on a plain push. Requires repo secrets + the "demo" environment.
-  deploy:
-    name: Deploy to prod
-    if: github.event_name == 'workflow_dispatch'
-    needs: build
-    runs-on: ubuntu-latest
-    environment: demo
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            api/package-lock.json
-            admin-web/package-lock.json
-
-      - name: Build API
-        working-directory: api
-        run: |
-          npm install --no-audit --no-fund
-          npx prisma generate
-          npx tsc --noEmit -p tsconfig.json
-          npm run build
-
-      - name: Build admin panel
-        working-directory: admin-web
-        env:
-          NEXT_PUBLIC_API_BASE: https://${{ vars.DEMO_HOST }}/api
-        run: |
-          npm install --no-audit --no-fund
-          npx tsc --noEmit
-          npx next build
-
-      - name: Add SSH key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          # Pinned host key, not ssh-keyscan — trusting whatever answers on the
-          # day would defeat the point of checking it at all.
-          echo "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-
-      - name: Ship and restart
-        env:
-          HOST: ${{ vars.DEMO_HOST }}
-          SSH_TARGET: ${{ secrets.DEPLOY_SSH_TARGET }}
-          SEED: ${{ inputs.seed && '1' || '0' }}
-        run: |
-          # Reuse the artifacts just built rather than building twice.
-          rsync -az --delete api/dist api/package.json api/package-lock.json \
-            api/prisma.config.ts api/prisma api/generated "$SSH_TARGET:/srv/mjk/api/"
-          rsync -az --delete admin-web/out/ "$SSH_TARGET:/srv/mjk/web/"
-          rsync -az deploy/ecosystem.config.js "$SSH_TARGET:/srv/mjk/"
-          ssh "$SSH_TARGET" bash -se <<EOF
-          set -euo pipefail
-          cd /srv/mjk/api
-          npm install --omit=dev --no-audit --no-fund
-          set -a; . /srv/mjk/api/.env; set +a
-          npx prisma migrate deploy
-          if [ "$SEED" = "1" ]; then npx tsx prisma/seed-programme.ts; fi
-          cd /srv/mjk
-          pm2 startOrReload ecosystem.config.js --update-env
-          pm2 save
-          EOF
-
-      - name: Smoke test
-        run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' https://${{ vars.DEMO_HOST }}/api/auth/me)
-          echo "auth/me -> $code (401 expected)"
-          [ "$code" = "401" ] || exit 1
-          curl -fsS https://${{ vars.DEMO_HOST }}/login/ >/dev/null
