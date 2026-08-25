@@ -1,8 +1,11 @@
-name: Deploy
+name: CI / Deploy
 
-# Push to main deploys the API and the admin panel. The Flutter apps are NOT
-# covered: an installed APK does not auto-update, so mobile changes always mean
-# rebuilding and re-sending the file to testers.
+# Push to main runs BUILD + TYPECHECK only (a safety net — no prod deploy).
+# Deploying to the box is MANUAL: trigger this workflow via "Run workflow"
+# (workflow_dispatch). Keeps prod deploys deliberate and human-initiated.
+#
+# The Flutter apps are NOT covered: an installed APK does not auto-update, so
+# mobile changes always mean rebuilding and re-sending the file to testers.
 on:
   push:
     branches: [main]
@@ -23,7 +26,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Always runs on push and on manual dispatch. Pure safety net — never touches
+  # the box. Catches lockfile drift, type errors, and build breaks early.
+  build:
+    name: Build & typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            admin-web/package-lock.json
+
+      # Node 22 bundles npm 10, but the lockfile is generated locally by npm 11.
+      # npm 10's `npm ci` rejects it over @emnapi platform-conditional optional
+      # deps. Pin npm 11 so CI resolves the lock exactly as it was written.
+      - name: Pin npm to match lockfile
+        run: npm install -g npm@11
+
+      - name: Typecheck and build API
+        working-directory: api
+        run: |
+          npm ci
+          npx tsc --noEmit -p tsconfig.json
+          npm run build
+
+      - name: Build admin panel
+        working-directory: admin-web
+        env:
+          NEXT_PUBLIC_API_BASE: https://${{ vars.DEMO_HOST }}/api
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npx next build
+
+  # Only runs when YOU manually trigger the workflow (Actions -> Run workflow).
+  # Never fires on a plain push. Requires repo secrets + the "demo" environment.
   deploy:
+    name: Deploy to prod
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
     runs-on: ubuntu-latest
     environment: demo
     steps:
@@ -37,7 +83,11 @@ jobs:
             api/package-lock.json
             admin-web/package-lock.json
 
-      - name: Typecheck and build API
+      # Match the npm that wrote the lockfile (see build job note).
+      - name: Pin npm to match lockfile
+        run: npm install -g npm@11
+
+      - name: Build API
         working-directory: api
         run: |
           npm ci
