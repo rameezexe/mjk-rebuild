@@ -118,8 +118,8 @@ class _SitesScreenState extends State<SitesScreen> {
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 3),
                             child: Text(
-                              [s.district, s.address]
-                                  .where((v) => v != null && v.isNotEmpty)
+                              [s.geography, s.address ?? '']
+                                  .where((v) => v.isNotEmpty)
                                   .join(' · '),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -237,8 +237,8 @@ class _SiteSheetState extends State<_SiteSheet> {
                     color: AppColors.ink)),
             const SizedBox(height: 4),
             Text(
-              [s.district, s.address]
-                  .where((v) => v != null && v.isNotEmpty)
+              [s.geography, s.address ?? '']
+                  .where((v) => v.isNotEmpty)
                   .join(' · '),
               style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
             ),

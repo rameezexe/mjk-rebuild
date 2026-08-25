@@ -12,7 +12,10 @@ import {
   ForgotPasswordDto,
   LoginDto,
   RegisterDto,
+  ResendOtpDto,
+  ResetPasswordDto,
   SetPasswordDto,
+  VerifyEmailDto,
 } from './dto/auth.dto';
 import { JwtAuthGuard } from './guards';
 import { PasswordService } from './password.service';
@@ -34,6 +37,31 @@ export class AuthController {
     return this.auth.login(dto);
   }
 
+  /** Confirms the 6-digit registration code. */
+  @Post('verify-email')
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.auth.verifyEmail(dto.email, dto.code);
+  }
+
+  /** Re-sends a verification or reset code. */
+  @Post('resend-otp')
+  resendOtp(@Body() dto: ResendOtpDto) {
+    return this.auth.resendOtp(dto.email, dto.purpose);
+  }
+
+  /** App forgot-password: emails a reset code. */
+  @Post('forgot-password-otp')
+  forgotPasswordOtp(@Body() dto: ForgotPasswordDto) {
+    return this.auth.requestResetOtp(dto.email);
+  }
+
+  /** App forgot-password: verifies the code and sets a new password. */
+  @Post('reset-password')
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.auth.resetPassword(dto.email, dto.code, dto.password);
+  }
+
+  /** Web admin link-based reset (kept for the admin panel). */
   @Post('forgot-password')
   forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.passwords.requestReset(dto.email);

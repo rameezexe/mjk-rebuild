@@ -1,9 +1,9 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PasswordService } from '../auth/password.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { Role } from '../../generated/prisma/enums';
 
@@ -15,7 +15,7 @@ const USER_SELECT = {
   role: true,
   isVerified: true,
   createdAt: true,
-  passwordHash: true, // mapped to hasPassword below; never returned raw
+  passwordHash: true, // selected only so present() can strip it; never returned raw
   regions: { select: { region: { select: { id: true, name: true } } } },
 } as const;
 
@@ -23,10 +23,9 @@ const USER_SELECT = {
 function present<T extends { passwordHash: string | null; regions: unknown[] }>(
   user: T,
 ) {
-  const { passwordHash, regions, ...rest } = user;
+  const { passwordHash: _passwordHash, regions, ...rest } = user;
   return {
     ...rest,
-    hasPassword: passwordHash !== null,
     regions: (regions as { region: { id: number; name: string } }[]).map(
       (r) => r.region,
     ),
@@ -35,19 +34,16 @@ function present<T extends { passwordHash: string | null; regions: unknown[] }>(
 
 @Injectable()
 export class UsersService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly passwords: PasswordService,
-  ) {}
-
-  /** Admins need to see who still has to claim their account after migration. */
-  createClaimLink(userId: string, actorId: string) {
-    return this.passwords.createClaimLink(userId, actorId);
-  }
+  constructor(private readonly prisma: PrismaService) {}
 
   async findAll(filter?: { pending?: boolean }) {
+    // Only accounts that have proven their email reach an admin — an unverified
+    // registration is an incomplete signup, not something to approve.
     const users = await this.prisma.user.findMany({
-      where: filter?.pending ? { isVerified: false } : undefined,
+      where: {
+        emailVerified: true,
+        ...(filter?.pending ? { isVerified: false } : {}),
+      },
       select: USER_SELECT,
       orderBy: { name: 'asc' },
     });
@@ -59,7 +55,7 @@ export class UsersService {
       where: { id },
       select: {
         ...USER_SELECT,
-        _count: { select: { documents: true, visits: true, tasks: true } },
+        _count: { select: { samples: true } },
       },
     });
     if (!user) throw new NotFoundException('User not found');
@@ -67,7 +63,7 @@ export class UsersService {
   }
 
   async setVerified(id: string, isVerified: boolean, actorId: string) {
-    await this.ensureExists(id);
+    await this.ensureManageable(id);
     const user = await this.prisma.user.update({
       where: { id },
       data: { isVerified },
@@ -81,7 +77,7 @@ export class UsersService {
     if (id === actorId && role !== 'ADMIN') {
       throw new BadRequestException('You cannot demote yourself');
     }
-    await this.ensureExists(id);
+    await this.ensureManageable(id);
     const user = await this.prisma.user.update({
       where: { id },
       data: { role },
@@ -93,7 +89,7 @@ export class UsersService {
 
   /** Replace a user's region assignments with the given region ids. */
   async setRegions(id: string, regionIds: number[], actorId: string) {
-    await this.ensureExists(id);
+    await this.ensureManageable(id);
     const found = await this.prisma.region.count({
       where: { id: { in: regionIds } },
     });
@@ -114,15 +110,26 @@ export class UsersService {
     if (id === actorId) {
       throw new BadRequestException('You cannot delete yourself');
     }
-    await this.ensureExists(id);
+    await this.ensureManageable(id);
     await this.prisma.user.delete({ where: { id } });
     await this.audit(actorId, 'user.delete', id);
     return { deleted: true };
   }
 
-  private async ensureExists(id: string) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
+  /** A DEVELOPER account is off-limits to the admin surface: it can only be
+   *  changed or removed from the Dev Team console (or the server). This is what
+   *  stops an admin from demoting the developer login and locking the console. */
+  private async ensureManageable(id: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { role: true },
+    });
     if (!user) throw new NotFoundException('User not found');
+    if (user.role === 'DEVELOPER') {
+      throw new ForbiddenException(
+        'Developer accounts are managed from the Dev Team console, not here.',
+      );
+    }
   }
 
   private audit(

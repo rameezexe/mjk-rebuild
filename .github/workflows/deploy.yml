@@ -1,4 +1,4 @@
-name: Deploy demo
+name: Deploy
 
 # Push to main deploys the API and the admin panel. The Flutter apps are NOT
 # covered: an installed APK does not auto-update, so mobile changes always mean
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       seed:
-        description: "Reseed demo data (WIPES the database)"
+        description: "Seed master geography and labs (idempotent)"
         type: boolean
         default: false
 
@@ -79,7 +79,7 @@ jobs:
           npm install --omit=dev --no-audit --no-fund
           set -a; . /srv/mjk/api/.env; set +a
           npx prisma migrate deploy
-          if [ "$SEED" = "1" ]; then DEMO_SEED=1 npx tsx prisma/seed-demo.ts; fi
+          if [ "$SEED" = "1" ]; then npx tsx prisma/seed-programme.ts; fi
           cd /srv/mjk
           pm2 startOrReload ecosystem.config.js --update-env
           pm2 save

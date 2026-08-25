@@ -3,8 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/auth.dart';
+import '../core/password_rules.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/password_checklist.dart';
+import 'otp_screens.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
@@ -18,27 +21,26 @@ class _SignInScreenState extends State<SignInScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _confirm = TextEditingController();
 
   bool _registering = false;
   bool _busy = false;
   bool _obscure = true;
   String? _error;
 
-  /// Also covers first-time claims for accounts migrated from Google sign-in —
-  /// the API decides which it is based on whether a password exists.
+  /// Emails a 6-digit reset code, then opens the code + new-password screen.
   Future<void> _forgotPassword() async {
     final controller = TextEditingController(text: _email.text);
     final send = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Set or reset password'),
+        title: const Text('Reset password'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'Enter your email and we will send a link to set a new password. '
-              'If your account was moved over from the old app, use this to '
-              'choose a password for the first time.',
+              'Enter your email and we will send a 6-digit code to reset your '
+              'password.',
               style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
             ),
             const SizedBox(height: 14),
@@ -58,19 +60,29 @@ class _SignInScreenState extends State<SignInScreen> {
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
             style: FilledButton.styleFrom(minimumSize: const Size(90, 42)),
-            child: const Text('Send link'),
+            child: const Text('Send code'),
           ),
         ],
       ),
     );
 
     if (send != true || !mounted) return;
+    final email = controller.text.trim();
+    if (email.isEmpty) return;
 
     final api = context.read<ApiClient>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      final res = await api.post('/auth/forgot-password',
-          body: {'email': controller.text.trim()}) as Map<String, dynamic>;
-      if (mounted) await showMessage(context, res['message'] as String);
+      final res = await api.post('/auth/forgot-password-otp',
+          body: {'email': email}) as Map<String, dynamic>;
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(res['message'] as String)),
+      );
+      await navigator.push(
+        MaterialPageRoute(builder: (_) => ResetPasswordScreen(email: email)),
+      );
     } on ApiException catch (e) {
       if (mounted) await showMessage(context, e.message);
     }
@@ -81,6 +93,7 @@ class _SignInScreenState extends State<SignInScreen> {
     _name.dispose();
     _email.dispose();
     _password.dispose();
+    _confirm.dispose();
     super.dispose();
   }
 
@@ -92,12 +105,19 @@ class _SignInScreenState extends State<SignInScreen> {
     });
 
     final auth = context.read<AuthController>();
+    final navigator = Navigator.of(context);
     try {
       if (_registering) {
-        await auth.register(
+        final email = await auth.register(
           name: _name.text,
           email: _email.text,
           password: _password.text,
+        );
+        if (!mounted) return;
+        // The account exists but is unverified; confirm the email before it
+        // reaches an admin.
+        await navigator.push(
+          MaterialPageRoute(builder: (_) => EmailVerifyScreen(email: email)),
         );
       } else {
         await auth.signIn(_email.text, _password.text);
@@ -190,6 +210,9 @@ class _SignInScreenState extends State<SignInScreen> {
                     TextFormField(
                       controller: _password,
                       obscureText: _obscure,
+                      onChanged: _registering
+                          ? (_) => setState(() {})
+                          : null,
                       decoration: InputDecoration(
                         labelText: 'Password',
                         suffixIcon: IconButton(
@@ -204,12 +227,27 @@ class _SignInScreenState extends State<SignInScreen> {
                       ),
                       validator: (v) {
                         if (v == null || v.isEmpty) return 'Enter your password';
-                        if (_registering && v.length < 8) {
-                          return 'Use at least 8 characters';
+                        if (_registering && !passwordIsStrong(v)) {
+                          return 'Password does not meet the rules below';
                         }
                         return null;
                       },
                     ),
+
+                    if (_registering) ...[
+                      const SizedBox(height: 10),
+                      PasswordChecklist(password: _password.text),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _confirm,
+                        obscureText: _obscure,
+                        decoration: const InputDecoration(
+                            labelText: 'Confirm password'),
+                        validator: (v) => v != _password.text
+                            ? 'Passwords do not match'
+                            : null,
+                      ),
+                    ],
 
                     if (_error != null) ...[
                       const SizedBox(height: 16),

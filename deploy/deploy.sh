@@ -10,7 +10,7 @@ set -euo pipefail
 
 : "${HOST:?Set HOST, e.g. 13-234-56-78.nip.io}"
 : "${SSH_TARGET:?Set SSH_TARGET, e.g. ubuntu@13.234.56.78}"
-SEED="${SEED:-0}"          # SEED=1 to (re)load demo data — this WIPES the database
+SEED="${SEED:-0}"          # SEED=1 to load master geography/labs (idempotent, safe to re-run)
 SSH_KEY="${SSH_KEY:-}"     # optional identity file, e.g. ~/.ssh/mjk-demo.pem
 APP_DIR=/srv/mjk
 
@@ -57,8 +57,8 @@ npm install --omit=dev --no-audit --no-fund
 set -a; . /srv/mjk/api/.env; set +a
 npx prisma migrate deploy
 if [ "$SEED" = "1" ]; then
-  echo "Seeding demo data (this wipes the database)"
-  DEMO_SEED=1 npx tsx prisma/seed-demo.ts
+  echo "Seeding master geography and labs (idempotent)"
+  npx tsx prisma/seed-programme.ts
 fi
 cd $APP_DIR
 pm2 startOrReload ecosystem.config.js --update-env

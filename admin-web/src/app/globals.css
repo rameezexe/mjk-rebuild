@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+/* Class-based dark mode so an explicit user toggle beats the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Clean clinical palette: calm teal accent, navy ink, cool grey canvas. */
+  --color-canvas: #f7f9fb;
+  --color-surface: #ffffff;
+  --color-muted: #f1f5f9;
+  --color-line: #e3e9ef;
+
+  --color-ink: #12303d;
+  --color-ink-soft: #4c6675;
+  --color-ink-faint: #83979f;
+
+  /* Brand blue, taken from the app the NGO already uses. */
+  --color-accent: #2c8fb4;
+  --color-accent-hover: #227896;
+  --color-accent-soft: #e6f2f8;
+  --color-on-accent: #ffffff;
+
+  --color-ok: #0f7a45;
+  --color-ok-soft: #e8f6ee;
+  --color-warn: #a35a07;
+  --color-warn-soft: #fdf2e3;
+  --color-danger: #b4302a;
+  --color-danger-soft: #fcebea;
+}
+
+.dark {
+  --color-canvas: #0a1220;
+  --color-surface: #111c2e;
+  --color-muted: #182742;
+  --color-line: #24344f;
+
+  --color-ink: #e9eff7;
+  --color-ink-soft: #a3b5cd;
+  --color-ink-faint: #74879f;
+
+  --color-accent: #56b9dc;
+  --color-accent-hover: #86d0ea;
+  --color-accent-soft: #0e2a36;
+  --color-on-accent: #04202b;
+
+  --color-ok: #4ade80;
+  --color-ok-soft: #10291d;
+  --color-warn: #fbbf24;
+  --color-warn-soft: #2c2210;
+  --color-danger: #f87171;
+  --color-danger-soft: #2e1618;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* All-day data entry: keyboard focus must always be obvious. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  /* Wide content scrolls inside its own box; the page body never scrolls sideways. */
+  .scroll-x {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  @keyframes slide-in-right {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @keyframes slide-up {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .animate-panel {
+    animation: slide-up 0.22s ease-out;
+  }
+  @media (min-width: 768px) {
+    .animate-panel {
+      animation: slide-in-right 0.22s ease-out;
+    }
+  }
+  .animate-fade {
+    animation: fade-in 0.15s ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-panel,
+    .animate-fade {
+      animation: none;
+    }
+  }
+}

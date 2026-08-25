@@ -6,6 +6,9 @@ export class FacilityQueryDto {
   @IsOptional() @IsString() search?: string;
   @IsOptional() @IsString() district?: string;
   @IsOptional() @IsString() type?: string;
+  @IsOptional() @IsString() state?: string;
+  @IsOptional() @IsString() tbUnitName?: string;
+  @IsOptional() @IsString() hub?: string;
 
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit = 25;
@@ -17,8 +20,10 @@ export class CreateFacilityDto {
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() contact?: string;
   @IsOptional() @IsString() type?: string;
+  @IsOptional() @IsString() state?: string;
   @IsOptional() @IsString() district?: string;
   @IsOptional() @IsString() tbUnitName?: string;
+  @IsOptional() @IsString() hub?: string;
   @IsOptional() @IsString() contactPersonName?: string;
   @IsOptional() @IsString() contactPersonDesignation?: string;
   @IsOptional() @IsString() staffEmail?: string;
@@ -29,8 +34,10 @@ export class UpdateFacilityDto {
   @IsOptional() @IsString() address?: string;
   @IsOptional() @IsString() contact?: string;
   @IsOptional() @IsString() type?: string;
+  @IsOptional() @IsString() state?: string;
   @IsOptional() @IsString() district?: string;
   @IsOptional() @IsString() tbUnitName?: string;
+  @IsOptional() @IsString() hub?: string;
   @IsOptional() @IsString() contactPersonName?: string;
   @IsOptional() @IsString() contactPersonDesignation?: string;
   @IsOptional() @IsString() staffEmail?: string;

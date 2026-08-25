@@ -62,6 +62,33 @@ class ApiClient {
     }
   }
 
+  /// Reads the `exp` claim from the stored JWT without verifying the signature.
+  /// Returns null if there is no token or it cannot be parsed.
+  DateTime? get tokenExpiresAt {
+    final t = _cachedToken;
+    if (t == null) return null;
+    try {
+      final parts = t.split('.');
+      if (parts.length != 3) return null;
+      var payload = parts[1];
+      // Base64url may omit padding; restore it.
+      payload += '=' * ((4 - payload.length % 4) % 4);
+      final decoded = utf8.decode(base64Url.decode(payload));
+      final exp = (jsonDecode(decoded) as Map<String, dynamic>)['exp'] as int?;
+      if (exp == null) return null;
+      return DateTime.fromMillisecondsSinceEpoch(exp * 1000);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// True when the token exists and expires within 30 minutes.
+  bool get isTokenExpiringSoon {
+    final exp = tokenExpiresAt;
+    if (exp == null) return false;
+    return exp.difference(DateTime.now()).inMinutes < 30;
+  }
+
   Future<Map<String, String>> _headers({bool json = true}) async {
     final t = await token;
     return {

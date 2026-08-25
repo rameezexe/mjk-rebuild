@@ -43,29 +43,19 @@ export class RegionsService {
       include: {
         emails: true,
         districts: { select: { id: true, district: true } },
-        _count: { select: { users: true, documents: true } },
+        _count: { select: { users: true } },
       },
     });
   }
 
   /**
-   * Districts present on patients that no region claims. Staff can never see
-   * these patients, so admins need them surfaced rather than silently hidden.
+   * Districts are added by an admin now, not derived from imported patient
+   * records, so there is no pool of "seen but unmapped" districts to surface.
+   * Kept as an endpoint returning nothing so the admin UI need not special-case
+   * a fresh install.
    */
-  async unmappedDistricts() {
-    const [used, mapped] = await Promise.all([
-      this.prisma.patient.findMany({
-        distinct: ['district'],
-        where: { district: { not: null } },
-        select: { district: true },
-        orderBy: { district: 'asc' },
-      }),
-      this.prisma.regionDistrict.findMany({ select: { district: true } }),
-    ]);
-    const claimed = new Set(mapped.map((m) => m.district));
-    return used
-      .map((u) => u.district as string)
-      .filter((d) => !claimed.has(d));
+  unmappedDistricts(): Promise<string[]> {
+    return Promise.resolve([]);
   }
 
   async addDistrict(regionId: number, district: string) {

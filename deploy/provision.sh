@@ -69,15 +69,26 @@ if [[ ! -f "$ENV_FILE" ]]; then
   cat > "$ENV_FILE" <<EOF
 DATABASE_URL="postgresql://$DB_USER:$DB_PASS@localhost:5432/$DB_NAME"
 JWT_SECRET=$(openssl rand -hex 32)
-JWT_EXPIRES_IN=12h
+JWT_EXPIRES_IN=30d
 STORAGE_DIR=$APP_DIR/storage
 PUBLIC_URL=https://$HOST
 WEB_URL=https://$HOST
 PORT=3000
 NODE_ENV=production
-# Enables /transport/demo — lets an admin move the seeded sites to wherever the
-# demo is happening. Remove this line before any real data goes on the box.
-DEMO_MODE=1
+
+# Storage: set to 's3' and fill in credentials after running setup-s3.sh
+STORAGE_DRIVER=local
+AWS_REGION=ap-south-1
+S3_BUCKET=mjk-transport-doc
+# AWS_ACCESS_KEY_ID=
+# AWS_SECRET_ACCESS_KEY=
+
+# Email OTP (leave blank to print codes to the API log instead)
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+# SMTP_USER=
+# SMTP_PASS=
+# SMTP_FROM=
 EOF
   chown "$APP_USER:$APP_USER" "$ENV_FILE"
   chmod 600 "$ENV_FILE"

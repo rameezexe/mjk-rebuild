@@ -4,7 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
-import 'sample_form_screen.dart';
+import '../core/qr_label.dart';
+import 'collect_screen.dart';
 import 'sample_detail_screen.dart';
 
 /// Scans a sample QR. A code already in the system opens that run; a new one
@@ -28,8 +29,25 @@ class _ScanScreenState extends State<ScanScreen> {
     super.dispose();
   }
 
-  Future<void> _handle(String code) async {
+  Future<void> _handle(String rawCode) async {
     if (_handling) return;
+
+    // Reject anything that is not an MJK label before going near the network.
+    // The scanner reads whatever is in front of it — a parcel barcode, a UPI
+    // code, a biscuit packet — and none of those should open a new sample.
+    final code = normaliseLabel(rawCode);
+    if (!isMjkLabel(code)) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('That is not an MJK sample label. Scan the sticker '
+                'on the sample box.'),
+          ),
+        );
+      return;
+    }
+
     setState(() => _handling = true);
 
     // Capture navigation handles up front — everything below is asynchronous.
@@ -53,7 +71,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (e.statusCode == 404) {
         // Unknown code: this is a new sample, so collect its details.
         await navigator.pushReplacement(
-          MaterialPageRoute(builder: (_) => SampleFormScreen(qrCode: code)),
+          MaterialPageRoute(builder: (_) => CollectScreen(qrCode: code)),
         );
       } else {
         messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -75,6 +93,7 @@ class _ScanScreenState extends State<ScanScreen> {
           controller: controller,
           autofocus: true,
           textCapitalization: TextCapitalization.characters,
+          autocorrect: false,
           decoration: const InputDecoration(hintText: 'e.g. MJK0009Jul23'),
         ),
         actions: [

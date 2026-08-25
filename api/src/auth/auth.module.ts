@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import { MailService } from '../mail/mail.service';
+import { OtpService } from './otp.service';
 import { PasswordService } from './password.service';
 
 @Module({
@@ -15,12 +16,12 @@ import { PasswordService } from './password.service';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.getOrThrow<string>('JWT_SECRET'),
-        signOptions: { expiresIn: config.get('JWT_EXPIRES_IN', '12h') },
+        signOptions: { expiresIn: config.get('JWT_EXPIRES_IN', '30d') },
       }),
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, PasswordService, MailService],
+  providers: [AuthService, JwtStrategy, PasswordService, OtpService, MailService],
   exports: [AuthService, PasswordService],
 })
 export class AuthModule {}

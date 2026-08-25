@@ -1,0 +1,200 @@
+import 'dart:typed_data';
+
+import 'api_client.dart';
+import 'models.dart';
+import 'collect_draft.dart';
+
+/// Parameters the screen passes to [SampleSaver.save] once all form fields
+/// are validated. Keeps the method signature from growing indefinitely.
+class SampleFormData {
+  const SampleFormData({
+    required this.annexure,
+    required this.name,
+    required this.sex,
+    required this.ageYears,
+    required this.ageMonths,
+    required this.nikshayId,
+    required this.projectId,
+    required this.city,
+    required this.tbDistrict,
+    required this.treatmentUnit,
+    required this.fatherName,
+    required this.fatherMobile,
+    required this.motherName,
+    required this.motherMobile,
+    required this.guardianName,
+    required this.guardianMobile,
+    required this.specimens,
+    required this.specimenOther,
+    required this.patientType,
+    required this.irlLabId,
+    required this.ackName,
+    required this.ackRelation,
+    required this.ackMobile,
+    required this.signatureBytes,
+  });
+
+  final UploadFile annexure;
+  final String name;
+  final String sex;
+  final int? ageYears;
+  final int? ageMonths;
+  final String? nikshayId;
+  final String? projectId;
+  final ProgrammeCity city;
+  final ProgrammeTbDistrict tbDistrict;
+  final String? treatmentUnit;
+  final String? fatherName;
+  final String? fatherMobile;
+  final String? motherName;
+  final String? motherMobile;
+  final String? guardianName;
+  final String? guardianMobile;
+  final Set<String> specimens;
+  final String? specimenOther;
+  final String patientType;
+  final int irlLabId;
+  final String ackName;
+  final String ackRelation;
+  final String? ackMobile;
+  final Uint8List? signatureBytes;
+}
+
+/// Handles the server-side steps of recording a collection: creating the
+/// sample row, recording the collection leg, and uploading every photo.
+///
+/// Resumable: if the process fails partway through, pressing Save again picks
+/// up from where it left off instead of starting over. The three resumable
+/// fields are the only mutable state here — the screen owns everything else.
+class SampleSaver {
+  SampleSaver({required this.api, required this.draft});
+
+  final ApiClient api;
+  final CollectDraft draft;
+
+  String? _sampleId;
+  bool _legDone = false;
+  final Set<String> _uploaded = {};
+
+  /// Writes the sample, records the collection stage, and uploads all photos.
+  /// Returns the sample ID that the screen can navigate to.
+  ///
+  /// Safe to call again after a failure — already-completed steps are skipped.
+  Future<String> save(SampleFormData data) async {
+    _sampleId ??= await _createSample(data);
+    final sampleId = _sampleId!;
+
+    if (!_legDone) {
+      final d = draft;
+      // Houses have no geofence. Hospitals without a known location ID have
+      // no coordinates to check against. Only a mapped hospital with a GPS
+      // fix can be properly verified — let the server decide for those.
+      final canVerify = d.pickupKind == 'HOSPITAL' &&
+          d.pickupLocationId != null &&
+          d.fix != null;
+
+      await api.post('/transport/samples/$sampleId/legs', body: {
+        'stage': 'COLLECT_FROM_POINT',
+        if (d.temperatureC != null) 'temperatureC': d.temperatureC,
+        if (d.fix != null) ...{
+          'latitude': d.fix!.latitude,
+          'longitude': d.fix!.longitude,
+          'accuracyM': d.fix!.accuracyM,
+          'capturedAt': d.fix!.capturedAt.toUtc().toIso8601String(),
+          'isMocked': d.fix!.isMocked,
+        },
+        if (d.pickupLocationId != null) 'facilityId': d.pickupLocationId,
+        'ackName': data.ackName,
+        'ackDesignation': data.ackRelation,
+        if (data.ackMobile != null) 'ackMobile': data.ackMobile,
+        'geofenceOverridden': !canVerify,
+      });
+      _legDone = true;
+    }
+
+    // Photos last: the sample and its stage exist by now, so a failed upload
+    // costs a retry rather than the whole collection.
+    // The stage rides in the query string — that is where the endpoint reads
+    // it from; sending it as a form field means the server sees no stage.
+    await _put('annexure', 'annexure', data.annexure, sampleId);
+    if (draft.boxPhoto != null) {
+      await _put('box', 'box', draft.boxPhoto!, sampleId, staged: true);
+    }
+    for (var i = 0; i < draft.formPages.length; i++) {
+      await _put('form-$i', 'form', draft.formPages[i], sampleId);
+    }
+    if (data.signatureBytes != null && !_uploaded.contains('signature')) {
+      await _put(
+        'signature',
+        'signature',
+        UploadFile('signature.jpg', data.signatureBytes!),
+        sampleId,
+        staged: true,
+      );
+    }
+
+    return sampleId;
+  }
+
+  Future<void> _put(
+    String tag,
+    String slot,
+    UploadFile file,
+    String sampleId, {
+    bool staged = false,
+  }) async {
+    if (_uploaded.contains(tag)) return;
+    await api.uploadBytes(
+      '/transport/samples/$sampleId/photos/$slot'
+      '${staged ? '?stage=COLLECT_FROM_POINT' : ''}',
+      files: [file],
+    );
+    _uploaded.add(tag);
+  }
+
+  /// Creates the sample row, or adopts the one a previous attempt already made.
+  ///
+  /// A 409 means this QR was used — almost always by this same rider seconds
+  /// ago on an attempt that fell over further down. Looking it up and continuing
+  /// is right; the server rejects it if the sample belongs to someone else.
+  Future<String> _createSample(SampleFormData data) async {
+    final d = draft;
+    try {
+      final json = await api.post('/transport/samples', body: {
+        'qrCode': d.qrCode,
+        'pickupKind': d.pickupKind,
+        if (d.pickupName != null) 'pickupName': d.pickupName,
+        if (d.pickupLocationId != null) 'pickupLocationId': d.pickupLocationId,
+        if (d.fix != null) 'latitude': d.fix!.latitude,
+        if (d.fix != null) 'longitude': d.fix!.longitude,
+        'consentBy': d.consentBy,
+        'patientName': data.name,
+        'sex': data.sex,
+        if (data.ageYears != null) 'ageYears': data.ageYears,
+        if (data.ageMonths != null) 'ageMonths': data.ageMonths,
+        if (data.nikshayId != null) 'nikshayId': data.nikshayId,
+        if (data.projectId != null) 'projectId': data.projectId,
+        'city': data.city.name,
+        'tbDistrict': data.tbDistrict.name,
+        if (data.treatmentUnit != null) 'treatmentUnit': data.treatmentUnit,
+        if (data.fatherName != null) 'fatherName': data.fatherName,
+        if (data.fatherMobile != null) 'fatherMobile': data.fatherMobile,
+        if (data.motherName != null) 'motherName': data.motherName,
+        if (data.motherMobile != null) 'motherMobile': data.motherMobile,
+        if (data.guardianName != null) 'guardianName': data.guardianName,
+        if (data.guardianMobile != null) 'guardianMobile': data.guardianMobile,
+        'specimenKinds': data.specimens.toList(),
+        if (data.specimenOther != null) 'specimenOther': data.specimenOther,
+        'patientType': data.patientType,
+        'irlLabId': data.irlLabId,
+      }) as Map<String, dynamic>;
+      return Sample.fromJson(json).id;
+    } on ApiException catch (e) {
+      if (e.statusCode != 409) rethrow;
+      final existing = await api.get(
+        '/transport/samples/by-qr/${d.qrCode}',
+      ) as Map<String, dynamic>;
+      return Sample.fromJson(existing).id;
+    }
+  }
+}

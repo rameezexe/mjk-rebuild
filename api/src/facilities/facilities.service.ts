@@ -29,9 +29,15 @@ const COLUMN_MAP: Record<string, string> = {
   contactnumber: 'contact',
   type: 'type',
   facilitytype: 'type',
+  state: 'state',
+  statename: 'state',
   district: 'district',
+  districtname: 'district',
   tbunitname: 'tbUnitName',
   tbunit: 'tbUnitName',
+  tu: 'tbUnitName',
+  hub: 'hub',
+  hubname: 'hub',
   contactpersonname: 'contactPersonName',
   contactpersondesignation: 'contactPersonDesignation',
   staffemail: 'staffEmail',
@@ -59,11 +65,17 @@ export class FacilitiesService {
         { name: { contains: term, mode: 'insensitive' } },
         { address: { contains: term, mode: 'insensitive' } },
         { tbUnitName: { contains: term, mode: 'insensitive' } },
+        { hub: { contains: term, mode: 'insensitive' } },
       ];
       if (/^\d+$/.test(term)) or.push({ hfid: Number(term) });
       where.OR = or;
     }
+    if (q.state) where.state = { equals: q.state, mode: 'insensitive' };
     if (q.district) where.district = { equals: q.district, mode: 'insensitive' };
+    if (q.tbUnitName) {
+      where.tbUnitName = { equals: q.tbUnitName, mode: 'insensitive' };
+    }
+    if (q.hub) where.hub = { equals: q.hub, mode: 'insensitive' };
     if (q.type) where.type = q.type;
 
     const [total, items] = await this.prisma.$transaction([
@@ -73,7 +85,6 @@ export class FacilitiesService {
         orderBy: { name: 'asc' },
         skip: (q.page - 1) * q.limit,
         take: q.limit,
-        include: { _count: { select: { visits: true } } },
       }),
     ]);
 
@@ -87,16 +98,7 @@ export class FacilitiesService {
   }
 
   async findOne(hfid: number) {
-    const facility = await this.prisma.facility.findUnique({
-      where: { hfid },
-      include: {
-        visits: {
-          orderBy: { visitedAt: 'desc' },
-          take: 20,
-          include: { staff: { select: { id: true, name: true } } },
-        },
-      },
-    });
+    const facility = await this.prisma.facility.findUnique({ where: { hfid } });
     if (!facility) throw new NotFoundException('Facility not found');
     return facility;
   }
@@ -124,19 +126,17 @@ export class FacilitiesService {
   async remove(hfid: number, actorId: string) {
     await this.ensureExists(hfid);
 
-    // Visits and transport runs point at this facility. Deleting it would either
-    // fail on the foreign key or cut historical records loose from where they
-    // happened, so refuse and say what is in the way.
-    const [visits, collected, forLab, legs] = await Promise.all([
-      this.prisma.visit.count({ where: { facilityId: hfid } }),
+    // Transport runs point at this facility as a collection point or lab.
+    // Deleting it would cut those records loose, so refuse and say what is in
+    // the way.
+    const [collected, forLab, legs] = await Promise.all([
       this.prisma.sample.count({ where: { collectionPointId: hfid } }),
       this.prisma.sample.count({ where: { labId: hfid } }),
       this.prisma.sampleLeg.count({ where: { facilityId: hfid } }),
     ]);
-    const inUse = visits + collected + forLab + legs;
+    const inUse = collected + forLab + legs;
     if (inUse > 0) {
       const parts = [
-        visits && `${visits} visit${visits === 1 ? '' : 's'}`,
         collected + forLab &&
           `${collected + forLab} transport run${collected + forLab === 1 ? '' : 's'}`,
         legs && `${legs} run stage${legs === 1 ? '' : 's'}`,
@@ -152,22 +152,28 @@ export class FacilitiesService {
   }
 
   async filterOptions() {
-    const [districts, types] = await Promise.all([
-      this.prisma.facility.findMany({
-        distinct: ['district'],
-        where: { district: { not: null } },
-        select: { district: true },
-        orderBy: { district: 'asc' },
-      }),
-      this.prisma.facility.findMany({
-        distinct: ['type'],
-        where: { type: { not: null } },
-        select: { type: true },
-      }),
-    ]);
+    // state › district › TB unit › hub, plus type. One pass over the table and
+    // dedupe here: five DISTINCT queries would cost more than reading a few
+    // thousand short rows, and this keeps the shape obvious.
+    const rows = await this.prisma.facility.findMany({
+      select: {
+        state: true,
+        district: true,
+        tbUnitName: true,
+        hub: true,
+        type: true,
+      },
+    });
+
+    const collect = (pick: (r: (typeof rows)[number]) => string | null) =>
+      [...new Set(rows.map(pick).filter((v): v is string => !!v))].sort();
+
     return {
-      districts: districts.map((d) => d.district),
-      types: types.map((t) => t.type),
+      states: collect((r) => r.state),
+      districts: collect((r) => r.district),
+      tbUnits: collect((r) => r.tbUnitName),
+      hubs: collect((r) => r.hub),
+      types: collect((r) => r.type),
     };
   }
 

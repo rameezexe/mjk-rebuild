@@ -30,7 +30,10 @@ class Site {
     required this.hfid,
     required this.name,
     this.address,
+    this.state,
     this.district,
+    this.tbUnitName,
+    this.hub,
     this.type,
     this.latitude,
     this.longitude,
@@ -39,19 +42,30 @@ class Site {
   final int hfid;
   final String name;
   final String? address;
+  /// Programme geography, widest first: state › district › TB unit › hub.
+  final String? state;
   final String? district;
+  final String? tbUnitName;
+  final String? hub;
   final String? type;
   final double? latitude;
   final double? longitude;
 
   bool get isLab => type == 'PVTLAB';
+
+  /// "Mumbai · Dadar TU · Hub 2" — whichever levels are on file, widest first.
+  String get geography =>
+      [state, district, tbUnitName, hub].whereType<String>().join(' · ');
   bool get hasLocation => latitude != null && longitude != null;
 
   factory Site.fromJson(Map<String, dynamic> json) => Site(
         hfid: json['hfid'] as int,
         name: json['name'] as String,
         address: json['address'] as String?,
+        state: json['state'] as String?,
         district: json['district'] as String?,
+        tbUnitName: json['tbUnitName'] as String?,
+        hub: json['hub'] as String?,
         type: json['type'] as String?,
         latitude: (json['latitude'] as num?)?.toDouble(),
         longitude: (json['longitude'] as num?)?.toDouble(),
@@ -61,9 +75,7 @@ class Site {
 /// The four stages of a sample's journey, in order.
 enum Stage {
   collectFromPoint('COLLECT_FROM_POINT', 'Collect from point'),
-  submitToLab('SUBMIT_TO_LAB', 'Submit to lab'),
-  collectReportFromLab('COLLECT_REPORT_FROM_LAB', 'Collect report from lab'),
-  submitReportToPoint('SUBMIT_REPORT_TO_POINT', 'Deliver report');
+  submitToLab('SUBMIT_TO_LAB', 'Submit to lab');
 
   const Stage(this.wire, this.label);
   final String wire;
@@ -78,28 +90,26 @@ class SampleLeg {
     required this.id,
     required this.stage,
     required this.occurredAt,
-    this.odometerKm,
     this.temperatureC,
     this.locationCheck,
     this.distanceM,
     this.geofenceOverridden = false,
     this.ackName,
-    this.odometerPhotoKey,
     this.boxPhotoKey,
+    this.samplePhotoKey,
     this.ackSignatureKey,
   });
 
   final String id;
   final Stage stage;
   final DateTime occurredAt;
-  final int? odometerKm;
   final double? temperatureC;
   final String? locationCheck;
   final int? distanceM;
   final bool geofenceOverridden;
   final String? ackName;
-  final String? odometerPhotoKey;
   final String? boxPhotoKey;
+  final String? samplePhotoKey;
   final String? ackSignatureKey;
 
   bool get verified => locationCheck == 'VERIFIED';
@@ -107,8 +117,11 @@ class SampleLeg {
   factory SampleLeg.fromJson(Map<String, dynamic> json) => SampleLeg(
         id: json['id'] as String,
         stage: Stage.fromWire(json['stage'] as String),
-        occurredAt: DateTime.parse(json['occurredAt'] as String),
-        odometerKm: json['odometerKm'] as int?,
+        // The API sends UTC. Dart keeps the parsed value in UTC, so formatting
+        // it straight would print times 5.5 h behind the phone's clock — the
+        // browser's toLocaleString() converts for us, which is why the web
+        // panel looked right and the app did not.
+        occurredAt: DateTime.parse(json['occurredAt'] as String).toLocal(),
         temperatureC: json['temperatureC'] == null
             ? null
             : double.tryParse('${json['temperatureC']}'),
@@ -116,8 +129,8 @@ class SampleLeg {
         distanceM: json['distanceM'] as int?,
         geofenceOverridden: json['geofenceOverridden'] as bool? ?? false,
         ackName: json['ackName'] as String?,
-        odometerPhotoKey: json['odometerPhotoKey'] as String?,
         boxPhotoKey: json['boxPhotoKey'] as String?,
+        samplePhotoKey: json['samplePhotoKey'] as String?,
         ackSignatureKey: json['ackSignatureKey'] as String?,
       );
 }
@@ -132,10 +145,14 @@ class Sample {
     this.patientName,
     this.collectionPoint,
     this.lab,
+    this.irlLabName,
     this.district,
     this.gpsDistanceM,
-    this.specimenName,
-    this.testTypeName,
+    this.formPhotoKey,
+    this.formPhotoKeys = const [],
+    this.annexurePhotoKey,
+    this.specimenKinds = const [],
+    this.specimenOther,
   });
 
   final String id;
@@ -145,11 +162,20 @@ class Sample {
   final String? nikshayId;
   final String? patientName;
   final Site? collectionPoint;
+  /// Legacy Facility-based lab (old flow). New samples use [irlLabName].
   final Site? lab;
+  /// The IRL the sample was handed to — set during submit-to-lab.
+  final String? irlLabName;
   final String? district;
   final int? gpsDistanceM;
-  final String? specimenName;
-  final String? testTypeName;
+  final List<String> specimenKinds;
+  final String? specimenOther;
+  /// Paper TB specimen referral form — legacy single page.
+  final String? formPhotoKey;
+  /// The referral form photographed page by page (4–5 pages). Ordered as taken.
+  final List<String> formPhotoKeys;
+  /// The patient's signed Annexure — a separate document from the form above.
+  final String? annexurePhotoKey;
 
   bool hasStage(Stage s) => legs.any((l) => l.stage == s);
 
@@ -163,9 +189,10 @@ class Sample {
 
   String get statusLabel => switch (status) {
         'COLLECTED' => 'Collected — take to lab',
-        'AT_LAB' => 'At lab — awaiting report',
-        'REPORT_COLLECTED' => 'Report collected — deliver it',
-        'COMPLETED' => 'Completed',
+        'COMPLETED' => 'Submitted to lab',
+        // Legacy states from the old report round-trip; no new sample reaches them.
+        'AT_LAB' => 'Submitted to lab',
+        'REPORT_COLLECTED' => 'Submitted to lab',
         _ => status,
       };
 
@@ -177,16 +204,23 @@ class Sample {
         patientName: json['patientName'] as String?,
         district: json['district'] as String?,
         gpsDistanceM: json['gpsDistanceM'] as int?,
-        specimenName:
-            (json['specimen'] as Map<String, dynamic>?)?['name'] as String?,
-        testTypeName:
-            (json['testType'] as Map<String, dynamic>?)?['name'] as String?,
+        formPhotoKey: json['formPhotoKey'] as String?,
+        formPhotoKeys: ((json['formPhotoKeys'] as List?) ?? [])
+            .map((e) => e as String)
+            .toList(),
+        annexurePhotoKey: json['annexurePhotoKey'] as String?,
+        specimenKinds: ((json['specimenKinds'] as List?) ?? [])
+            .map((e) => e as String)
+            .toList(),
+        specimenOther: json['specimenOther'] as String?,
         collectionPoint: json['collectionPoint'] == null
             ? null
             : Site.fromJson(json['collectionPoint'] as Map<String, dynamic>),
         lab: json['lab'] == null
             ? null
             : Site.fromJson(json['lab'] as Map<String, dynamic>),
+        irlLabName:
+            (json['irlLab'] as Map<String, dynamic>?)?['name'] as String?,
         legs: ((json['legs'] as List?) ?? [])
             .map((l) => SampleLeg.fromJson(l as Map<String, dynamic>))
             .toList(),
@@ -199,6 +233,8 @@ class QueueCounts {
     required this.awaitingReport,
     required this.reportsToDeliver,
     required this.completed,
+    this.pending = const [],
+    this.today,
   });
 
   final int toSubmitToLab;
@@ -206,11 +242,88 @@ class QueueCounts {
   final int reportsToDeliver;
   final int completed;
 
+  /// The oldest few samples still in the bag, oldest first.
+  final List<PendingSample> pending;
+
+  /// Today's totals, or null on an older server that does not send them.
+  final TodaysRun? today;
+
   factory QueueCounts.fromJson(Map<String, dynamic> json) => QueueCounts(
         toSubmitToLab: json['toSubmitToLab'] as int? ?? 0,
         awaitingReport: json['awaitingReport'] as int? ?? 0,
         reportsToDeliver: json['reportsToDeliver'] as int? ?? 0,
         completed: json['completed'] as int? ?? 0,
+        pending: ((json['pending'] as List?) ?? [])
+            .map((p) => PendingSample.fromJson(p as Map<String, dynamic>))
+            .toList(),
+        today: json['today'] == null
+            ? null
+            : TodaysRun.fromJson(json['today'] as Map<String, dynamic>),
+      );
+}
+
+/// One sample the courier collected but has not handed over.
+class PendingSample {
+  PendingSample({
+    required this.id,
+    required this.qrCode,
+    this.site,
+    this.collectedAt,
+  });
+
+  final String id;
+  final String qrCode;
+  final String? site;
+  final DateTime? collectedAt;
+
+  /// "4 h", "20 min" — how long it has been in the bag.
+  String? get heldFor {
+    if (collectedAt == null) return null;
+    final d = DateTime.now().difference(collectedAt!);
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inMinutes < 60) return '${d.inMinutes} min';
+    if (d.inHours < 24) return '${d.inHours} h';
+    return '${d.inDays} d';
+  }
+
+  factory PendingSample.fromJson(Map<String, dynamic> json) => PendingSample(
+        id: json['id'] as String,
+        qrCode: json['qrCode'] as String,
+        site: json['site'] as String?,
+        collectedAt: json['collectedAt'] == null
+            ? null
+            : DateTime.parse(json['collectedAt'] as String).toLocal(),
+      );
+}
+
+/// Everything the courier has done since midnight.
+class TodaysRun {
+  TodaysRun({
+    required this.collected,
+    required this.submitted,
+    required this.kilometers,
+    this.firstAt,
+    this.lastAt,
+  });
+
+  final int collected;
+  final int submitted;
+  final int kilometers;
+  final DateTime? firstAt;
+  final DateTime? lastAt;
+
+  bool get isEmpty => collected == 0 && submitted == 0 && kilometers == 0;
+
+  factory TodaysRun.fromJson(Map<String, dynamic> json) => TodaysRun(
+        collected: json['collected'] as int? ?? 0,
+        submitted: json['submitted'] as int? ?? 0,
+        kilometers: json['kilometers'] as int? ?? 0,
+        firstAt: json['firstAt'] == null
+            ? null
+            : DateTime.parse(json['firstAt'] as String).toLocal(),
+        lastAt: json['lastAt'] == null
+            ? null
+            : DateTime.parse(json['lastAt'] as String).toLocal(),
       );
 }
 
@@ -245,6 +358,53 @@ class ArrivalResult {
         distanceM: json['distanceM'] as int?,
         siteHasLocation: json['siteHasLocation'] as bool? ?? false,
       );
+}
+
+/// Programme geography cascade: city → TB district → treatment units + IRL labs.
+class ProgrammeCity {
+  ProgrammeCity({
+    required this.id,
+    required this.name,
+    required this.districts,
+    required this.labs,
+  });
+  final int id;
+  final String name;
+  final List<ProgrammeTbDistrict> districts;
+  final List<IrlLabOption> labs;
+
+  factory ProgrammeCity.fromJson(Map<String, dynamic> j) => ProgrammeCity(
+        id: j['id'] as int,
+        name: j['name'] as String,
+        districts: ((j['districts'] as List?) ?? [])
+            .map((d) => ProgrammeTbDistrict.fromJson(d as Map<String, dynamic>))
+            .toList(),
+        labs: ((j['labs'] as List?) ?? [])
+            .map((l) => IrlLabOption(id: l['id'] as int, name: l['name'] as String))
+            .toList(),
+      );
+}
+
+class ProgrammeTbDistrict {
+  ProgrammeTbDistrict({required this.id, required this.name, required this.units});
+  final int id;
+  final String name;
+  final List<String> units;
+
+  factory ProgrammeTbDistrict.fromJson(Map<String, dynamic> j) =>
+      ProgrammeTbDistrict(
+        id: j['id'] as int,
+        name: j['name'] as String,
+        units: ((j['units'] as List?) ?? [])
+            .map((u) => (u as Map<String, dynamic>)['name'] as String)
+            .toList(),
+      );
+}
+
+class IrlLabOption {
+  const IrlLabOption({required this.id, required this.name});
+  final int id;
+  final String name;
 }
 
 class Paginated<T> {

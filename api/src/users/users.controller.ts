@@ -6,7 +6,6 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
-  Post,
   Put,
   Query,
   Req,
@@ -78,11 +77,6 @@ export class UsersController {
     @Req() req: AuthedRequest,
   ) {
     return this.users.setRegions(id, dto.regionIds, req.user.id);
-  }
-
-  @Post(':id/claim-link')
-  claimLink(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthedRequest) {
-    return this.users.createClaimLink(id, req.user.id);
   }
 
   @Delete(':id')

@@ -1,0 +1,270 @@
+export type Role = "ADMIN" | "STAFF" | "COURIER" | "DEVELOPER";
+
+export const ROLE_LABEL: Record<Role, string> = {
+  ADMIN: "Administrator",
+  STAFF: "Field staff",
+  COURIER: "Courier",
+  DEVELOPER: "Developer",
+};
+export interface CurrentUser {
+  id: string;
+  email: string;
+  role: Role;
+  isVerified: boolean;
+}
+
+export interface Region {
+  id: number;
+  name: string;
+  emails?: { id: number; email: string }[];
+  _count?: { users: number };
+}
+
+export interface ManagedUser {
+  id: string;
+  name: string;
+  email: string;
+  photoUrl: string | null;
+  role: Role;
+  isVerified: boolean;
+  createdAt: string;
+  regions: { id: number; name: string }[];
+  _count?: { samples: number };
+}
+
+export interface Facility {
+  hfid: number;
+  name: string;
+  address: string | null;
+  contact: string | null;
+  type: string | null;
+  /** Programme geography, widest first: state › district › TB unit › hub. */
+  state: string | null;
+  district: string | null;
+  tbUnitName: string | null;
+  hub: string | null;
+  contactPersonName: string | null;
+  contactPersonDesignation: string | null;
+  staffEmail: string | null;
+  /** True when a courier created this by naming a hospital in the app. */
+  addedByRider?: boolean;
+}
+
+/** One specimen column on the dashboard. */
+export interface DashboardSpecimen {
+  key: string;
+  label: string;
+}
+
+/** A city row: totals plus specimen-wise counts. */
+export interface CityRow {
+  city: string;
+  collected: number;
+  submitted: number;
+  specimens: Record<string, number>;
+}
+
+/** A city + district row. */
+export interface DistrictRow extends CityRow {
+  district: string;
+}
+
+/** An IRL-lab row: how many samples were routed to each lab. */
+export interface LabRow {
+  lab: string;
+  city: string;
+  collected: number;
+  submitted: number;
+}
+
+/** One patient/sample row on the patient sheet. */
+export interface PatientRow {
+  qrCode: string;
+  patientName: string | null;
+  nikshayId: string | null;
+  projectId: string | null;
+  city: string | null;
+  district: string | null;
+  sex: string | null;
+  ageYears: number | null;
+  ageMonths: number | null;
+  patientType: string | null;
+  testFor: string | null;
+  specimenKinds: string[];
+  specimenOther: string | null;
+  status: string;
+  collectedOn: string;
+  courier: string | null;
+  lab: string | null;
+  pickup: string | null;
+}
+
+export interface Demographics {
+  ageSex: { band: string; male: number; female: number; other: number }[];
+  patientType: { PUBLIC: number; PRIVATE: number; unknown: number };
+  testFor: { DIAGNOSIS: number; TREATMENT: number; unknown: number };
+}
+
+export interface TrendPoint {
+  date: string;
+  collected: number;
+  submitted: number;
+}
+
+/** The full dashboard report, all scoped to the same date range. */
+export interface DashboardReport {
+  specimens: DashboardSpecimen[];
+  cityRows: CityRow[];
+  districtRows: DistrictRow[];
+  labRows: LabRow[];
+  patients: PatientRow[];
+  demographics: Demographics;
+  trend: TrendPoint[];
+}
+
+export interface IrlLab {
+  id: number;
+  name: string;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+/** Programme geography the courier app reads: a city, its TB districts and labs. */
+export interface ProgrammeCity {
+  id: number;
+  name: string;
+  districts: { id: number; name: string }[];
+  labs: IrlLab[];
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+}
+
+export interface LabelCount {
+  label: string;
+  count: number;
+}
+
+/* ─────────────────────────────── Transport ─────────────────────────────── */
+
+export type SampleStatus =
+  | "COLLECTED"
+  | "AT_LAB"
+  | "REPORT_COLLECTED"
+  | "COMPLETED";
+
+export type SampleStage =
+  | "COLLECT_FROM_POINT"
+  | "SUBMIT_TO_LAB"
+  | "COLLECT_REPORT_FROM_LAB"
+  | "SUBMIT_REPORT_TO_POINT";
+
+/** Server-side verdict on the position supplied for a stage. */
+export type LocationCheck =
+  | "VERIFIED"
+  | "OUT_OF_RANGE"
+  | "STALE"
+  | "INACCURATE"
+  | "MOCKED"
+  | "IMPLAUSIBLE"
+  | "NO_LOCATION";
+
+export interface SampleLeg {
+  id: string;
+  stage: SampleStage;
+  occurredAt: string;
+  temperatureC: string | number | null;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  address: string | null;
+  locationCheck: LocationCheck;
+  distanceM: number | null;
+  geofenceOverridden: boolean;
+  ackName: string | null;
+  ackDesignation: string | null;
+  boxPhotoKey: string | null;
+  samplePhotoKey: string | null;
+  ackSignatureKey: string | null;
+}
+
+export interface TransportSample {
+  id: string;
+  qrCode: string;
+  status: SampleStatus;
+  nikshayId: string | null;
+  patientName: string | null;
+  patientType: string | null;
+  testFor: string | null;
+  sampleCount: number;
+  district: string | null;
+  gpsDistanceM: number | null;
+  formPhotoKey: string | null;
+  formPhotoKeys: string[];
+  annexurePhotoKey: string | null;
+  invoicedAt: string | null;
+  createdAt: string;
+  collectionPoint: { hfid: number; name: string; district: string | null } | null;
+  lab: { hfid: number; name: string; district: string | null } | null;
+  specimen: { id: number; name: string } | null;
+  testType: { id: number; name: string } | null;
+  courier: { id: string; name: string } | null;
+  legs: SampleLeg[];
+}
+
+export interface InvoicePreview {
+  kind: "SAMPLE";
+  district: string;
+  rate: number;
+  total: number;
+  amount: number;
+  samples: {
+    id: string;
+    qrCode: string;
+    patientName?: string | null;
+  }[];
+}
+
+export interface TransportInvoice {
+  id: string;
+  /**
+   * KILOMETER still appears on invoices raised before riders moved to a fixed
+   * salary in Aug 2026. Nothing generates them now, but old ones must open.
+   */
+  kind: "KILOMETER" | "SAMPLE";
+  district: string;
+  fromDate: string;
+  toDate: string;
+  rate: string;
+  total: string;
+  amount: string;
+  createdAt: string;
+  createdBy: { id: string; name: string } | null;
+  _count?: { items: number };
+}
+
+export interface TransportInvoiceDetail extends TransportInvoice {
+  items: {
+    id: string;
+    kilometers: number | null;
+    sample: {
+      id: string;
+      qrCode: string;
+      patientName: string | null;
+      district: string | null;
+    };
+  }[];
+}
+
+/** Specimen / test-type dropdown entry, with how many samples reference it. */
+export interface TransportMaster {
+  id: number;
+  name: string;
+  _count?: { samples: number };
+}

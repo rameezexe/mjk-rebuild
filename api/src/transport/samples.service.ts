@@ -10,7 +10,8 @@ import { extname } from 'node:path';
 import { LocationService, type Fix } from './location.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import type { Actor } from '../documents/documents.service';
+import type { Actor } from '../common/actor';
+import { isMjkLabel, normaliseLabel } from './qr-label';
 import type { Prisma } from '../../generated/prisma/client';
 import type { SampleStage, SampleStatus } from '../../generated/prisma/enums';
 import type {
@@ -23,23 +24,76 @@ import type {
 const STAGE_ORDER: SampleStage[] = [
   'COLLECT_FROM_POINT',
   'SUBMIT_TO_LAB',
-  'COLLECT_REPORT_FROM_LAB',
-  'SUBMIT_REPORT_TO_POINT',
 ];
 
-const STATUS_AFTER: Record<SampleStage, SampleStatus> = {
+// The rider's job is a two-stage round: collect, then hand over at the lab.
+// Handing it over is the end of their work, so the sample is COMPLETED — there
+// is no report round-trip in this programme.
+const STATUS_AFTER: Partial<Record<SampleStage, SampleStatus>> = {
   COLLECT_FROM_POINT: 'COLLECTED',
-  SUBMIT_TO_LAB: 'AT_LAB',
-  COLLECT_REPORT_FROM_LAB: 'REPORT_COLLECTED',
-  SUBMIT_REPORT_TO_POINT: 'COMPLETED',
+  SUBMIT_TO_LAB: 'COMPLETED',
 };
+
+/**
+ * Where each photo is filed. 'form' and 'annexure' hang off the sample; the
+ * others belong to a single stage and need a `stage` alongside them.
+ */
+export const PHOTO_SLOTS = [
+  'box',
+  'sample',
+  'signature',
+  'form',
+  'annexure',
+] as const;
+export type PhotoSlot = (typeof PHOTO_SLOTS)[number];
 
 /** How close a courier must be for the geofence to pass. */
 const GEOFENCE_METRES = 300;
 
+/** Pages the paper referral form runs to. */
+export const FORM_PAGES_MIN = 4;
+export const FORM_PAGES_MAX = 5;
+
+/**
+ * How close a rider must be to a remembered place for it to fill itself in.
+ *
+ * Wide enough to cover a hospital's whole compound and a GPS fix taken inside a
+ * building; tight enough that two clinics on the same street do not swap
+ * identities. A wrong auto-fill is worse than none — the rider would have to
+ * notice and correct it — so this stays conservative.
+ */
+const PICKUP_MATCH_METRES = 120;
+
+/**
+ * How far out to offer facilities as suggestions. Deliberately much wider than
+ * the auto-match: suggesting a hospital a kilometre away costs a rider one
+ * glance, whereas auto-filling one would put the wrong name on a sample.
+ */
+const FACILITY_SUGGEST_METRES = 2000;
+
 const SAMPLE_INCLUDE = {
-  collectionPoint: { select: { hfid: true, name: true, district: true } },
-  lab: { select: { hfid: true, name: true, district: true } },
+  collectionPoint: {
+    select: {
+      hfid: true,
+      name: true,
+      state: true,
+      district: true,
+      tbUnitName: true,
+      hub: true,
+    },
+  },
+  lab: {
+    select: {
+      hfid: true,
+      name: true,
+      state: true,
+      district: true,
+      tbUnitName: true,
+      hub: true,
+    },
+  },
+  pickupLocation: { select: { id: true, name: true, kind: true } },
+  irlLab: { select: { id: true, name: true } },
   specimen: { select: { id: true, name: true } },
   testType: { select: { id: true, name: true } },
   courier: { select: { id: true, name: true } },
@@ -111,25 +165,167 @@ export class SamplesService {
     };
   }
 
+  /**
+   * The city → TB district → treatment unit tree, plus each city's IRL labs.
+   *
+   * Sent whole rather than a request per level: it is a few dozen rows, the
+   * rider needs it while standing in a house with one bar of signal, and three
+   * chained round trips there is three chances to fail.
+   */
+  async irlLabs(lat: number, lng: number) {
+    const labs = await this.prisma.irlLab.findMany({
+      include: { city: { select: { name: true } } },
+      orderBy: { name: 'asc' },
+    });
+    return labs.map((l) => ({
+      id: l.id,
+      name: l.name,
+      city: l.city.name,
+      latitude: l.latitude,
+      longitude: l.longitude,
+      distanceM:
+        l.latitude != null && l.longitude != null
+          ? this.haversineM(lat, lng, l.latitude, l.longitude)
+          : null,
+    }));
+  }
+
+  private haversineM(lat1: number, lon1: number, lat2: number, lon2: number) {
+    const R = 6_371_000;
+    const φ1 = (lat1 * Math.PI) / 180;
+    const φ2 = (lat2 * Math.PI) / 180;
+    const Δφ = ((lat2 - lat1) * Math.PI) / 180;
+    const Δλ = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(Δφ / 2) ** 2 +
+      Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  async programmeGeography() {
+    const cities = await this.prisma.programmeCity.findMany({
+      orderBy: { name: 'asc' },
+      include: {
+        districts: {
+          orderBy: { name: 'asc' },
+          include: { units: { orderBy: { name: 'asc' } } },
+        },
+        labs: { orderBy: { name: 'asc' } },
+      },
+    });
+
+    return cities.map((c) => ({
+      id: c.id,
+      name: c.name,
+      districts: c.districts.map((d) => ({
+        id: d.id,
+        name: d.name,
+        units: d.units.map((u) => ({ id: u.id, name: u.name })),
+      })),
+      labs: c.labs.map((l) => ({ id: l.id, name: l.name })),
+    }));
+  }
+
   /** Counts behind the four home-screen tiles. */
   async queueCounts(actor: Actor) {
     const scope: Prisma.SampleWhereInput =
       actor.role === 'ADMIN' ? {} : { courierId: actor.id };
 
-    const [collected, atLab, reportCollected, completed] = await Promise.all([
+    const [collected, atLab, completed] = await Promise.all([
       this.prisma.sample.count({ where: { ...scope, status: 'COLLECTED' } }),
       this.prisma.sample.count({ where: { ...scope, status: 'AT_LAB' } }),
-      this.prisma.sample.count({
-        where: { ...scope, status: 'REPORT_COLLECTED' },
-      }),
       this.prisma.sample.count({ where: { ...scope, status: 'COMPLETED' } }),
+    ]);
+
+    const [pending, today] = await Promise.all([
+      this.pendingPile(actor),
+      this.todaysRun(actor),
     ]);
 
     return {
       toSubmitToLab: collected,
       awaitingReport: atLab,
-      reportsToDeliver: reportCollected,
+      reportsToDeliver: 0,
       completed,
+      pending,
+      today,
+    };
+  }
+
+  /**
+   * The samples still in the courier's bag, oldest first.
+   *
+   * Held time is measured from the collection leg rather than the row's
+   * createdAt: a sample entered in the morning and actually picked up at noon
+   * has been in the bag for however long since noon, and that is the number the
+   * courier is being asked about.
+   */
+  private async pendingPile(actor: Actor) {
+    const rows = await this.prisma.sample.findMany({
+      where: {
+        status: 'COLLECTED',
+        ...(actor.role === 'ADMIN' ? {} : { courierId: actor.id }),
+      },
+      select: {
+        id: true,
+        qrCode: true,
+        collectionPoint: { select: { name: true } },
+        legs: {
+          where: { stage: 'COLLECT_FROM_POINT' },
+          select: { occurredAt: true },
+          orderBy: { occurredAt: 'asc' },
+          take: 1,
+        },
+      },
+    });
+
+    return rows
+      .map((s) => ({
+        id: s.id,
+        qrCode: s.qrCode,
+        site: s.collectionPoint?.name ?? null,
+        collectedAt: s.legs[0]?.occurredAt ?? null,
+      }))
+      // Nulls last: a sample with no collection leg is a data oddity, not the
+      // most urgent thing in the bag.
+      .sort((a, b) => (a.collectedAt?.getTime() ?? Infinity) -
+        (b.collectedAt?.getTime() ?? Infinity))
+      .slice(0, 3);
+  }
+
+  /**
+   * What the courier has done since midnight — the figures they are asked for
+   * at the end of a shift.
+   *
+   * Distance comes from the recorded GPS track. Riders are salaried, so this is
+   * shown for their own information and is not billed against anything.
+   */
+  private async todaysRun(actor: Actor) {
+    const since = new Date();
+    since.setHours(0, 0, 0, 0);
+
+    const legs = await this.prisma.sampleLeg.findMany({
+      where: {
+        occurredAt: { gte: since },
+        ...(actor.role === 'ADMIN' ? {} : { courierId: actor.id }),
+      },
+      select: { stage: true, occurredAt: true },
+      orderBy: { occurredAt: 'asc' },
+    });
+
+    // An admin's "today" spans every courier, and summing their separate routes
+    // into one distance would be meaningless, so it is left off.
+    const metres =
+      actor.role === 'ADMIN'
+        ? null
+        : await this.location.courierDistanceM(actor.id, since);
+
+    return {
+      collected: legs.filter((l) => l.stage === 'COLLECT_FROM_POINT').length,
+      submitted: legs.filter((l) => l.stage === 'SUBMIT_TO_LAB').length,
+      kilometers: metres == null ? 0 : Math.round(metres / 1000),
+      firstAt: legs.at(0)?.occurredAt ?? null,
+      lastAt: legs.at(-1)?.occurredAt ?? null,
     };
   }
 
@@ -144,8 +340,15 @@ export class SamplesService {
   }
 
   async findByQr(qrCode: string, actor: Actor) {
+    // Scanners differ on case and some append whitespace; the stored form is
+    // upper case, so normalise before looking anything up.
+    const code = normaliseLabel(qrCode);
+    if (!isMjkLabel(code)) {
+      throw new BadRequestException('Not an MJK sample label');
+    }
+
     const sample = await this.prisma.sample.findUnique({
-      where: { qrCode },
+      where: { qrCode: code },
       include: SAMPLE_INCLUDE,
     });
     if (!sample) throw new NotFoundException('No sample with that QR code');
@@ -153,19 +356,416 @@ export class SamplesService {
     return sample;
   }
 
+  /**
+   * What is at this spot: the place we already know, plus nearby facilities.
+   *
+   * Called the moment a rider's position is fixed, before they choose anything.
+   * A remembered match means they tap once instead of typing "Hinduja" again;
+   * no match means they name it, and that name is what teaches the next rider.
+   */
+  async nearbyPickup(lat: number, lng: number) {
+    // A degree of latitude is ~111 km everywhere; longitude shrinks with the
+    // cosine of latitude. Boxing the query this way lets Postgres use the index
+    // instead of computing a distance for every row we have ever seen.
+    const dLat = PICKUP_MATCH_METRES / 111_000;
+    const dLng = dLat / Math.max(Math.cos((lat * Math.PI) / 180), 0.01);
+
+    const candidates = await this.prisma.pickupLocation.findMany({
+      where: {
+        latitude: { gte: lat - dLat, lte: lat + dLat },
+        longitude: { gte: lng - dLng, lte: lng + dLng },
+      },
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        latitude: true,
+        longitude: true,
+        useCount: true,
+      },
+    });
+
+    const withDistance = candidates
+      .map((c) => ({
+        ...c,
+        distanceM: this.location.distanceM(lat, lng, c.latitude, c.longitude),
+      }))
+      .filter((c) => c.distanceM <= PICKUP_MATCH_METRES)
+      // Closest first, and on a tie the better-known name — two entries for the
+      // same building should settle on the one everyone else has been using.
+      .sort((a, b) => a.distanceM - b.distanceM || b.useCount - a.useCount);
+
+    // Facilities are the programme's own list, so they are worth offering as
+    // suggestions even where nobody has collected before.
+    const fLat = FACILITY_SUGGEST_METRES / 111_000;
+    const fLng = fLat / Math.max(Math.cos((lat * Math.PI) / 180), 0.01);
+    const facilities = await this.prisma.facility.findMany({
+      where: {
+        latitude: { gte: lat - fLat, lte: lat + fLat },
+        longitude: { gte: lng - fLng, lte: lng + fLng },
+      },
+      select: { hfid: true, name: true, latitude: true, longitude: true },
+      take: 25,
+    });
+
+    return {
+      match: withDistance[0] ?? null,
+      nearby: withDistance.slice(1, 5),
+      facilities: facilities
+        .map((f) => ({
+          hfid: f.hfid,
+          name: f.name,
+          distanceM: this.location.distanceM(lat, lng, f.latitude!, f.longitude!),
+        }))
+        .filter((f) => f.distanceM <= FACILITY_SUGGEST_METRES)
+        .sort((a, b) => a.distanceM - b.distanceM)
+        .slice(0, 5),
+    };
+  }
+
+  /**
+   * Specimen columns for the dashboard, in the order the app lists them. Keep
+   * this in step with `_specimenOptions` in the app's sample_form_screen.dart —
+   * it is the full set of specimens a rider can record.
+   */
+  private static readonly SPECIMEN_COLUMNS = [
+    { key: 'STOOL', label: 'Stool' },
+    { key: 'SWAB_1', label: 'Swab 1' },
+    { key: 'SWAB_2', label: 'Swab 2' },
+    { key: 'SWAB_3', label: 'Swab 3' },
+    { key: 'SWAB_4', label: 'Swab 4' },
+    { key: 'SPUTUM', label: 'Sputum' },
+    { key: 'OTHER', label: 'Other' },
+  ];
+
+  /** Age bands for the demographics sheet, in display order. */
+  private static readonly AGE_BANDS = [
+    '0–2',
+    '3–5',
+    '6–10',
+    '11–14',
+    '15+',
+    'Unknown',
+  ];
+
+  private static ageBand(years: number | null): string {
+    if (years == null) return 'Unknown';
+    if (years <= 2) return '0–2';
+    if (years <= 5) return '3–5';
+    if (years <= 10) return '6–10';
+    if (years <= 14) return '11–14';
+    return '15+';
+  }
+
+  /**
+   * The full admin dashboard report, all scoped to the same collection-date
+   * range: per-city and per-district breakdowns, an IRL-lab breakdown, a
+   * demographics summary, a patient-level list, and a per-day trend. Everything
+   * is derived from a single sample query so the numbers can never disagree.
+   *
+   * `from`/`to` are plain `YYYY-MM-DD` days; the whole of the `to` day counts.
+   * A sample can carry more than one specimen, so specimen counts overlap and
+   * do not sum to the collected total.
+   */
+  async dashboardReport(from?: string, to?: string) {
+    const createdAt: { gte?: Date; lte?: Date } = {};
+    if (from) createdAt.gte = new Date(`${from}T00:00:00.000`);
+    if (to) createdAt.lte = new Date(`${to}T23:59:59.999`);
+    const where = createdAt.gte || createdAt.lte ? { createdAt } : {};
+
+    const [cities, samples] = await Promise.all([
+      this.prisma.programmeCity.findMany({
+        orderBy: { name: 'asc' },
+        select: { name: true },
+      }),
+      this.prisma.sample.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          qrCode: true,
+          patientName: true,
+          nikshayId: true,
+          projectId: true,
+          city: true,
+          district: true,
+          tbDistrict: true,
+          status: true,
+          specimenKinds: true,
+          specimenOther: true,
+          sex: true,
+          ageYears: true,
+          ageMonths: true,
+          patientType: true,
+          testFor: true,
+          pickupName: true,
+          createdAt: true,
+          courier: { select: { name: true } },
+          irlLab: { select: { name: true } },
+          collectionPoint: { select: { name: true } },
+        },
+      }),
+    ]);
+
+    const specimens = SamplesService.SPECIMEN_COLUMNS;
+    const isSubmitted = (s: { status: string }) => s.status !== 'COLLECTED';
+    const specimenCounts = (subset: { specimenKinds: string[] }[]) => {
+      const counts: Record<string, number> = {};
+      for (const col of specimens) {
+        counts[col.key] = subset.filter((s) =>
+          s.specimenKinds.includes(col.key),
+        ).length;
+      }
+      return counts;
+    };
+    const districtOf = (s: { tbDistrict: string | null; district: string | null }) =>
+      s.tbDistrict?.trim() || s.district?.trim() || '—';
+
+    // Programme cities always show; any stray city typed on a sample is added.
+    const names = cities.map((c) => c.name);
+    for (const s of samples) {
+      const c = s.city?.trim();
+      if (c && !names.includes(c)) names.push(c);
+    }
+
+    // Sheet 1 — city-wise.
+    const cityRows = names.map((city) => {
+      const mine = samples.filter((s) => (s.city?.trim() ?? '') === city);
+      return {
+        city,
+        collected: mine.length,
+        submitted: mine.filter(isSubmitted).length,
+        specimens: specimenCounts(mine),
+      };
+    });
+
+    // Sheet 2 — city + district.
+    const districtRows: {
+      city: string;
+      district: string;
+      collected: number;
+      submitted: number;
+      specimens: Record<string, number>;
+    }[] = [];
+    for (const city of names) {
+      const mine = samples.filter((s) => (s.city?.trim() ?? '') === city);
+      if (mine.length === 0) continue;
+      const districts = Array.from(new Set(mine.map(districtOf))).sort();
+      for (const district of districts) {
+        const dd = mine.filter((s) => districtOf(s) === district);
+        districtRows.push({
+          city,
+          district,
+          collected: dd.length,
+          submitted: dd.filter(isSubmitted).length,
+          specimens: specimenCounts(dd),
+        });
+      }
+    }
+
+    // Sheet — IRL lab-wise.
+    const labNames = Array.from(
+      new Set(samples.filter((s) => s.irlLab).map((s) => s.irlLab!.name)),
+    ).sort();
+    const labRows = labNames.map((lab) => {
+      const ll = samples.filter((s) => s.irlLab?.name === lab);
+      return {
+        lab,
+        city: ll[0]?.city ?? '—',
+        collected: ll.length,
+        submitted: ll.filter(isSubmitted).length,
+      };
+    });
+
+    // Sheet — patient-level list.
+    const patients = samples.map((s) => ({
+      qrCode: s.qrCode,
+      patientName: s.patientName,
+      nikshayId: s.nikshayId,
+      projectId: s.projectId,
+      city: s.city,
+      district: s.tbDistrict ?? s.district,
+      sex: s.sex,
+      ageYears: s.ageYears,
+      ageMonths: s.ageMonths,
+      patientType: s.patientType,
+      testFor: s.testFor,
+      specimenKinds: s.specimenKinds,
+      specimenOther: s.specimenOther,
+      status: s.status,
+      collectedOn: s.createdAt,
+      courier: s.courier?.name ?? null,
+      lab: s.irlLab?.name ?? null,
+      pickup: s.pickupName ?? s.collectionPoint?.name ?? null,
+    }));
+
+    // Sheet — demographics.
+    const ageSex = SamplesService.AGE_BANDS.map((band) => {
+      const bb = samples.filter((s) => SamplesService.ageBand(s.ageYears) === band);
+      return {
+        band,
+        male: bb.filter((s) => s.sex === 'MALE').length,
+        female: bb.filter((s) => s.sex === 'FEMALE').length,
+        other: bb.filter((s) => s.sex === 'OTHER').length,
+      };
+    }).filter((r) => r.male || r.female || r.other);
+    const demographics = {
+      ageSex,
+      patientType: {
+        PUBLIC: samples.filter((s) => s.patientType === 'PUBLIC').length,
+        PRIVATE: samples.filter((s) => s.patientType === 'PRIVATE').length,
+        unknown: samples.filter((s) => !s.patientType).length,
+      },
+      testFor: {
+        DIAGNOSIS: samples.filter((s) => s.testFor === 'DIAGNOSIS').length,
+        TREATMENT: samples.filter((s) => s.testFor === 'TREATMENT').length,
+        unknown: samples.filter((s) => !s.testFor).length,
+      },
+    };
+
+    // Per-day trend for the line chart.
+    const trendMap = new Map<string, { collected: number; submitted: number }>();
+    for (const s of samples) {
+      const day = s.createdAt.toISOString().slice(0, 10);
+      const e = trendMap.get(day) ?? { collected: 0, submitted: 0 };
+      e.collected += 1;
+      if (isSubmitted(s)) e.submitted += 1;
+      trendMap.set(day, e);
+    }
+    const trend = Array.from(trendMap.entries())
+      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .map(([date, v]) => ({ date, ...v }));
+
+    return {
+      specimens,
+      cityRows,
+      districtRows,
+      labRows,
+      patients,
+      demographics,
+      trend,
+    };
+  }
+
+  /**
+   * Resolves a hospital pickup to a facility in the master list, so rider-named
+   * hospitals become real Facilities instead of living only as free text.
+   *
+   * - If the rider already picked a facility (`collectionPointId`), keep it.
+   * - If a facility with the same name already exists, link to that one rather
+   *   than making a duplicate.
+   * - Otherwise create a new facility flagged `addedByRider`, carrying the GPS
+   *   fix and the programme TB district, and return its id.
+   *
+   * Houses are never turned into facilities. Returns the facility id to store as
+   * the sample's collection point, or the caller's original value.
+   */
+  private async linkHospitalFacility(
+    dto: CreateSampleDto,
+    actorId: string,
+  ): Promise<number | null> {
+    if (dto.collectionPointId) return dto.collectionPointId;
+    const name = dto.pickupName?.trim();
+    if (dto.pickupKind !== 'HOSPITAL' || !name) return null;
+
+    const existing = await this.prisma.facility.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' } },
+      select: { hfid: true },
+    });
+    if (existing) return existing.hfid;
+
+    // Rider-added facilities take negative hfids: the imported Nikshay list is
+    // all positive, so the two ranges can never collide.
+    const min = await this.prisma.facility.aggregate({ _min: { hfid: true } });
+    const hfid = Math.min(0, min._min.hfid ?? 0) - 1;
+    const hasFix = dto.latitude != null && dto.longitude != null;
+
+    const facility = await this.prisma.facility.create({
+      data: {
+        hfid,
+        name,
+        type: 'HOSPITAL',
+        district: dto.tbDistrict ?? null,
+        latitude: dto.latitude ?? null,
+        longitude: dto.longitude ?? null,
+        locationSetAt: hasFix ? new Date() : null,
+        locationSetById: hasFix ? actorId : null,
+        addedByRider: true,
+      },
+      select: { hfid: true },
+    });
+    await this.audit(actorId, 'facility.create', String(facility.hfid), {
+      name,
+      addedByRider: true,
+    });
+    return facility.hfid;
+  }
+
+  /**
+   * Records where this sample was picked up, remembering the place if it is new.
+   *
+   * Returns the id of the remembered location so the sample can point at it.
+   */
+  private async rememberPickup(
+    dto: CreateSampleDto,
+    actorId: string,
+  ): Promise<string | null> {
+    if (!dto.pickupKind || dto.latitude == null || dto.longitude == null) {
+      return null;
+    }
+
+    // The rider tapped a place we already knew.
+    if (dto.pickupLocationId) {
+      const known = await this.prisma.pickupLocation.update({
+        where: { id: dto.pickupLocationId },
+        data: { useCount: { increment: 1 } },
+        select: { id: true },
+      });
+      return known.id;
+    }
+
+    // A patient's house is not a landmark — remembering every one would fill
+    // the list with addresses no other rider will ever return to, and would
+    // quietly build a map of where patients live. Only hospitals are kept.
+    if (dto.pickupKind !== 'HOSPITAL' || !dto.pickupName?.trim()) return null;
+
+    const created = await this.prisma.pickupLocation.create({
+      data: {
+        name: dto.pickupName.trim(),
+        kind: 'HOSPITAL',
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        createdById: actorId,
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
   async create(dto: CreateSampleDto, actor: Actor) {
+    // The DTO checks the shape; this checks the label is really ours. Without
+    // it a hand-typed code one character off would open a brand new run rather
+    // than the sample the courier is holding.
+    const qrCode = normaliseLabel(dto.qrCode);
+    if (!isMjkLabel(qrCode)) {
+      throw new BadRequestException('Not an MJK sample label');
+    }
+
     const existing = await this.prisma.sample.findUnique({
-      where: { qrCode: dto.qrCode },
+      where: { qrCode },
     });
     if (existing) {
       throw new ConflictException('That QR code is already in use');
     }
 
-    const point = await this.prisma.facility.findUnique({
-      where: { hfid: dto.collectionPointId },
-      select: { hfid: true, district: true },
-    });
-    if (!point) throw new BadRequestException('Collection point not found');
+    const point = dto.collectionPointId
+      ? await this.prisma.facility.findUnique({
+          where: { hfid: dto.collectionPointId },
+          select: { hfid: true, district: true },
+        })
+      : null;
+    if (dto.collectionPointId && !point) {
+      throw new BadRequestException('Collection point not found');
+    }
 
     if (dto.labId) {
       const lab = await this.prisma.facility.findUnique({
@@ -174,26 +774,36 @@ export class SamplesService {
       if (!lab) throw new BadRequestException('Lab not found');
     }
 
-    // A courier meets patients before the Nikshay export catches up, so an
-    // unknown id creates a stub rather than blocking the pickup — same rule the
-    // visits feature uses.
-    if (dto.nikshayId) {
-      const patient = await this.prisma.patient.findUnique({
-        where: { nikshayId: dto.nikshayId },
-      });
-      if (!patient) {
-        await this.prisma.patient.create({
-          data: { nikshayId: dto.nikshayId, name: dto.patientName },
-        });
-        await this.audit(actor.id, 'patient.autocreate', dto.nikshayId, {
-          source: 'transport',
-        });
-      }
-    }
+    // nikshayId is stored on the sample as free text — Transport keeps the
+    // patient's identity without owning a patient record.
+    const pickupLocationId = await this.rememberPickup(dto, actor.id);
+    // A rider-named hospital becomes (or links to) a real facility, so it shows
+    // up in the Facilities list and geofences future arrivals.
+    const collectionPointId = await this.linkHospitalFacility(dto, actor.id);
 
     const sample = await this.prisma.sample.create({
       data: {
-        qrCode: dto.qrCode,
+        qrCode,
+        pickupKind: dto.pickupKind,
+        pickupName: dto.pickupName?.trim(),
+        pickupLocationId,
+        consentBy: dto.consentBy,
+        sex: dto.sex,
+        ageYears: dto.ageYears,
+        ageMonths: dto.ageMonths,
+        projectId: dto.projectId?.trim(),
+        city: dto.city,
+        tbDistrict: dto.tbDistrict,
+        treatmentUnit: dto.treatmentUnit,
+        fatherName: dto.fatherName?.trim(),
+        fatherMobile: dto.fatherMobile?.trim(),
+        motherName: dto.motherName?.trim(),
+        motherMobile: dto.motherMobile?.trim(),
+        guardianName: dto.guardianName?.trim(),
+        guardianMobile: dto.guardianMobile?.trim(),
+        specimenKinds: dto.specimenKinds ?? [],
+        specimenOther: dto.specimenOther?.trim(),
+        irlLabId: dto.irlLabId,
         nikshayId: dto.nikshayId,
         patientName: dto.patientName,
         patientType: dto.patientType,
@@ -201,17 +811,17 @@ export class SamplesService {
         sampleCount: dto.sampleCount ?? 1,
         specimenId: dto.specimenId,
         testTypeId: dto.testTypeId,
-        collectionPointId: dto.collectionPointId,
+        collectionPointId,
         labId: dto.labId,
-        district: point.district,
+        // The programme's TB district is the one staff filter by. A facility's
+        // own district is only a fallback for samples recorded the old way.
+        district: dto.tbDistrict ?? point?.district,
         courierId: actor.id,
       },
       include: SAMPLE_INCLUDE,
     });
 
-    await this.audit(actor.id, 'sample.create', sample.id, {
-      qrCode: dto.qrCode,
-    });
+    await this.audit(actor.id, 'sample.create', sample.id, { qrCode });
     return sample;
   }
 
@@ -240,8 +850,7 @@ export class SamplesService {
       );
     }
 
-    // Verify the position against the site before trusting the arrival. The
-    // odometer is typed by hand, so it is evidence of nothing on its own.
+    // Verify the position against the site before trusting the arrival.
     const site = dto.facilityId
       ? await this.prisma.facility.findUnique({
           where: { hfid: dto.facilityId },
@@ -279,7 +888,6 @@ export class SamplesService {
         stage: dto.stage,
         facilityId: dto.facilityId,
         courierId: actor.id,
-        odometerKm: dto.odometerKm,
         temperatureC: dto.temperatureC,
         latitude: dto.latitude,
         longitude: dto.longitude,
@@ -290,14 +898,18 @@ export class SamplesService {
         geofenceOverridden: dto.geofenceOverridden ?? false,
         ackName: dto.ackName,
         ackDesignation: dto.ackDesignation,
+        ackMobile: dto.ackMobile,
         occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : undefined,
       },
     });
 
-    await this.prisma.sample.update({
-      where: { id: sampleId },
-      data: { status: STATUS_AFTER[dto.stage] },
-    });
+    const nextStatus = STATUS_AFTER[dto.stage];
+    if (nextStatus) {
+      await this.prisma.sample.update({
+        where: { id: sampleId },
+        data: { status: nextStatus },
+      });
+    }
 
     // First confirmed arrival fixes the site's coordinates — but only from a fix
     // that passed verification, or a spoofed one would poison the registry.
@@ -327,7 +939,6 @@ export class SamplesService {
     }
 
     await this.audit(actor.id, `sample.leg.${dto.stage.toLowerCase()}`, sampleId, {
-      odometerKm: dto.odometerKm,
       temperatureC: dto.temperatureC,
       locationCheck: verdict.check,
       distanceM: verdict.distanceM,
@@ -337,17 +948,20 @@ export class SamplesService {
     return this.findOne(sampleId, actor);
   }
 
-  /** Photos: odometer, sample box, signature, and the referral form. */
+  /**
+   * Photos. Two are filed against the sample as a whole (the referral form and
+   * the patient's Annexure); the rest belong to one stage of the journey.
+   */
   async attachPhoto(
     sampleId: string,
-    slot: 'odometer' | 'box' | 'signature' | 'form',
+    slot: PhotoSlot,
     stage: SampleStage | undefined,
     file: Express.Multer.File,
     actor: Actor,
   ) {
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
-      select: { id: true, courierId: true },
+      select: { id: true, courierId: true, formPhotoKeys: true },
     });
     if (!sample) throw new NotFoundException('Sample not found');
     this.assertOwnership(sample.courierId, actor);
@@ -362,9 +976,23 @@ export class SamplesService {
     await this.storage.put(key, file.buffer, file.mimetype);
 
     if (slot === 'form') {
+      // The referral form runs to several pages, so these accumulate rather
+      // than replace. Five is the ceiling the programme's form runs to; the app
+      // asks for at least four, which cannot be enforced here because the pages
+      // arrive one request at a time.
+      if (sample.formPhotoKeys.length >= FORM_PAGES_MAX) {
+        throw new BadRequestException(
+          `A form can have at most ${FORM_PAGES_MAX} pages`,
+        );
+      }
       await this.prisma.sample.update({
         where: { id: sampleId },
-        data: { formPhotoKey: key },
+        data: { formPhotoKeys: { push: key } },
+      });
+    } else if (slot === 'annexure') {
+      await this.prisma.sample.update({
+        where: { id: sampleId },
+        data: { annexurePhotoKey: key },
       });
     } else {
       if (!stage) {
@@ -378,8 +1006,8 @@ export class SamplesService {
       await this.prisma.sampleLeg.update({
         where: { id: leg.id },
         data: {
-          odometerPhotoKey: slot === 'odometer' ? key : undefined,
           boxPhotoKey: slot === 'box' ? key : undefined,
+          samplePhotoKey: slot === 'sample' ? key : undefined,
           ackSignatureKey: slot === 'signature' ? key : undefined,
         },
       });

@@ -1,0 +1,545 @@
+"use client";
+
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { AppShell, PageHeader } from "@/components/shell";
+import { Button, Card, ErrorNote, Field, Input, Modal, Spinner } from "@/components/ui";
+import { CityBar, SpecimenStacked, TrendLine } from "@/components/dashboard-charts";
+import { api } from "@/lib/api";
+import type { DashboardReport } from "@/lib/types";
+
+/* ----------------------------------------------------------------- CSV */
+
+type Cell = string | number;
+
+/** Wraps a CSV cell only when it needs it (commas, quotes, newlines). */
+function csvCell(value: Cell): string {
+  const s = String(value ?? "");
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function downloadCsv(matrix: Cell[][], base: string, suffix: string) {
+  const csv = matrix.map((row) => row.map(csvCell).join(",")).join("\n");
+  const url = URL.createObjectURL(
+    new Blob([csv], { type: "text/csv;charset=utf-8;" }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${base}-${suffix}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* -------------------------------------------------- per-sheet CSV builders */
+
+function cityCsv(r: DashboardReport): Cell[][] {
+  const head = ["City", "Collected", "Submitted", ...r.specimens.map((s) => s.label)];
+  const body = r.cityRows.map((row) => [
+    row.city,
+    row.collected,
+    row.submitted,
+    ...r.specimens.map((s) => row.specimens[s.key] ?? 0),
+  ]);
+  const total: Cell[] = [
+    "Total",
+    r.cityRows.reduce((n, x) => n + x.collected, 0),
+    r.cityRows.reduce((n, x) => n + x.submitted, 0),
+    ...r.specimens.map((s) => r.cityRows.reduce((n, x) => n + (x.specimens[s.key] ?? 0), 0)),
+  ];
+  return [head, ...body, total];
+}
+
+function districtCsv(r: DashboardReport): Cell[][] {
+  const head = ["City", "District", "Collected", "Submitted", ...r.specimens.map((s) => s.label)];
+  const body = r.districtRows.map((row) => [
+    row.city,
+    row.district,
+    row.collected,
+    row.submitted,
+    ...r.specimens.map((s) => row.specimens[s.key] ?? 0),
+  ]);
+  return [head, ...body];
+}
+
+function labCsv(r: DashboardReport): Cell[][] {
+  const head = ["IRL lab", "City", "Collected", "Submitted"];
+  const body = r.labRows.map((row) => [row.lab, row.city, row.collected, row.submitted]);
+  return [head, ...body];
+}
+
+function demographicsCsv(r: DashboardReport): Cell[][] {
+  const d = r.demographics;
+  return [
+    ["Age band", "Male", "Female", "Other"],
+    ...d.ageSex.map((a) => [a.band, a.male, a.female, a.other]),
+    [],
+    ["Patient type", "Count"],
+    ["Public", d.patientType.PUBLIC],
+    ["Private", d.patientType.PRIVATE],
+    ["Unknown", d.patientType.unknown],
+    [],
+    ["Test for", "Count"],
+    ["Diagnosis", d.testFor.DIAGNOSIS],
+    ["Treatment", d.testFor.TREATMENT],
+    ["Unknown", d.testFor.unknown],
+  ];
+}
+
+function ageLabel(y: number | null, m: number | null): string {
+  const parts: string[] = [];
+  if (y != null && y > 0) parts.push(`${y}y`);
+  if (m != null && m > 0) parts.push(`${m}m`);
+  if (parts.length === 0 && (y === 0 || m === 0)) return "0m";
+  return parts.join(" ");
+}
+
+function statusLabel(s: string): string {
+  return s === "COLLECTED" ? "Collected" : "Submitted to lab";
+}
+
+function patientsCsv(r: DashboardReport): Cell[][] {
+  const specLabel = new Map(r.specimens.map((s) => [s.key, s.label]));
+  const head = [
+    "QR code",
+    "Patient",
+    "Nikshay ID",
+    "Project ID",
+    "City",
+    "District",
+    "Sex",
+    "Age",
+    "Type",
+    "Test for",
+    "Specimens",
+    "Status",
+    "Collected on",
+    "Courier",
+    "IRL lab",
+    "Pickup",
+  ];
+  const body = r.patients.map((p) => {
+    const specs = p.specimenKinds
+      .map((k) =>
+        k === "OTHER" && p.specimenOther
+          ? `Other (${p.specimenOther})`
+          : (specLabel.get(k) ?? k),
+      )
+      .join("; ");
+    return [
+      p.qrCode,
+      p.patientName ?? "",
+      p.nikshayId ?? "",
+      p.projectId ?? "",
+      p.city ?? "",
+      p.district ?? "",
+      p.sex ?? "",
+      ageLabel(p.ageYears, p.ageMonths),
+      p.patientType ?? "",
+      p.testFor ?? "",
+      specs,
+      statusLabel(p.status),
+      p.collectedOn.slice(0, 10),
+      p.courier ?? "",
+      p.lab ?? "",
+      p.pickup ?? "",
+    ];
+  });
+  return [head, ...body];
+}
+
+/* --------------------------------------------------------------- layout */
+
+/** A report sheet: a titled card with its own Export button. */
+function Section({
+  title,
+  subtitle,
+  onExport,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  onExport: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="overflow-hidden p-0">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <div>
+          <h2 className="font-medium text-ink">{title}</h2>
+          {subtitle && <p className="text-xs text-ink-soft">{subtitle}</p>}
+        </div>
+        <Button variant="secondary" size="sm" onClick={onExport}>
+          Export CSV
+        </Button>
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+const TH = "px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-ink-soft";
+const TD = "px-4 py-2.5 text-right tabular-nums text-ink";
+
+function DashboardContent() {
+  const [data, setData] = useState<DashboardReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [pending, setPending] = useState<{
+    base: string;
+    build: (r: DashboardReport) => Cell[][];
+  } | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const dateFiltered = from !== "" || to !== "";
+
+  const load = useCallback(() => {
+    api<DashboardReport>("/transport/dashboard", { query: { from, to } })
+      .then((d) => {
+        setData(d);
+        setError(null);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Could not load"))
+      .finally(() => setLoading(false));
+  }, [from, to]);
+
+  useEffect(load, [load]);
+
+  const rangeSuffix = () => {
+    if (from && to) return from === to ? from : `${from}_to_${to}`;
+    if (from) return `from-${from}`;
+    if (to) return `until-${to}`;
+    return new Date().toISOString().slice(0, 10);
+  };
+
+  // Export one sheet. With a date filter on, ask range-vs-everything first.
+  function requestExport(base: string, build: (r: DashboardReport) => Cell[][]) {
+    if (!data) return;
+    if (dateFiltered) setPending({ base, build });
+    else downloadCsv(build(data), base, rangeSuffix());
+  }
+
+  function exportRange() {
+    if (data && pending) downloadCsv(pending.build(data), pending.base, rangeSuffix());
+    setPending(null);
+  }
+
+  async function exportAll() {
+    if (!pending) return;
+    setExporting(true);
+    try {
+      const all = await api<DashboardReport>("/transport/dashboard");
+      downloadCsv(pending.build(all), pending.base, new Date().toISOString().slice(0, 10));
+      setPending(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not export");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const specimens = data?.specimens ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title="Dashboard"
+        description="Samples by city, district, lab and patient — with charts. A sample can carry more than one specimen, so specimen columns overlap and don't sum to Collected."
+      />
+
+      {error && <ErrorNote message={error} />}
+
+      <Card className="mb-4 p-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="From">
+            <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+          </Field>
+          <Field label="To">
+            <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+          </Field>
+          {dateFiltered && (
+            <Button variant="ghost" onClick={() => { setFrom(""); setTo(""); }}>
+              Clear
+            </Button>
+          )}
+          <p className="ml-auto self-center text-xs text-ink-soft">
+            {dateFiltered
+              ? "All sheets scoped to the selected collection-date range."
+              : "Showing all samples. Pick a date range to scope every sheet."}
+          </p>
+        </div>
+      </Card>
+
+      {loading || !data ? (
+        <div className="flex justify-center py-20">
+          <Spinner className="size-6 text-accent" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* ---------------------------------------------------- charts */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card className="p-4">
+              <h2 className="mb-3 font-medium text-ink">Samples by city</h2>
+              <CityBar rows={data.cityRows} />
+            </Card>
+            <Card className="p-4">
+              <h2 className="mb-3 font-medium text-ink">Specimen mix by city</h2>
+              <SpecimenStacked rows={data.cityRows} specimens={specimens} />
+            </Card>
+            <Card className="p-4 lg:col-span-2">
+              <h2 className="mb-3 font-medium text-ink">Daily trend</h2>
+              <TrendLine points={data.trend} />
+            </Card>
+          </div>
+
+          {/* --------------------------------------------- sheet: city */}
+          <Section
+            title="City-wise"
+            subtitle="Collected, submitted and specimen counts per city."
+            onExport={() => requestExport("samples-by-city", cityCsv)}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-line bg-surface-soft">
+                    <th className={`${TH} text-left`}>City</th>
+                    <th className={TH}>Collected</th>
+                    <th className={TH}>Submitted</th>
+                    {specimens.map((s) => (
+                      <th key={s.key} className={TH}>{s.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.cityRows.map((r) => (
+                    <tr key={r.city} className="border-b border-line/60 last:border-0">
+                      <th className="px-4 py-2.5 text-left font-medium text-ink">{r.city}</th>
+                      <td className={TD}>{r.collected}</td>
+                      <td className={TD}>{r.submitted}</td>
+                      {specimens.map((s) => (
+                        <td key={s.key} className={`${TD} text-ink-soft`}>{r.specimens[s.key] ?? 0}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+
+          {/* ----------------------------------- sheet: city + district */}
+          <Section
+            title="City & district-wise"
+            subtitle="Each district broken out under its city."
+            onExport={() => requestExport("samples-by-district", districtCsv)}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-line bg-surface-soft">
+                    <th className={`${TH} text-left`}>City</th>
+                    <th className={`${TH} text-left`}>District</th>
+                    <th className={TH}>Collected</th>
+                    <th className={TH}>Submitted</th>
+                    {specimens.map((s) => (
+                      <th key={s.key} className={TH}>{s.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.districtRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={4 + specimens.length} className="px-4 py-6 text-center text-ink-soft">
+                        No samples in range.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.districtRows.map((r) => (
+                      <tr key={`${r.city}/${r.district}`} className="border-b border-line/60 last:border-0">
+                        <td className="px-4 py-2.5 text-left text-ink">{r.city}</td>
+                        <td className="px-4 py-2.5 text-left font-medium text-ink">{r.district}</td>
+                        <td className={TD}>{r.collected}</td>
+                        <td className={TD}>{r.submitted}</td>
+                        {specimens.map((s) => (
+                          <td key={s.key} className={`${TD} text-ink-soft`}>{r.specimens[s.key] ?? 0}</td>
+                        ))}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+
+          {/* -------------------------------------------- sheet: IRL lab */}
+          <Section
+            title="IRL lab-wise"
+            subtitle="Samples routed to each IRL lab."
+            onExport={() => requestExport("samples-by-lab", labCsv)}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-line bg-surface-soft">
+                    <th className={`${TH} text-left`}>IRL lab</th>
+                    <th className={`${TH} text-left`}>City</th>
+                    <th className={TH}>Collected</th>
+                    <th className={TH}>Submitted</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.labRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-6 text-center text-ink-soft">
+                        No samples routed to a lab yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.labRows.map((r) => (
+                      <tr key={r.lab} className="border-b border-line/60 last:border-0">
+                        <td className="px-4 py-2.5 text-left font-medium text-ink">{r.lab}</td>
+                        <td className="px-4 py-2.5 text-left text-ink-soft">{r.city}</td>
+                        <td className={TD}>{r.collected}</td>
+                        <td className={TD}>{r.submitted}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+
+          {/* ---------------------------------------- sheet: demographics */}
+          <Section
+            title="Demographics"
+            subtitle="Age × sex, and public/private & diagnosis/treatment splits."
+            onExport={() => requestExport("demographics", demographicsCsv)}
+          >
+            <div className="grid gap-4 p-4 md:grid-cols-2">
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Age × sex</p>
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-line text-xs text-ink-soft">
+                      <th className="py-1.5 text-left font-medium">Age band</th>
+                      <th className="py-1.5 text-right font-medium">Male</th>
+                      <th className="py-1.5 text-right font-medium">Female</th>
+                      <th className="py-1.5 text-right font-medium">Other</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.demographics.ageSex.length === 0 ? (
+                      <tr><td colSpan={4} className="py-3 text-center text-ink-soft">No data.</td></tr>
+                    ) : (
+                      data.demographics.ageSex.map((a) => (
+                        <tr key={a.band} className="border-b border-line/50 last:border-0">
+                          <td className="py-1.5 text-left text-ink">{a.band}</td>
+                          <td className="py-1.5 text-right tabular-nums text-ink">{a.male}</td>
+                          <td className="py-1.5 text-right tabular-nums text-ink">{a.female}</td>
+                          <td className="py-1.5 text-right tabular-nums text-ink">{a.other}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="space-y-4">
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Patient type</p>
+                  <div className="flex gap-4 text-sm text-ink">
+                    <span>Public <b className="tabular-nums">{data.demographics.patientType.PUBLIC}</b></span>
+                    <span>Private <b className="tabular-nums">{data.demographics.patientType.PRIVATE}</b></span>
+                    <span className="text-ink-soft">Unknown <b className="tabular-nums">{data.demographics.patientType.unknown}</b></span>
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Test for</p>
+                  <div className="flex gap-4 text-sm text-ink">
+                    <span>Diagnosis <b className="tabular-nums">{data.demographics.testFor.DIAGNOSIS}</b></span>
+                    <span>Treatment <b className="tabular-nums">{data.demographics.testFor.TREATMENT}</b></span>
+                    <span className="text-ink-soft">Unknown <b className="tabular-nums">{data.demographics.testFor.unknown}</b></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Section>
+
+          {/* --------------------------------------------- sheet: patients */}
+          <Section
+            title={`Patient data (${data.patients.length})`}
+            subtitle="One row per sample. Use Export for the full detail."
+            onExport={() => requestExport("patients", patientsCsv)}
+          >
+            <div className="max-h-[28rem] overflow-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead className="sticky top-0 bg-surface-soft">
+                  <tr className="border-b border-line text-xs text-ink-soft">
+                    <th className="px-3 py-2 text-left font-semibold">QR</th>
+                    <th className="px-3 py-2 text-left font-semibold">Patient</th>
+                    <th className="px-3 py-2 text-left font-semibold">City</th>
+                    <th className="px-3 py-2 text-left font-semibold">District</th>
+                    <th className="px-3 py-2 text-left font-semibold">Age/Sex</th>
+                    <th className="px-3 py-2 text-left font-semibold">Specimens</th>
+                    <th className="px-3 py-2 text-left font-semibold">Status</th>
+                    <th className="px-3 py-2 text-left font-semibold">Collected</th>
+                    <th className="px-3 py-2 text-left font-semibold">Lab</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.patients.length === 0 ? (
+                    <tr><td colSpan={9} className="px-3 py-6 text-center text-ink-soft">No samples in range.</td></tr>
+                  ) : (
+                    data.patients.map((p) => (
+                      <tr key={p.qrCode} className="border-b border-line/50 last:border-0">
+                        <td className="px-3 py-2 font-mono text-xs text-ink-soft">{p.qrCode}</td>
+                        <td className="px-3 py-2 text-ink">{p.patientName ?? "—"}</td>
+                        <td className="px-3 py-2 text-ink-soft">{p.city ?? "—"}</td>
+                        <td className="px-3 py-2 text-ink-soft">{p.district ?? "—"}</td>
+                        <td className="px-3 py-2 text-ink-soft">
+                          {[ageLabel(p.ageYears, p.ageMonths), p.sex].filter(Boolean).join(" · ") || "—"}
+                        </td>
+                        <td className="px-3 py-2 text-ink-soft">
+                          {p.specimenKinds
+                            .map((k) => specimens.find((s) => s.key === k)?.label ?? k)
+                            .join(", ") || "—"}
+                        </td>
+                        <td className="px-3 py-2 text-ink-soft">{statusLabel(p.status)}</td>
+                        <td className="px-3 py-2 text-ink-soft">{p.collectedOn.slice(0, 10)}</td>
+                        <td className="px-3 py-2 text-ink-soft">{p.lab ?? "—"}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+        </div>
+      )}
+
+      <Modal open={pending !== null} onClose={() => setPending(null)} title="Export CSV">
+        <div className="space-y-4">
+          <p className="text-sm text-ink-soft">
+            You have a date range selected
+            {from && to ? ` (${from} → ${to})` : from ? ` (from ${from})` : ` (until ${to})`}.
+            Export just that range, or every sample?
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={exportAll} loading={exporting}>
+              Export everything
+            </Button>
+            <Button onClick={exportRange} disabled={exporting}>
+              Export selected range
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <AppShell>
+      <DashboardContent />
+    </AppShell>
+  );
+}

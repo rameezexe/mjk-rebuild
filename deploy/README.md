@@ -1,8 +1,8 @@
-# Demo deployment runbook
+# Deployment runbook
 
 One EC2 box: nginx serves the static admin panel and proxies `/api` to NestJS
-(PM2), with Postgres on the same instance. Demo data only — see the warning at
-the bottom before any real patient data goes near this.
+(PM2), with Postgres on the same instance. This is a single-box starter setup —
+see the warning at the bottom before any real patient data goes on it.
 
 ## What you need first
 
@@ -31,7 +31,7 @@ Installs Node 22, PM2, nginx, Postgres, certbot and ufw; creates the database an
 
 **Hostname without a domain:** the script derives `<dashed-ip>.nip.io` from the
 Elastic IP. nip.io resolves that name to that IP, which is enough for Let's
-Encrypt to issue a real certificate — so the demo is HTTPS from day one and the
+Encrypt to issue a real certificate — so the box is HTTPS from day one and the
 apps never send credentials in the clear. Point a real domain at it later and
 re-run certbot.
 
@@ -41,9 +41,11 @@ re-run certbot.
 HOST=13-234-56-78.nip.io SSH_TARGET=ubuntu@13.234.56.78 SEED=1 deploy/deploy.sh
 ```
 
-`SEED=1` loads the demo dataset and **wipes the database** — use it on the first
-deploy and never again unless you mean it. After that, pushing to `main` deploys
-automatically via `.github/workflows/deploy.yml`.
+`SEED=1` loads the master geography and lab lists (`seed-programme.ts`). It is
+idempotent — safe to run on the first deploy and again later if the master lists
+change. The first admin is created separately with
+`ADMIN_EMAIL=… ADMIN_PASSWORD=… npx tsx prisma/seed.ts`. After the first deploy,
+pushing to `main` deploys automatically via `.github/workflows/deploy.yml`.
 
 ### GitHub setup
 
@@ -70,21 +72,23 @@ LAN testing over plain HTTP and has no reason to survive once the API is on TLS.
 CI does not touch the apps. A sideloaded APK never auto-updates, so every mobile
 fix means a new file for every tester.
 
-## Demo accounts
+## First admin
 
-Seeded by `api/prisma/seed-demo.ts`, password `MjkDemo2026!` (override with
-`DEMO_PASSWORD`):
+There is no seeded account. Create the first admin once, on the box, with real
+credentials:
 
-- `priya.desai@demo.mjkngo.in` — admin
-- `rahul.mehta@demo.mjkngo.in` — admin
-- one staff account per ward, two couriers, plus two accounts left pending
-  approval so the dashboard queue is not empty
+```bash
+cd /srv/mjk/api
+set -a; . .env; set +a
+ADMIN_EMAIL=admin@yourdomain npx tsx prisma/seed.ts   # ADMIN_PASSWORD prompts or set inline
+```
 
-All names, phone numbers, Nikshay IDs and facilities are invented.
+Everyone else self-registers in the app and the first admin approves them from
+the Users page.
 
 ## Before real patient data goes on this box
 
-The current setup is sized for a disposable demo. Real records need:
+The current setup is a single-box starter. Real records need:
 
 - **RDS Postgres** in a private subnet with automated snapshots — right now the
   database lives on the instance and dies with it.

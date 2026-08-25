@@ -2,6 +2,26 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
+/// The MJK logo mark, shown at the top of the home screen.
+class BrandMark extends StatelessWidget {
+  const BrandMark({super.key, this.size = 36});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.15),
+      child: Image.asset(
+        'assets/images/logo.png',
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+      ),
+    );
+  }
+}
+
 /// Small pill used for statuses and counts.
 class StatusPill extends StatelessWidget {
   const StatusPill(this.label, {super.key, this.tone = ChipTone.neutral, this.icon});
@@ -189,6 +209,41 @@ class SectionHeader extends StatelessWidget {
           ),
           ?trailing,
         ],
+      ),
+    );
+  }
+}
+
+class PhotoTile extends StatelessWidget {
+  const PhotoTile({
+    super.key,
+    required this.label,
+    required this.done,
+    required this.onTap,
+    this.hint,
+  });
+
+  final String label;
+  final String? hint;
+  final bool done;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        onTap: onTap,
+        leading: Icon(
+          done ? Icons.check_circle : Icons.photo_camera_outlined,
+          color: done ? AppColors.ok : AppColors.accent,
+        ),
+        title: Text(label, style: const TextStyle(fontSize: 14)),
+        subtitle: hint == null
+            ? null
+            : Text(hint!, style: const TextStyle(fontSize: 11)),
+        trailing: done
+            ? TextButton(onPressed: onTap, child: const Text('Retake'))
+            : const Icon(Icons.chevron_right, color: AppColors.inkFaint),
       ),
     );
   }

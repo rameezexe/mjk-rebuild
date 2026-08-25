@@ -216,6 +216,42 @@ export class LocationService {
       orderBy: { capturedAt: 'asc' },
       select: { latitude: true, longitude: true, capturedAt: true },
     });
+    return this.walkedDistanceM(pings);
+  }
+
+  /**
+   * How far one courier has travelled since a given moment.
+   *
+   * Same filtering as a single sample's track, but scoped to the courier and a
+   * time window, so it covers the gaps between runs too — which is what a rider
+   * means by "how far did I go today".
+   */
+  async courierDistanceM(
+    courierId: string,
+    since: Date,
+  ): Promise<number | null> {
+    const pings = await this.prisma.courierPing.findMany({
+      where: {
+        courierId,
+        capturedAt: { gte: since },
+        isMocked: false,
+        OR: [{ accuracyM: null }, { accuracyM: { lte: RULES.maxAccuracyM } }],
+      },
+      orderBy: { capturedAt: 'asc' },
+      select: { latitude: true, longitude: true, capturedAt: true },
+    });
+    return this.walkedDistanceM(pings);
+  }
+
+  /**
+   * Sums a route, discarding hops nothing could have covered in the time.
+   *
+   * Null rather than zero when there are fewer than two fixes: one point is not
+   * a distance, and reporting it as 0 km would look like the courier sat still.
+   */
+  private walkedDistanceM(
+    pings: { latitude: number; longitude: number; capturedAt: Date }[],
+  ): number | null {
     if (pings.length < 2) return null;
 
     let total = 0;

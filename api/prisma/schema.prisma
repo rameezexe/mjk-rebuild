@@ -12,13 +12,7 @@ enum Role {
   ADMIN
   STAFF
   COURIER // sample-transport driver; uses the MJK Transport app
-}
-
-enum FileType {
-  IMAGE
-  PDF
-  AUDIO
-  OTHER
+  DEVELOPER // handover/ops account: the Dev Team console, gated by a second login
 }
 
 model User {
@@ -28,19 +22,19 @@ model User {
   passwordHash String? // null until account claimed (Google-login users from migration)
   photoUrl     String?
   role         Role         @default(STAFF)
-  isVerified   Boolean      @default(false)
+  emailVerified Boolean     @default(false) // proven via email OTP at registration
+  isVerified   Boolean      @default(false) // approved by an admin
   firebaseUid  String?      @unique // provenance for migration
   regions      UserRegion[]
-  documents    Document[]
-  visits       Visit[]
-  tasks        Task[]
   auditLogs    AuditLog[]
   passwordTokens PasswordToken[]
+  emailOtps    EmailOtp[]
   samples            Sample[]
   sampleLegs         SampleLeg[]
   courierAssignments CourierAssignment[]
   courierPings       CourierPing[]
   transportInvoices  TransportInvoice[]
+  pickupLocations    PickupLocation[]
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 }
@@ -50,7 +44,6 @@ model Region {
   name      String           @unique
   users     UserRegion[]
   emails    RegionEmail[]
-  documents Document[]
   districts RegionDistrict[]
 }
 
@@ -68,22 +61,38 @@ model RegionDistrict {
   @@index([regionId])
 }
 
-enum TokenPurpose {
-  CLAIM // migrated Google-login account setting a password for the first time
-  RESET // ordinary forgotten-password reset
+enum OtpPurpose {
+  VERIFY_EMAIL // proving ownership of the email at registration
+  RESET // forgotten-password reset from the mobile app
 }
 
-/// One-time password-set tokens. Only the SHA-256 hash is stored: a leaked
+/// Short-lived 6-digit email codes. Only the SHA-256 hash is stored, the code
+/// expires quickly, and a capped attempt count stops brute-forcing the six
+/// digits. One live code per user per purpose — issuing a new one kills the old.
+model EmailOtp {
+  id        String     @id @default(uuid())
+  userId    String
+  codeHash  String
+  purpose   OtpPurpose
+  expiresAt DateTime
+  attempts  Int        @default(0)
+  usedAt    DateTime?
+  createdAt DateTime   @default(now())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// One-time password-reset tokens. Only the SHA-256 hash is stored: a leaked
 /// database row must not be usable to take over an account.
 model PasswordToken {
-  id        String        @id @default(uuid())
+  id        String    @id @default(uuid())
   userId    String
-  tokenHash String        @unique
-  purpose   TokenPurpose
+  tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime      @default(now())
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -106,61 +115,6 @@ model RegionEmail {
   @@unique([regionId, email])
 }
 
-/// NIKID + analysis merged. PK = Nikshay ID.
-model Patient {
-  nikshayId      String         @id
-  episodeId      String?        @unique
-  name           String?
-  phone          String?
-  diagnosis      String?
-  status         String? // app-level status ("missing", ...)
-  patientStatus  String? // Nikshay status (DIAGNOSED_NOT_ON_TREATMENT_CLOSED, ...)
-  diagnosisDate  DateTime?      @db.Date
-  district       String?
-  facilityPhi    String?
-  dbt            String?
-  dm             String?
-  hiv            String?
-  udst           String?
-  contactTracing String?
-  documents      Document[]
-  visitPatients  VisitPatient[]
-  samples        Sample[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-}
-
-model DocumentType {
-  id        Int        @id @default(autoincrement())
-  name      String
-  group     Int        @default(1) // 1 = Types, 2 = Types2
-  documents Document[]
-
-  @@unique([name, group])
-}
-
-/// LOGS collection — patient file uploads
-model Document {
-  id         String        @id @default(uuid())
-  patientId  String
-  uploaderId String?
-  regionId   Int?
-  typeId     Int?
-  fileType   FileType
-  /// Null for records migrated from the old system: the NGO chose not to move the
-  /// ~25k historical files, so those rows carry only `legacyUrl`. New uploads always
-  /// have an s3Key. Anything reading a file must handle both.
-  s3Key      String?
-  legacyUrl  String? // original cillyfox/ppsa URL — the only locator for historical rows
-  createdAt  DateTime      @default(now())
-  patient    Patient       @relation(fields: [patientId], references: [nikshayId])
-  uploader   User?         @relation(fields: [uploaderId], references: [id])
-  region     Region?       @relation(fields: [regionId], references: [id])
-  type       DocumentType? @relation(fields: [typeId], references: [id])
-
-  @@index([patientId])
-}
-
 /// visit_entry collection — health facility master list
 model Facility {
   hfid                     Int     @id
@@ -168,8 +122,13 @@ model Facility {
   address                  String?
   contact                  String?
   type                     String? // PVTHF, ...
+  /// Programme geography, widest first: state › district › TB unit › hub.
+  /// The hub is the transport grouping — which cluster of sites one courier
+  /// runs — and does not come from the Nikshay facility list.
+  state                    String?
   district                 String?
   tbUnitName               String?
+  hub                      String?
   contactPersonName        String?
   contactPersonDesignation String?
   staffEmail               String?
@@ -181,7 +140,10 @@ model Facility {
   locationSetAt            DateTime?
   locationSetById          String?
   photoKey                 String?
-  visits                   Visit[]
+  /// True when a courier created this by naming a hospital in the app that was
+  /// not already in the imported facility list. Kept flagged so admins can tell
+  /// rider-added sites from the official Nikshay import and tidy duplicates.
+  addedByRider             Boolean @default(false)
   samplesCollected         Sample[]    @relation("collectionPoint")
   samplesForLab            Sample[]    @relation("lab")
   sampleLegs               SampleLeg[]
@@ -230,7 +192,8 @@ model TestType {
 /// live in SampleLeg instead of being repeated with four column prefixes.
 model Sample {
   id                String       @id @default(uuid())
-  /// Scanned QR, e.g. "MJK0009Jul23". Generated by MJK, unique per sample.
+  /// Scanned label, e.g. "MJK-7QF3K9XB-M". Minted by MJK, unique per sample.
+  /// Opaque on purpose: a stranger scanning a sticker learns nothing.
   qrCode            String       @unique
   /// Same Nikshay id the PPSA/admin side uses — Transport shares patient identity.
   nikshayId         String?
@@ -240,12 +203,67 @@ model Sample {
   sampleCount       Int          @default(1)
   specimenId        Int?
   testTypeId        Int?
-  collectionPointId Int
+  /// Optional since Aug 2026: children are collected at home as often as at a
+  /// clinic, and a house is not in the facility list. `district` is filled from
+  /// the programme's TB district instead, so regional scoping still works.
+  collectionPointId Int?
   labId             Int?
   district          String?
   status            SampleStatus @default(COLLECTED)
+  /// Where the sample was picked up. A patient's house has no entry in the
+  /// facility list, so the place is recorded here as free text alongside its
+  /// kind rather than forced into a facility id.
+  pickupKind        PickupKind?
+  pickupName        String?
+  /// The remembered place this was matched to, when the rider did not type it.
+  pickupLocationId  String?
+  /// Which team took the patient's consent. Both organisations collect for this
+  /// programme and the paperwork is filed separately.
+  consentBy         ConsentBy?
   /// Photo of the paper TB specimen referral form (barcoded).
+  /// LEGACY — single page. Superseded by `formPhotoKeys`, kept so samples
+  /// captured before Aug 2026 still show their form.
   formPhotoKey      String?
+  /// The referral form, photographed page by page: four pages minimum, five
+  /// maximum. Ordered as captured.
+  formPhotoKeys     String[]      @default([])
+
+  /* ---- the child, and how to reach the family --------------------------- */
+
+  sex               Sex?
+  /// Split rather than a single number: this programme collects from children,
+  /// where "1 year 4 months" and "1 year" are clinically different.
+  ageYears          Int?
+  ageMonths         Int?
+  /// The NGO's own identifier for the child, separate from Nikshay.
+  projectId         String?
+  city              String?
+  tbDistrict        String?
+  /// Treatment Unit. Optional — not every district records one.
+  treatmentUnit     String?
+
+  /// At least one of these three is required by the app. Stored flat because a
+  /// child has at most these three contacts and a table would earn nothing.
+  fatherName        String?
+  fatherMobile      String?
+  motherName        String?
+  motherMobile      String?
+  guardianName      String?
+  guardianMobile    String?
+
+  /// What was collected. More than one is normal — a stool sample and two
+  /// swabs on the same visit — so this is a list, not a single id. Swabs carry
+  /// their number: SWAB_1 … SWAB_4.
+  specimenKinds     String[]      @default([])
+  /// Free text behind the "Other" option.
+  specimenOther     String?
+
+  /// The IRL this goes to.
+  irlLabId          Int?
+  /// Photo of the patient's signed Annexure. A separate document from the
+  /// referral form above — the programme files them separately, so one key
+  /// cannot stand for both.
+  annexurePhotoKey  String?
   /// Distance derived from the GPS track, in metres. This is what invoicing
   /// bills; the odometer is kept only as a cross-check.
   gpsDistanceM      Int?
@@ -257,10 +275,11 @@ model Sample {
 
   specimen        Specimen?             @relation(fields: [specimenId], references: [id])
   testType        TestType?             @relation(fields: [testTypeId], references: [id])
-  collectionPoint Facility              @relation("collectionPoint", fields: [collectionPointId], references: [hfid])
+  collectionPoint Facility?             @relation("collectionPoint", fields: [collectionPointId], references: [hfid])
   lab             Facility?             @relation("lab", fields: [labId], references: [hfid])
   courier         User                  @relation(fields: [courierId], references: [id])
-  patient         Patient?              @relation(fields: [nikshayId], references: [nikshayId])
+  pickupLocation  PickupLocation?       @relation(fields: [pickupLocationId], references: [id])
+  irlLab          IrlLab?               @relation(fields: [irlLabId], references: [id])
   legs            SampleLeg[]
   invoiceItems    TransportInvoiceItem[]
 
@@ -277,9 +296,17 @@ model SampleLeg {
   stage              SampleStage
   facilityId         Int?
   courierId          String
+  /// LEGACY — no longer captured. Riders moved to a fixed salary in Aug 2026,
+  /// so distance is not billed and the app stopped asking for a reading. Kept
+  /// (not dropped) because historical legs and the invoices raised from them
+  /// still carry these values. Nothing writes them; do not revive without
+  /// asking why the NGO wants odometers back.
   odometerKm         Int?
   odometerPhotoKey   String?
   boxPhotoKey        String?
+  /// The specimen itself, photographed at handover. The box photo shows the
+  /// carrier; this shows what is inside it.
+  samplePhotoKey     String?
   /// Cold-chain temperature in °C — the old `degree` column.
   temperatureC       Decimal?    @db.Decimal(4, 1)
   latitude           Float?
@@ -294,7 +321,9 @@ model SampleLeg {
   /// Admins must be able to see this; the old app allowed it silently.
   geofenceOverridden Boolean     @default(false)
   ackName            String?
+  /// Relation to the child — father, mother, guardian.
   ackDesignation     String?
+  ackMobile          String?
   ackSignatureKey    String?
   occurredAt         DateTime    @default(now())
   /// Set when these kilometres are billed on a kilometre invoice.
@@ -332,6 +361,98 @@ enum LocationCheck {
 /// Live GPS breadcrumbs. The device streams these while a run is active; they
 /// are the evidence trail for arrivals and the basis for billed distance —
 /// odometer readings are typed by hand and cannot be trusted on their own.
+enum Sex {
+  MALE
+  FEMALE
+  OTHER
+}
+
+/// Programme geography for the *patient*, which is not the same thing as the
+/// facility's address: a child seen at a Dadar clinic may be registered under a
+/// different TB district. Kept as admin-managed lists rather than an enum so
+/// the NGO can add cities and districts without a release.
+model ProgrammeCity {
+  id        Int          @id @default(autoincrement())
+  name      String       @unique
+  districts TbDistrict[]
+  labs      IrlLab[]
+}
+
+model TbDistrict {
+  id     Int             @id @default(autoincrement())
+  cityId Int
+  name   String
+  city   ProgrammeCity   @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  units  TreatmentUnit[]
+
+  @@unique([cityId, name])
+}
+
+model TreatmentUnit {
+  id         Int        @id @default(autoincrement())
+  districtId Int
+  name       String
+  district   TbDistrict @relation(fields: [districtId], references: [id], onDelete: Cascade)
+
+  @@unique([districtId, name])
+}
+
+/// Intermediate Reference Laboratory — where these samples are tested. One per
+/// city in this programme, but modelled as a list because that will not hold
+/// forever.
+model IrlLab {
+  id      Int           @id @default(autoincrement())
+  cityId    Int
+  name      String
+  address   String?
+  /// Set by an admin once the physical lab is known. Until then the app skips
+  /// the geofence check and marks the leg geofenceOverridden.
+  latitude  Float?
+  longitude Float?
+  city      ProgrammeCity @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  samples   Sample[]
+
+  @@unique([cityId, name])
+}
+
+/// Where a sample was collected from.
+enum PickupKind {
+  HOUSE
+  HOSPITAL
+}
+
+/// Which organisation took the patient's consent.
+enum ConsentBy {
+  SHARE_INDIA
+  MJK_NGO
+}
+
+/// A place a rider has collected from before, remembered so the next visit
+/// fills itself in.
+///
+/// Shared across the whole team, not per rider: the first person to name
+/// "Hinduja" at a spot teaches everyone, which keeps one spelling in the data
+/// instead of three. The cost is that one rider's mistake spreads, so admins
+/// can correct a name and every future match follows it.
+model PickupLocation {
+  id          String     @id @default(uuid())
+  name        String
+  kind        PickupKind
+  latitude    Float
+  longitude   Float
+  /// Bumped on every match, so an admin cleaning up names can see which entries
+  /// are actually in use.
+  useCount    Int        @default(1)
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  createdBy User?    @relation(fields: [createdById], references: [id])
+  samples   Sample[]
+
+  @@index([latitude, longitude])
+}
+
 model CourierPing {
   id         BigInt   @id @default(autoincrement())
   courierId  String
@@ -388,54 +509,6 @@ model TransportInvoiceItem {
   sample    Sample           @relation(fields: [sampleId], references: [id])
 
   @@unique([invoiceId, sampleId])
-}
-
-model Visit {
-  id         String         @id @default(uuid())
-  staffId    String
-  facilityId Int?
-  doctorName String?
-  reason     String?
-  isVisited  Boolean        @default(false)
-  isPresent  Boolean        @default(false)
-  visitedAt  DateTime       @default(now())
-  staff      User           @relation(fields: [staffId], references: [id])
-  facility   Facility?      @relation(fields: [facilityId], references: [hfid])
-  images     VisitImage[]
-  patients   VisitPatient[]
-
-  @@index([staffId])
-  @@index([facilityId])
-}
-
-model VisitImage {
-  id        Int     @id @default(autoincrement())
-  visitId   String
-  s3Key     String? // null for migrated rows — see Document.s3Key
-  legacyUrl String?
-  visit     Visit   @relation(fields: [visitId], references: [id], onDelete: Cascade)
-}
-
-model VisitPatient {
-  visitId   String
-  nikshayId String
-  visit     Visit   @relation(fields: [visitId], references: [id], onDelete: Cascade)
-  patient   Patient @relation(fields: [nikshayId], references: [nikshayId])
-
-  @@id([visitId, nikshayId])
-}
-
-model Task {
-  id          String    @id @default(uuid())
-  userId      String
-  name        String
-  description String?
-  dueDate     DateTime?
-  isDone      Boolean   @default(false)
-  user        User      @relation(fields: [userId], references: [id])
-  createdAt   DateTime  @default(now())
-
-  @@index([userId])
 }
 
 model AuditLog {

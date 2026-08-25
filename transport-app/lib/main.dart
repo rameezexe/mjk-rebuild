@@ -3,13 +3,15 @@ import 'package:provider/provider.dart';
 
 import 'core/api_client.dart';
 import 'core/auth.dart';
+import 'core/local_cache.dart';
 import 'core/location.dart';
 import 'screens/auth_screens.dart';
 import 'screens/home_screen.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await LocalCache.instance.init();
   runApp(const MjkTransportApp());
 }
 

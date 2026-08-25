@@ -1,0 +1,362 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../core/api_client.dart';
+import '../core/location.dart';
+import '../core/submit_draft.dart';
+import '../core/temperature_ocr.dart';
+import '../core/photos.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'submit_line_list_screen.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Step 1 — location + temperature
+// ─────────────────────────────────────────────────────────────────────────────
+
+class SubmitCheckinScreen extends StatefulWidget {
+  const SubmitCheckinScreen({super.key});
+
+  @override
+  State<SubmitCheckinScreen> createState() => _SubmitCheckinScreenState();
+}
+
+class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
+  Fix? _fix;
+  String? _fixError;
+  bool _locating = true;
+
+  List<IrlLab> _labs = [];
+  IrlLab? _nearestLab;
+  String? _city;
+
+  final _temperature = TextEditingController();
+  UploadFile? _boxPhoto;
+  bool _readingTemperature = false;
+
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _locate();
+  }
+
+  @override
+  void dispose() {
+    _temperature.dispose();
+    super.dispose();
+  }
+
+  Future<void> _locate() async {
+    setState(() {
+      _locating = true;
+      _fixError = null;
+      _nearestLab = null;
+      _city = null;
+    });
+    try {
+      final fix = await context.read<LocationService>().currentFix();
+      if (!mounted) return;
+      setState(() {
+        _fix = fix;
+        _locating = false;
+      });
+      await _loadLabs(fix);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _fixError = e.toString();
+        _locating = false;
+      });
+    }
+  }
+
+  Future<void> _loadLabs(Fix fix) async {
+    try {
+      final api = context.read<ApiClient>();
+      final list = await api.get('/transport/irl-labs', query: {
+        'lat': fix.latitude,
+        'lng': fix.longitude,
+      }) as List;
+      if (!mounted) return;
+      final all = list
+          .map((l) => IrlLab.fromJson(l as Map<String, dynamic>))
+          .toList();
+      // Only labs with a real location are droppable: the nearest one tells us
+      // which city the rider is in, and we show that city's located labs only.
+      // Labs an admin hasn't given coordinates yet are hidden entirely.
+      final located = all.where((l) => l.distanceM != null).toList()
+        ..sort((a, b) => a.distanceM!.compareTo(b.distanceM!));
+      if (located.isEmpty) {
+        setState(() {
+          _city = null;
+          _labs = [];
+          _nearestLab = null;
+        });
+        return;
+      }
+      final nearest = located.first;
+      setState(() {
+        _city = nearest.city;
+        _labs = located.where((l) => l.city == nearest.city).toList();
+        _nearestLab = nearest;
+      });
+    } on ApiException {
+      // Non-fatal — rider picks manually.
+    }
+  }
+
+  Future<void> _captureBox() async {
+    final fix = _fix;
+    final shot = await Photos.capture(
+      PhotoSlot.box,
+      latitude: fix?.latitude,
+      longitude: fix?.longitude,
+      accuracyM: fix?.accuracyM,
+      place: _nearestLab?.name,
+    );
+    if (shot == null || !mounted) return;
+    setState(() {
+      _boxPhoto = shot.file;
+      _readingTemperature = true;
+    });
+    final reading = await TemperatureOcr.read(shot.path);
+    if (!mounted) return;
+    setState(() => _readingTemperature = false);
+    if (reading != null) {
+      final filled = reading.toStringAsFixed(1);
+      if (_temperature.text.trim().isEmpty) {
+        setState(() => _temperature.text = filled);
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text('OCR read $filled°C — tap to correct if wrong'),
+          duration: const Duration(seconds: 3),
+        ));
+    } else {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('Could not read temperature — enter it manually'),
+          duration: Duration(seconds: 3),
+        ));
+    }
+  }
+
+  bool get _withinGeofence {
+    final lab = _nearestLab;
+    if (lab == null) return false;
+    if (lab.distanceM == null) return true; // no coords — skip check
+    return lab.distanceM! <= submitGeofenceM;
+  }
+
+  bool get _geofenceOverridden => _nearestLab?.distanceM == null;
+
+  String? get _blocker {
+    if (_locating) return 'Getting your location…';
+    if (_fix == null) return 'Location required. Tap Retry.';
+    if (_nearestLab == null) {
+      return 'No labs with a set location are available. Ask an admin to add '
+          'the lab locations.';
+    }
+    if (!_withinGeofence) {
+      return 'You are ${_nearestLab!.distanceM!.round()} m from '
+          '${_nearestLab!.name}. Move within ${submitGeofenceM.round()} m to submit.';
+    }
+    return null;
+  }
+
+  void _continue() {
+    final blocker = _blocker;
+    if (blocker != null) {
+      setState(() => _error = blocker);
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => SubmitLineListScreen(
+        draft: SubmitDraft(
+          lab: _nearestLab!,
+          fix: _fix!,
+          boxPhoto: _boxPhoto,
+          temperatureC: double.tryParse(_temperature.text.trim()),
+          geofenceOverridden: _geofenceOverridden,
+        ),
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lab = _nearestLab;
+    final dist = lab?.distanceM;
+    final hasCoords = dist != null;
+    final inside = hasCoords && dist <= submitGeofenceM;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Submit to lab')),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton(
+            onPressed: _blocker == null ? _continue : null,
+            child: const Text('Continue'),
+          ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const SectionHeader('Your location'),
+          _FixCard(fix: _fix, locating: _locating, error: _fixError, onRetry: _locate),
+
+          const SizedBox(height: 22),
+          SectionHeader(_city == null ? 'Lab' : 'Lab · $_city'),
+          if (lab == null && !_locating)
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.science_outlined, color: AppColors.warn),
+                title: Text('No labs with a location'),
+                subtitle: Text(
+                    'No IRL labs near you have a location set yet. '
+                    'Ask an admin to add them.',
+                    style: TextStyle(fontSize: 12)),
+              ),
+            )
+          else if (lab != null)
+            Card(
+              child: ListTile(
+                leading: Icon(
+                  Icons.science_outlined,
+                  color: !hasCoords
+                      ? AppColors.warn
+                      : inside
+                          ? AppColors.ok
+                          : AppColors.danger,
+                ),
+                title: Text(lab.name),
+                subtitle: Text(
+                  !hasCoords
+                      ? 'Location not set for this lab — submitting without geofence check.'
+                      : inside
+                          ? 'Within range · ${dist.round()} m away'
+                          : '${dist.round()} m away — must be within ${submitGeofenceM.round()} m',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+          if (_labs.length > 1) ...[
+            const SizedBox(height: 8),
+            DropdownButtonFormField<IrlLab>(
+              initialValue: _nearestLab,
+              decoration: const InputDecoration(labelText: 'Change lab'),
+              items: _labs
+                  .map((l) => DropdownMenuItem(value: l, child: Text(l.name)))
+                  .toList(),
+              onChanged: (v) => setState(() => _nearestLab = v),
+            ),
+          ],
+
+          const SizedBox(height: 22),
+          const SectionHeader('Transport box'),
+          PhotoTile(
+            label: 'Photo of the transport box',
+            hint: 'Date, time and position are stamped onto the photo.',
+            done: _boxPhoto != null,
+            onTap: _captureBox,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _temperature,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true, signed: true),
+            decoration: InputDecoration(
+              labelText: 'Box temperature',
+              suffixText: '°C',
+              helperText: _readingTemperature
+                  ? 'Reading the photo…'
+                  : 'Read from the photo — check it, type it if blank.',
+              helperMaxLines: 2,
+            ),
+          ),
+
+          if (_error != null) ...[
+            const SizedBox(height: 16),
+            ErrorNote(_error!),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Local widget — GPS fix display card
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _FixCard extends StatelessWidget {
+  const _FixCard({
+    required this.fix,
+    required this.locating,
+    required this.error,
+    required this.onRetry,
+  });
+
+  final Fix? fix;
+  final bool locating;
+  final String? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (locating) {
+      return const Card(
+        child: ListTile(
+          leading: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+                strokeWidth: 2, color: AppColors.accent),
+          ),
+          title: Text('Finding you…'),
+          subtitle: Text('Waiting for an accurate fix',
+              style: TextStyle(fontSize: 12)),
+        ),
+      );
+    }
+    if (fix == null) {
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.location_off_outlined, color: AppColors.danger),
+          title: const Text('No location'),
+          subtitle: Text(error ?? 'Turn on location and try again.',
+              style: const TextStyle(fontSize: 12)),
+          trailing: TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ),
+      );
+    }
+    final rough = fix!.accuracyM > 100;
+    return Card(
+      child: ListTile(
+        leading: Icon(Icons.my_location,
+            color: rough ? AppColors.warn : AppColors.ok),
+        title: Text(
+          '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
+          style: const TextStyle(fontSize: 14, fontFamily: 'monospace'),
+        ),
+        subtitle: Text(
+          rough
+              ? 'Accurate to about ${fix!.accuracyM.round()} m — move outside for a better fix'
+              : 'Accurate to about ${fix!.accuracyM.round()} m',
+          style: const TextStyle(fontSize: 12),
+        ),
+        trailing: IconButton(
+          tooltip: 'Check again',
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh, size: 20),
+        ),
+      ),
+    );
+  }
+}

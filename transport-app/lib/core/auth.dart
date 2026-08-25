@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'api_client.dart';
+import 'local_cache.dart';
 import 'models.dart';
 
 enum AuthStatus { unknown, signedOut, pendingApproval, signedIn }
@@ -17,6 +20,12 @@ class AuthController extends ChangeNotifier {
   CurrentUser? user;
   String? pendingEmail;
 
+  /// True once the token is within 30 minutes of expiry. The home screen shows
+  /// a banner so the courier can re-login before it hits them mid-collection.
+  bool sessionExpiringSoon = false;
+
+  Timer? _expiryTimer;
+
   Future<void> restore() async {
     final token = await api.token;
     if (token == null) {
@@ -27,6 +36,7 @@ class AuthController extends ChangeNotifier {
       final me = await api.get('/auth/me') as Map<String, dynamic>;
       user = CurrentUser.fromJson(me);
       _set(AuthStatus.signedIn);
+      _scheduleExpiryWarning();
     } on ApiException {
       await api.setToken(null);
       _set(AuthStatus.signedOut);
@@ -42,17 +52,16 @@ class AuthController extends ChangeNotifier {
 
       await api.setToken(res['accessToken'] as String);
 
-      // The login payload has no regions on it; /auth/me does, and the profile
-      // screen needs them to explain why the patient list is scoped.
       try {
         final me = await api.get('/auth/me') as Map<String, dynamic>;
         user = CurrentUser.fromJson(me);
       } on ApiException {
         user = CurrentUser.fromJson(res['user'] as Map<String, dynamic>);
       }
+      sessionExpiringSoon = false;
       _set(AuthStatus.signedIn);
+      _scheduleExpiryWarning();
     } on ApiException catch (e) {
-      // 403 is the admin-approval gate, not a wrong password — say so plainly.
       if (e.isPendingApproval) {
         pendingEmail = email.trim();
         _set(AuthStatus.pendingApproval);
@@ -62,28 +71,59 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<void> register({
+  /// Creates the account and triggers the email code. The caller then takes the
+  /// rider to the code screen; the account is not pending-approval until the
+  /// email is confirmed. Returns the email the server recorded.
+  Future<String> register({
     required String name,
     required String email,
     required String password,
   }) async {
-    await api.post('/auth/register', body: {
+    final res = await api.post('/auth/register', body: {
       'name': name.trim(),
       'email': email.trim(),
       'password': password,
-    });
-    pendingEmail = email.trim();
+    }) as Map<String, dynamic>;
+    return (res['email'] as String?) ?? email.trim();
+  }
+
+  /// The email code was confirmed — the account now waits on an admin.
+  void awaitingApproval(String email) {
+    pendingEmail = email;
     _set(AuthStatus.pendingApproval);
   }
 
   Future<void> signOut() async {
+    _expiryTimer?.cancel();
     await api.setToken(null);
+    await LocalCache.instance.clear();
     user = null;
     pendingEmail = null;
+    sessionExpiringSoon = false;
     _set(AuthStatus.signedOut);
   }
 
   void backToSignIn() => _set(AuthStatus.signedOut);
+
+  /// Schedules a timer to flip [sessionExpiringSoon] 30 minutes before the
+  /// token expires so the home screen can show a re-login banner.
+  void _scheduleExpiryWarning() {
+    _expiryTimer?.cancel();
+    final exp = api.tokenExpiresAt;
+    if (exp == null) return;
+    final warnAt = exp.subtract(const Duration(minutes: 30));
+    final delay = warnAt.difference(DateTime.now());
+    if (delay.isNegative) {
+      // Already inside the warning window.
+      sessionExpiringSoon = true;
+      notifyListeners();
+      return;
+    }
+    _expiryTimer = Timer(delay, () {
+      sessionExpiringSoon = true;
+      notifyListeners();
+    });
+  }
 
   void _set(AuthStatus next) {
     status = next;

@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
   Param,
+  ParseEnumPipe,
   Post,
   Query,
   Req,
@@ -13,7 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { EntityIdPipe } from '../common/entity-id.pipe';
 import { JwtAuthGuard, Roles, RolesGuard } from '../auth/guards';
-import type { Actor } from '../documents/documents.service';
+import type { Actor } from '../common/actor';
 import type { SampleStage } from '../../generated/prisma/enums';
 import {
   CreateSampleDto,
@@ -24,7 +26,11 @@ import {
   SampleQueryDto,
 } from './dto/sample.dto';
 import { InvoicesService } from './invoices.service';
-import { SamplesService } from './samples.service';
+import { PHOTO_SLOTS, SamplesService, type PhotoSlot } from './samples.service';
+import { mintLabel } from './qr-label';
+
+/** ParseEnumPipe wants an object to look values up in, not a tuple. */
+const PHOTO_SLOTS_ENUM = Object.fromEntries(PHOTO_SLOTS.map((s) => [s, s]));
 
 interface AuthedRequest {
   user: Actor;
@@ -46,10 +52,55 @@ export class TransportController {
     return this.samples.list(query, req.user);
   }
 
+  /**
+   * Fresh sample labels for printing. They are not written to the database —
+   * a label means nothing until a courier scans it and fills in the patient,
+   * which is what makes a printed roll usable in any order.
+   */
+  @Get('labels')
+  @Roles('ADMIN')
+  labels(@Query('count') count?: string) {
+    const n = Math.min(Math.max(parseInt(count ?? '24', 10) || 24, 1), 500);
+    return { labels: Array.from({ length: n }, () => mintLabel()) };
+  }
+
+  /** IRL labs with distance from the rider's GPS fix. */
+  @Get('irl-labs')
+  irlLabs(@Query('lat') lat: string, @Query('lng') lng: string) {
+    return this.samples.irlLabs(Number(lat), Number(lng));
+  }
+
+  /** City → TB district → treatment unit, and each city's IRL labs. */
+  @Get('programme-geography')
+  programmeGeography() {
+    return this.samples.programmeGeography();
+  }
+
+  /** One row per city: collected, submitted, and specimen-wise counts. */
+  @Get('dashboard')
+  @Roles('ADMIN')
+  dashboard(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.samples.dashboardReport(from, to);
+  }
+
   /** Counts behind the four home-screen tiles. */
   @Get('queue')
   queue(@Req() req: AuthedRequest) {
     return this.samples.queueCounts(req.user);
+  }
+
+  /**
+   * What is at the rider's current position — a place we already know, plus
+   * facilities nearby. Called as soon as the fix lands, before they choose.
+   */
+  @Get('pickup-nearby')
+  pickupNearby(@Query('lat') lat: string, @Query('lng') lng: string) {
+    const latitude = Number(lat);
+    const longitude = Number(lng);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      throw new BadRequestException('lat and lng are required');
+    }
+    return this.samples.nearbyPickup(latitude, longitude);
   }
 
   @Get('samples/by-qr/:qrCode')
@@ -82,7 +133,9 @@ export class TransportController {
   )
   attachPhoto(
     @Param('id', EntityIdPipe) id: string,
-    @Param('slot') slot: 'odometer' | 'box' | 'signature' | 'form',
+    // The slot names a database column, so it is validated against the list
+    // rather than taken as given from the URL.
+    @Param('slot', new ParseEnumPipe(PHOTO_SLOTS_ENUM)) slot: PhotoSlot,
     @Query('stage') stage: SampleStage | undefined,
     @UploadedFile() file: Express.Multer.File,
     @Req() req: AuthedRequest,

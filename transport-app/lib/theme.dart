@@ -143,6 +143,18 @@ ThemeData buildTheme() {
         ),
       ),
     ),
+    // Material 3 tints menu surfaces with the primary colour, which turns a
+    // blue-brand menu faintly pink. The app's sheets are plain white.
+    popupMenuTheme: PopupMenuThemeData(
+      color: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 3,
+      textStyle: const TextStyle(fontSize: 15, color: AppColors.ink),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.line),
+      ),
+    ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.ink,

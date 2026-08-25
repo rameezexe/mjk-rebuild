@@ -6,6 +6,30 @@
     <!-- Arrival verification and route tracking are the point of this app. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- The route is recorded by a foreground service so that locking the phone
+         and driving does not stop the updates — without this Android quietly
+         stops delivering them a minute or two after the screen goes off, and a
+         run comes back with no distance on it. Deliberately NOT
+         ACCESS_BACKGROUND_LOCATION: a foreground service started while the
+         courier is looking at the app only needs while-in-use, and the
+         background grant is a far heavier ask of the user. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Android 13+ will not show the run's ongoing notification without this,
+         nor the 2 pm reminder about samples still waiting to reach a lab. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Android drops scheduled alarms on reboot. Without this the 2 pm
+         reminder silently disappears for any courier who restarts their phone
+         during the morning, which is the worst kind of bug: nothing visibly
+         breaks, the reminder just never comes. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Without this Android gives the reminder an hour-wide delivery window,
+         so "2 pm" can arrive at 2:50 and miss the lab cut-off it exists to
+         beat. Android 14 asks the courier to grant it; the app falls back to
+         an inexact alarm if they decline. NOT USE_EXACT_ALARM, which Play
+         restricts to alarm clocks and calendars. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
 
     <!-- QR scanning, odometer and sample-box photos. -->
     <uses-permission android:name="android.permission.CAMERA"/>
@@ -44,6 +68,27 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- flutter_local_notifications stopped declaring these in its own
+             manifest at v16 — the app has to. Without them the alarm still
+             fires and the broadcast is still addressed to this receiver, but
+             nothing is listening, so the reminder silently never appears. No
+             crash, no log, no error: exactly the kind of failure that would
+             have shipped unnoticed. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+            android:exported="false" />
+        <!-- Re-books pending reminders after a reboot or an app update. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

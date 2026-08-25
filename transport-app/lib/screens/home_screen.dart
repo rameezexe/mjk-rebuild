@@ -1,13 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/auth.dart';
+import '../core/local_cache.dart';
 import '../core/location.dart';
 import '../core/models.dart';
+import '../core/reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'sample_detail_screen.dart';
 import 'samples_screen.dart';
+import 'submit_checkin_screen.dart';
 import 'scan_screen.dart';
 import 'sites_screen.dart';
 
@@ -22,11 +29,15 @@ class _HomeScreenState extends State<HomeScreen> {
   QueueCounts? _counts;
   bool _loading = true;
   String? _error;
+  bool _fromCache = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // Android 13+ shows this once. Asked here rather than at sign-in so the
+    // courier sees it in the context of their own queue.
+    unawaited(Reminders.requestPermission());
   }
 
   Future<void> _load() async {
@@ -35,16 +46,31 @@ class _HomeScreenState extends State<HomeScreen> {
       final api = context.read<ApiClient>();
       final json = await api.get('/transport/queue') as Map<String, dynamic>;
       if (!mounted) return;
+      final counts = QueueCounts.fromJson(json);
+      await LocalCache.instance.put('queue', json);
       setState(() {
-        _counts = QueueCounts.fromJson(json);
+        _counts = counts;
         _loading = false;
+        _fromCache = false;
       });
+      unawaited(Reminders.syncPendingSamples(counts.toSubmitToLab));
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _loading = false;
-      });
+      // Serve cached counts so the home screen is never blank offline.
+      final cached = await LocalCache.instance.get('queue');
+      if (cached != null) {
+        setState(() {
+          _counts = QueueCounts.fromJson(cached as Map<String, dynamic>);
+          _loading = false;
+          _fromCache = true;
+          _error = null;
+        });
+      } else {
+        setState(() {
+          _error = e.message;
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -57,15 +83,40 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
     final tracking = context.watch<LocationService>().isTracking;
+    final firstName = auth.user?.name?.split(' ').first ?? 'there';
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Hello ${auth.user?.name?.split(' ').first ?? 'there'}'),
+        // Logo, per the NGO: the first thing on the screen should say whose
+        // app this is.
+        title: BrandMark(size: 40),
         actions: [
-          IconButton(
-            tooltip: 'Sign out',
-            icon: const Icon(Icons.logout, size: 20),
-            onPressed: () => context.read<AuthController>().signOut(),
+          // The NGO wanted the home screen to be the four boxes and nothing
+          // else. These three still have to be reachable — a courier heading
+          // out has no sample in hand to scan, so the report list is the only
+          // way to know what is waiting — so they live one tap away instead.
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'More',
+            icon: const Icon(Icons.more_vert, size: 20),
+            onSelected: (action) => action(),
+            itemBuilder: (context) => [
+              _menuItem(
+                icon: Icons.place_outlined,
+                label: 'Find a site',
+                onTap: () => _open(const SitesScreen()),
+              ),
+              const PopupMenuDivider(),
+              _menuItem(
+                icon: Icons.logout,
+                label: 'Sign out',
+                onTap: () {
+                  // Handsets get shared between couriers; the next one should
+                  // not inherit a reminder about someone else's samples.
+                  unawaited(Reminders.cancelAll());
+                  context.read<AuthController>().signOut();
+                },
+              ),
+            ],
           ),
         ],
       ),
@@ -78,9 +129,42 @@ class _HomeScreenState extends State<HomeScreen> {
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if (tracking)
+                  // Greeting on the left, scanner on the right — the scan is
+                  // the one thing a courier reaches for without reading.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Hello $firstName,',
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              'Welcome to MJK',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: AppColors.inkSoft,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      _ScanButton(onTap: () => _open(const ScanScreen())),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+
+                  if (tracking) ...[
                     Container(
-                      margin: const EdgeInsets.only(bottom: 14),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
@@ -94,85 +178,119 @@ class _HomeScreenState extends State<HomeScreen> {
                           Expanded(
                             child: Text(
                               'Recording your route for the active run',
-                              style: TextStyle(
-                                  color: AppColors.ok, fontSize: 13),
+                              style:
+                                  TextStyle(color: AppColors.ok, fontSize: 13),
                             ),
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(height: 14),
+                  ],
+
+                  if (_fromCache) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.muted,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        children: const [
+                          Icon(Icons.wifi_off, size: 14, color: AppColors.inkSoft),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Showing cached data — pull to refresh',
+                              style: TextStyle(
+                                  color: AppColors.inkSoft, fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
 
                   if (_error != null) ...[
                     ErrorNote(_error!, onRetry: _load),
                     const SizedBox(height: 14),
                   ],
 
-                  // The run always begins by scanning a sample at a collection point.
-                  FilledButton.icon(
-                    onPressed: () => _open(const ScanScreen()),
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Scan a sample'),
-                  ),
-                  const SizedBox(height: 20),
+                  if (auth.sessionExpiringSoon) ...[
+                    _SessionExpiryBanner(onReLogin: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const _ReLoginSheet()),
+                      );
+                    }),
+                    const SizedBox(height: 14),
+                  ],
 
-                  const SectionHeader('Your queue'),
-                  _Tile(
-                    icon: Icons.local_shipping_outlined,
-                    label: 'Take to lab',
-                    detail: 'Collected samples waiting to be delivered',
-                    count: _counts?.toSubmitToLab ?? 0,
-                    onTap: () => _open(
-                      const SamplesScreen(status: 'COLLECTED', title: 'Take to lab'),
+                  // The four boxes, two per row: an action and its list, for
+                  // collection and then for submission to the lab.
+                  //
+                  // Deliberately not a GridView: that fixes the box height
+                  // from an aspect ratio, and the labels are long enough that
+                  // a phone set to a large system font clips them. Each row
+                  // takes the height of its taller box and grows with the
+                  // text instead.
+                  _BoxRow(
+                    left: _ActionBox(
+                      icon: Icons.qr_code_scanner,
+                      label: 'Collect Sample',
+                      detail: 'Scan a sample at the collection point',
+                      onTap: () => _open(const ScanScreen()),
+                    ),
+                    right: _ActionBox(
+                      icon: Icons.inventory_2_outlined,
+                      label: 'All Collected Sample Details',
+                      detail: 'Collected, not yet at the lab',
+                      count: _counts?.toSubmitToLab,
+                      onTap: () => _open(const SamplesScreen(
+                        status: 'COLLECTED',
+                        title: 'Collected samples',
+                      )),
                     ),
                   ),
-                  _Tile(
-                    icon: Icons.hourglass_bottom,
-                    label: 'Awaiting report',
-                    detail: 'At the lab — collect the report when ready',
-                    count: _counts?.awaitingReport ?? 0,
-                    onTap: () => _open(
-                      const SamplesScreen(
-                          status: 'AT_LAB', title: 'Awaiting report'),
+                  const SizedBox(height: 12),
+                  _BoxRow(
+                    left: _ActionBox(
+                      icon: Icons.local_shipping_outlined,
+                      label: 'Submit Sample to Lab',
+                      detail: 'Pick a sample and hand it over',
+                      onTap: () => _open(const SubmitCheckinScreen()),
                     ),
-                  ),
-                  _Tile(
-                    icon: Icons.assignment_return_outlined,
-                    label: 'Deliver reports',
-                    detail: 'Reports collected — return them to the point',
-                    count: _counts?.reportsToDeliver ?? 0,
-                    onTap: () => _open(
-                      const SamplesScreen(
-                          status: 'REPORT_COLLECTED', title: 'Deliver reports'),
-                    ),
-                  ),
-                  _Tile(
-                    icon: Icons.check_circle_outline,
-                    label: 'Completed',
-                    detail: 'Finished runs',
-                    count: _counts?.completed ?? 0,
-                    muted: true,
-                    onTap: () => _open(
-                      const SamplesScreen(
-                          status: 'COMPLETED', title: 'Completed'),
+                    right: _ActionBox(
+                      icon: Icons.science_outlined,
+                      label: 'All Submitted Sample Details',
+                      detail: 'Handed over to the lab — done',
+                      count: _counts?.completed,
+                      onTap: () => _open(const SamplesScreen(
+                        status: 'COMPLETED',
+                        title: 'Submitted samples',
+                      )),
                     ),
                   ),
 
-                  const SizedBox(height: 20),
-                  const SectionHeader('Sites'),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.place_outlined,
-                          color: AppColors.accent),
-                      title: const Text('Find a site'),
-                      subtitle: const Text(
-                        'Collection points and labs, with arrival check',
-                        style: TextStyle(fontSize: 12),
+                  // What is still in the bag, and what the day adds up to.
+                  // Both answer questions a courier is actually asked, rather
+                  // than filling the empty half of the screen for its own sake.
+                  if (_counts?.pending.isNotEmpty ?? false) ...[
+                    const SizedBox(height: 24),
+                    const SectionHeader('Still with you'),
+                    for (final p in _counts!.pending)
+                      _PendingRow(
+                        sample: p,
+                        onTap: () => _open(SampleDetailScreen(sampleId: p.id)),
                       ),
-                      trailing: const Icon(Icons.chevron_right,
-                          color: AppColors.inkFaint),
-                      onTap: () => _open(const SitesScreen()),
-                    ),
-                  ),
+                  ],
+
+                  if (_counts?.today != null && !_counts!.today!.isEmpty) ...[
+                    const SizedBox(height: 12),
+                    const SectionHeader('Today'),
+                    _TodayCard(run: _counts!.today!),
+                  ],
                 ],
               ),
       ),
@@ -180,77 +298,439 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _Tile extends StatelessWidget {
-  const _Tile({
-    required this.icon,
-    required this.label,
-    required this.detail,
-    required this.count,
-    required this.onTap,
-    this.muted = false,
-  });
+/// One row of the header menu. The count is shown only when there is work
+/// waiting, so an empty queue does not read as a badge.
+PopupMenuItem<VoidCallback> _menuItem({
+  required IconData icon,
+  required String label,
+  required VoidCallback onTap,
+  int? count,
+}) {
+  return PopupMenuItem<VoidCallback>(
+    value: onTap,
+    child: Row(
+      children: [
+        Icon(icon, size: 19, color: AppColors.inkSoft),
+        const SizedBox(width: 12),
+        Expanded(child: Text(label)),
+        if (count != null && count > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 10),
+            child: StatusPill('$count', tone: ChipTone.accent),
+          ),
+      ],
+    ),
+  );
+}
 
-  final IconData icon;
-  final String label;
-  final String detail;
-  final int count;
+/// One sample still in the courier's bag: code, where it came from, and how
+/// long they have been carrying it.
+class _PendingRow extends StatelessWidget {
+  const _PendingRow({required this.sample, required this.onTap});
+
+  final PendingSample sample;
   final VoidCallback onTap;
-  final bool muted;
 
   @override
   Widget build(BuildContext context) {
-    final active = count > 0 && !muted;
+    final held = sample.heldFor;
+    // Past a working day in the bag the point is no longer informational.
+    final late = (sample.collectedAt != null) &&
+        DateTime.now().difference(sample.collectedAt!).inHours >= 8;
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Card(
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: active ? AppColors.accentSoft : AppColors.muted,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon,
-                      color: active ? AppColors.accent : AppColors.inkFaint,
-                      size: 20),
-                ),
-                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(label,
+                      Text(
+                        sample.qrCode,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      if (sample.site != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          sample.site!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 15,
-                              color: AppColors.ink)),
-                      const SizedBox(height: 2),
-                      Text(detail,
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.inkSoft)),
+                              fontSize: 12, color: AppColors.inkSoft),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                Text(
-                  '$count',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: active ? AppColors.accent : AppColors.inkFaint,
+                if (held != null)
+                  StatusPill(
+                    held,
+                    tone: late ? ChipTone.warn : ChipTone.neutral,
+                    icon: Icons.schedule,
                   ),
-                ),
-                const SizedBox(width: 4),
                 const Icon(Icons.chevron_right, color: AppColors.inkFaint),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The day's totals — the numbers a courier reports at the end of a shift.
+class _TodayCard extends StatelessWidget {
+  const _TodayCard({required this.run});
+
+  final TodaysRun run;
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('h:mm a');
+    final span = [
+      if (run.firstAt != null) fmt.format(run.firstAt!),
+      if (run.lastAt != null && run.lastAt != run.firstAt)
+        fmt.format(run.lastAt!),
+    ].join(' — ');
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                _Stat(value: '${run.collected}', label: 'Collected'),
+                _Stat(value: '${run.submitted}', label: 'Submitted'),
+                _Stat(value: '${run.kilometers}', label: 'KM'),
+              ],
+            ),
+            if (span.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.schedule, size: 14, color: AppColors.inkFaint),
+                  const SizedBox(width: 6),
+                  Text(
+                    span,
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.inkSoft),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              color: AppColors.accent,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Two boxes side by side, both as tall as the taller one.
+class _BoxRow extends StatelessWidget {
+  const _BoxRow({required this.left, required this.right});
+
+  final Widget left;
+  final Widget right;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: left),
+          const SizedBox(width: 12),
+          Expanded(child: right),
+        ],
+      ),
+    );
+  }
+}
+
+/// Square scanner button that sits beside the greeting.
+class _ScanButton extends StatelessWidget {
+  const _ScanButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.accent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: const SizedBox(
+          width: 54,
+          height: 54,
+          child: Tooltip(
+            message: 'Scan a sample',
+            child: Icon(Icons.qr_code_scanner, color: Colors.white, size: 26),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One of the four home boxes. The count, when there is one, sits in the top
+/// right corner so the courier can read all four totals down one edge.
+class _ActionBox extends StatelessWidget {
+  const _ActionBox({
+    required this.icon,
+    required this.label,
+    required this.detail,
+    required this.onTap,
+    this.count,
+  });
+
+  final IconData icon;
+  final String label;
+  final String detail;
+  final VoidCallback onTap;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = (count ?? 0) > 0;
+
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(13),
+          child: Stack(
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoft,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child:
+                        Icon(icon, color: AppColors.accent, size: 21),
+                  ),
+                  const SizedBox(height: 34),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    detail,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      height: 1.25,
+                      color: AppColors.inkSoft,
+                    ),
+                  ),
+                ],
+              ),
+              if (count != null)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 28),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 4),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: active ? AppColors.accent : AppColors.muted,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '$count',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: active ? Colors.white : AppColors.inkFaint,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SessionExpiryBanner extends StatelessWidget {
+  const _SessionExpiryBanner({required this.onReLogin});
+  final VoidCallback onReLogin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.warnSoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.timer_outlined, size: 16, color: AppColors.warn),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Your session expires soon. Re-login to stay signed in.',
+              style: TextStyle(color: AppColors.warn, fontSize: 13),
+            ),
+          ),
+          TextButton(
+            onPressed: onReLogin,
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.warn,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: const Text('Sign in', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A full-screen re-login overlay. Keeps the navigation stack intact so
+/// whatever the courier was doing resumes the moment they authenticate.
+class _ReLoginSheet extends StatefulWidget {
+  const _ReLoginSheet();
+
+  @override
+  State<_ReLoginSheet> createState() => _ReLoginSheetState();
+}
+
+class _ReLoginSheetState extends State<_ReLoginSheet> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    // Pre-fill email from the current user so they only type a password.
+    final user = context.read<AuthController>().user;
+    if (user != null) _email.text = user.email;
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      await context.read<AuthController>().signIn(_email.text, _password.text);
+      if (mounted) Navigator.of(context).pop();
+    } on ApiException catch (e) {
+      if (mounted) setState(() { _error = e.message; _loading = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Re-login')),
+      body: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Your session expired. Enter your password to continue.',
+              style: TextStyle(color: AppColors.inkSoft, fontSize: 14),
+            ),
+            const SizedBox(height: 24),
+            TextField(
+              controller: _email,
+              decoration: const InputDecoration(labelText: 'Email'),
+              keyboardType: TextInputType.emailAddress,
+              readOnly: true,
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _password,
+              decoration: const InputDecoration(labelText: 'Password'),
+              obscureText: true,
+              onSubmitted: (_) => _submit(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Text(_error!, style: const TextStyle(color: AppColors.warn, fontSize: 13)),
+            ],
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: _loading ? null : _submit,
+              child: _loading
+                  ? const SizedBox(width: 20, height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('Sign in'),
+            ),
+          ],
         ),
       ),
     );
