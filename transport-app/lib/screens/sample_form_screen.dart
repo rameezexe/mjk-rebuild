@@ -519,7 +519,7 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
               onChanged: (v) => setState(() {
                 _ackRelation = v;
                 // The signer is one of the child's contacts, so pull their name
-                // across instead of making the courier retype it. Still editable.
+                // and mobile across instead of retyping them. Both stay editable.
                 final name = v == 'Father'
                     ? _fatherName.text.trim()
                     : v == 'Mother'
@@ -527,7 +527,15 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
                         : v == 'Guardian'
                             ? _guardianName.text.trim()
                             : '';
+                final mobile = v == 'Father'
+                    ? _fatherMobile.text.trim()
+                    : v == 'Mother'
+                        ? _motherMobile.text.trim()
+                        : v == 'Guardian'
+                            ? _guardianMobile.text.trim()
+                            : '';
                 if (name.isNotEmpty) _ackName.text = name;
+                if (mobile.isNotEmpty) _ackMobile.text = mobile;
               }),
             ),
             const SizedBox(height: 14),

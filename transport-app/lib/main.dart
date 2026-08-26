@@ -5,6 +5,7 @@ import 'core/api_client.dart';
 import 'core/auth.dart';
 import 'core/local_cache.dart';
 import 'core/location.dart';
+import 'core/update_check.dart';
 import 'screens/auth_screens.dart';
 import 'screens/home_screen.dart';
 import 'theme.dart';
@@ -38,8 +39,23 @@ class MjkTransportApp extends StatelessWidget {
   }
 }
 
-class _Root extends StatelessWidget {
+class _Root extends StatefulWidget {
   const _Root();
+
+  @override
+  State<_Root> createState() => _RootState();
+}
+
+class _RootState extends State<_Root> {
+  @override
+  void initState() {
+    super.initState();
+    // Check once on launch; a sideloaded APK has no other way to learn a newer
+    // build exists. Never blocks — failures are swallowed inside the check.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) promptUpdateIfAvailable(context);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
