@@ -75,7 +75,7 @@ class Site {
 /// The four stages of a sample's journey, in order.
 enum Stage {
   collectFromPoint('COLLECT_FROM_POINT', 'Collect from point'),
-  submitToLab('SUBMIT_TO_LAB', 'Submit to lab');
+  submitToLab('SUBMIT_TO_LAB', 'Sample Collection Progress Completed');
 
   const Stage(this.wire, this.label);
   final String wire;

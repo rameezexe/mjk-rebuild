@@ -12,7 +12,7 @@ import 'photo_stamp.dart';
 enum PhotoSlot {
   box('box', 'Sample box', stageScoped: true),
   sample('sample', 'Sample', stageScoped: true),
-  form('form', 'Referral form', stageScoped: false),
+  form('form', 'Consent form', stageScoped: false),
   annexure('annexure', 'Patient Annexure', stageScoped: false);
 
   const PhotoSlot(this.wire, this.label, {required this.stageScoped});

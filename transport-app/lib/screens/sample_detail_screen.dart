@@ -274,7 +274,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                         color: AppColors.ok, size: 20),
                                     const SizedBox(width: 10),
                                     Text(
-                                      'Referral form — ${s.formPhotoKeys.length} pages',
+                                      'Consent form — ${s.formPhotoKeys.length} pages',
                                       style: const TextStyle(fontSize: 15),
                                     ),
                                   ],

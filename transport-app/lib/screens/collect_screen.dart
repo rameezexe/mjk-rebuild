@@ -10,9 +10,8 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import 'sample_form_screen.dart';
 
-/// Pages of the paper referral form. The programme's form runs to four sides,
-/// occasionally five; fewer than four means a page was missed.
-const formPagesMin = 4;
+/// Pages of the paper consent form. The programme's form runs to four or five
+/// sides. Photographing it is optional; up to [formPagesMax] pages are kept.
 const formPagesMax = 5;
 
 /// Step one of a collection: where the rider is, what kind of place it is, the
@@ -168,10 +167,6 @@ class _CollectScreenState extends State<CollectScreen> {
     }
     if (_boxPhoto == null) return 'Photograph the sample box.';
     if (_consentBy == null) return 'Record who took the consent form.';
-    if (_formPages.length < formPagesMin) {
-      return 'Photograph the form — at least $formPagesMin pages '
-          '(${_formPages.length} so far).';
-    }
     return null;
   }
 
@@ -361,17 +356,13 @@ class _CollectScreenState extends State<CollectScreen> {
 
             const SizedBox(height: 22),
             SectionHeader(
-              'Referral form — ${_formPages.length} of $formPagesMax',
+              'Consent form — ${_formPages.length} of $formPagesMax',
               trailing: Text(
-                _formPages.length < formPagesMin
-                    ? '$formPagesMin needed'
-                    : 'complete',
-                style: TextStyle(
+                _formPages.isEmpty ? 'optional' : '${_formPages.length} added',
+                style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: _formPages.length < formPagesMin
-                      ? AppColors.warn
-                      : AppColors.ok,
+                  color: AppColors.inkFaint,
                 ),
               ),
             ),

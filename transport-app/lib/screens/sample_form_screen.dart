@@ -516,7 +516,19 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
                 'Mother': 'Mother',
                 'Guardian': 'Guardian',
               },
-              onChanged: (v) => setState(() => _ackRelation = v),
+              onChanged: (v) => setState(() {
+                _ackRelation = v;
+                // The signer is one of the child's contacts, so pull their name
+                // across instead of making the courier retype it. Still editable.
+                final name = v == 'Father'
+                    ? _fatherName.text.trim()
+                    : v == 'Mother'
+                        ? _motherName.text.trim()
+                        : v == 'Guardian'
+                            ? _guardianName.text.trim()
+                            : '';
+                if (name.isNotEmpty) _ackName.text = name;
+              }),
             ),
             const SizedBox(height: 14),
             TextFormField(

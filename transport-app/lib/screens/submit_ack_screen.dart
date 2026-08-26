@@ -11,7 +11,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Step 3 — faculty name + signature
+// Step 3 — lab technician name + signature
 // ─────────────────────────────────────────────────────────────────────────────
 
 class SubmitAckScreen extends StatefulWidget {
@@ -67,11 +67,11 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
   Future<void> _submit() async {
     if (_facultyName.text.trim().isEmpty) {
-      setState(() => _error = 'Enter the faculty name.');
+      setState(() => _error = 'Enter the lab technician name.');
       return;
     }
     if (_signature.isEmpty) {
-      setState(() => _error = 'Take the faculty signature.');
+      setState(() => _error = 'Take the signature.');
       return;
     }
 
@@ -99,7 +99,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
             'capturedAt': d.fix.capturedAt.toUtc().toIso8601String(),
             'isMocked': d.fix.isMocked,
             'ackName': _facultyName.text.trim(),
-            'ackDesignation': 'Lab faculty',
+            'ackDesignation': 'Lab Technician',
             'geofenceOverridden': d.geofenceOverridden,
           });
           _legDone.add(sample.id);
@@ -181,12 +181,12 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
           ),
 
           const SizedBox(height: 22),
-          const SectionHeader('Lab faculty'),
+          const SectionHeader('Lab Technician Name'),
           TextFormField(
             controller: _facultyName,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(
-              labelText: 'Faculty name *',
+              labelText: 'Full name *',
               helperText: 'The person at the lab receiving these samples.',
             ),
             onChanged: (_) => setState(() {}),
