@@ -14,10 +14,10 @@ export interface Fix {
 /** Verification thresholds. Deliberately generous — this is street-level work. */
 export const RULES = {
   /** How close counts as "at the site". */
-  radiusM: 300,
+  radiusM: 400,
   /** A fix older than this proves where the courier *was*, not where they are. */
   freshnessSeconds: 120,
-  /** Wider than this and the fix cannot place someone inside a 300 m circle. */
+  /** Wider than this and the fix cannot place someone inside a 400 m circle. */
   maxAccuracyM: 150,
   /** Faster than this between two fixes means the position was faked or jumped. */
   maxSpeedKmh: 150,
@@ -162,18 +162,21 @@ export class LocationService {
     const metres = Math.round(
       this.distanceM(fix.latitude, fix.longitude, site.latitude, site.longitude),
     );
+    // Read km once past 1 km so a far fix doesn't say "25000 m".
+    const human =
+      metres >= 1000 ? `${(metres / 1000).toFixed(1)} km` : `${metres} m`;
     if (metres > RULES.radiusM) {
       return {
         check: 'OUT_OF_RANGE',
         distanceM: metres,
-        message: `You appear to be ${metres} m from this site.`,
+        message: `You appear to be ${human} from this site.`,
       };
     }
 
     return {
       check: 'VERIFIED',
       distanceM: metres,
-      message: `Confirmed ${metres} m from the site.`,
+      message: `Confirmed ${human} from the site.`,
     };
   }
 

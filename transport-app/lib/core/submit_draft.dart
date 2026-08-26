@@ -1,7 +1,12 @@
 import 'api_client.dart';
 import 'location.dart';
 
-const submitGeofenceM = 100.0;
+const submitGeofenceM = 400.0;
+
+/// Human-readable distance: kilometres once it passes 1 km, metres below that.
+/// Keeps a far-away lab from reading as "25000 m".
+String formatDistanceM(double m) =>
+    m >= 1000 ? '${(m / 1000).toStringAsFixed(1)} km' : '${m.round()} m';
 
 /// An IRL lab with the courier's distance to it at check-in time.
 class IrlLab {

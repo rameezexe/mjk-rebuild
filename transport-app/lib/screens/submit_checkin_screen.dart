@@ -162,7 +162,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
           'the lab locations.';
     }
     if (!_withinGeofence) {
-      return 'You are ${_nearestLab!.distanceM!.round()} m from '
+      return 'You are ${formatDistanceM(_nearestLab!.distanceM!)} from '
           '${_nearestLab!.name}. Move within ${submitGeofenceM.round()} m to submit.';
     }
     return null;
@@ -240,8 +240,8 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                   !hasCoords
                       ? 'Location not set for this lab — submitting without geofence check.'
                       : inside
-                          ? 'Within range · ${dist.round()} m away'
-                          : '${dist.round()} m away — must be within ${submitGeofenceM.round()} m',
+                          ? 'Within range · ${formatDistanceM(dist)} away'
+                          : '${formatDistanceM(dist)} away — must be within ${submitGeofenceM.round()} m',
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
