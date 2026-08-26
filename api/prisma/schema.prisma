@@ -26,6 +26,7 @@ model User {
   isVerified   Boolean      @default(false) // approved by an admin
   firebaseUid  String?      @unique // provenance for migration
   regions      UserRegion[]
+  tbDistricts  UserTbDistrict[] // assigned programme geography — account metadata only
   auditLogs    AuditLog[]
   passwordTokens PasswordToken[]
   emailOtps    EmailOtp[]
@@ -104,6 +105,20 @@ model UserRegion {
   region   Region @relation(fields: [regionId], references: [id], onDelete: Cascade)
 
   @@id([userId, regionId])
+}
+
+/// A user's assigned programme geography — ACCOUNT METADATA ONLY. Does NOT
+/// affect sample visibility (that stays scoped by courierId, unchanged). A
+/// TbDistrict always belongs to a ProgrammeCity, so assigning districts records
+/// city+district together and never a district alone. Multiple allowed.
+model UserTbDistrict {
+  userId       String
+  tbDistrictId Int
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tbDistrict   TbDistrict @relation(fields: [tbDistrictId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tbDistrictId])
+  @@index([tbDistrictId])
 }
 
 model RegionEmail {
@@ -384,6 +399,7 @@ model TbDistrict {
   name   String
   city   ProgrammeCity   @relation(fields: [cityId], references: [id], onDelete: Cascade)
   units  TreatmentUnit[]
+  users  UserTbDistrict[]
 
   @@unique([cityId, name])
 }

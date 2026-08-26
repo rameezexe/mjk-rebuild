@@ -17,18 +17,39 @@ const USER_SELECT = {
   createdAt: true,
   passwordHash: true, // selected only so present() can strip it; never returned raw
   regions: { select: { region: { select: { id: true, name: true } } } },
+  // Assigned programme geography (account metadata only — never gates visibility).
+  tbDistricts: {
+    select: {
+      tbDistrict: {
+        select: {
+          id: true,
+          name: true,
+          city: { select: { id: true, name: true } },
+        },
+      },
+    },
+  },
 } as const;
 
-/** Strip the hash and expose only whether one exists. */
-function present<T extends { passwordHash: string | null; regions: unknown[] }>(
-  user: T,
-) {
-  const { passwordHash: _passwordHash, regions, ...rest } = user;
+/** Strip the hash and flatten the geography join rows into plain lists. */
+function present<
+  T extends {
+    passwordHash: string | null;
+    regions: unknown[];
+    tbDistricts: unknown[];
+  },
+>(user: T) {
+  const { passwordHash: _passwordHash, regions, tbDistricts, ...rest } = user;
   return {
     ...rest,
     regions: (regions as { region: { id: number; name: string } }[]).map(
       (r) => r.region,
     ),
+    tbDistricts: (
+      tbDistricts as {
+        tbDistrict: { id: number; name: string; city: { id: number; name: string } };
+      }[]
+    ).map((t) => t.tbDistrict),
   };
 }
 
@@ -62,15 +83,47 @@ export class UsersService {
     return present(user);
   }
 
-  async setVerified(id: string, isVerified: boolean, actorId: string) {
+  /**
+   * Approve or revoke an account. Approving REQUIRES at least one city+district
+   * (passed as TbDistrict ids): the NGO assigns programme geography at approval
+   * time, and a district always carries its city, so this can never be a
+   * district with no city. Revoking leaves the assignment as-is.
+   */
+  async setVerified(
+    id: string,
+    isVerified: boolean,
+    tbDistrictIds: number[] | undefined,
+    actorId: string,
+  ) {
     await this.ensureManageable(id);
-    const user = await this.prisma.user.update({
-      where: { id },
-      data: { isVerified },
-      select: USER_SELECT,
-    });
-    await this.audit(actorId, isVerified ? 'user.approve' : 'user.revoke', id);
-    return present(user);
+
+    if (isVerified) {
+      const ids = [...new Set(tbDistrictIds ?? [])];
+      if (ids.length === 0) {
+        throw new BadRequestException(
+          'Assign at least one city and district before approving this user.',
+        );
+      }
+      await this.assertDistrictsExist(ids);
+      await this.prisma.$transaction([
+        this.prisma.userTbDistrict.deleteMany({ where: { userId: id } }),
+        this.prisma.userTbDistrict.createMany({
+          data: ids.map((tbDistrictId) => ({ userId: id, tbDistrictId })),
+        }),
+        this.prisma.user.update({
+          where: { id },
+          data: { isVerified: true },
+        }),
+      ]);
+      await this.audit(actorId, 'user.approve', id, { tbDistrictIds: ids });
+    } else {
+      await this.prisma.user.update({
+        where: { id },
+        data: { isVerified: false },
+      });
+      await this.audit(actorId, 'user.revoke', id);
+    }
+    return this.findOne(id);
   }
 
   async setRole(id: string, role: Role, actorId: string) {
@@ -106,6 +159,30 @@ export class UsersService {
     return this.findOne(id);
   }
 
+  /**
+   * Replace a user's assigned city+district geography. Used to edit an existing
+   * user or to backfill accounts approved before this was captured. At least one
+   * is required — the NGO's rule is every field user has a city+district.
+   */
+  async setDistricts(id: string, tbDistrictIds: number[], actorId: string) {
+    await this.ensureManageable(id);
+    const ids = [...new Set(tbDistrictIds)];
+    if (ids.length === 0) {
+      throw new BadRequestException(
+        'Assign at least one city and district.',
+      );
+    }
+    await this.assertDistrictsExist(ids);
+    await this.prisma.$transaction([
+      this.prisma.userTbDistrict.deleteMany({ where: { userId: id } }),
+      this.prisma.userTbDistrict.createMany({
+        data: ids.map((tbDistrictId) => ({ userId: id, tbDistrictId })),
+      }),
+    ]);
+    await this.audit(actorId, 'user.districts.set', id, { tbDistrictIds: ids });
+    return this.findOne(id);
+  }
+
   async remove(id: string, actorId: string) {
     if (id === actorId) {
       throw new BadRequestException('You cannot delete yourself');
@@ -114,6 +191,16 @@ export class UsersService {
     await this.prisma.user.delete({ where: { id } });
     await this.audit(actorId, 'user.delete', id);
     return { deleted: true };
+  }
+
+  /** Every id must resolve to a real TbDistrict, or the whole assignment fails. */
+  private async assertDistrictsExist(ids: number[]) {
+    const found = await this.prisma.tbDistrict.count({
+      where: { id: { in: ids } },
+    });
+    if (found !== ids.length) {
+      throw new BadRequestException('One or more districts do not exist');
+    }
   }
 
   /** A DEVELOPER account is off-limits to the admin surface: it can only be

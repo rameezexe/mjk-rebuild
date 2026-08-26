@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppShell, PageHeader } from "@/components/shell";
 import {
   Badge,
@@ -8,6 +8,7 @@ import {
   Card,
   EmptyState,
   ErrorNote,
+  Input,
   Modal,
   Select,
   SlideOver,
@@ -16,16 +17,38 @@ import {
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/types";
-import type { ManagedUser, Region, Role } from "@/lib/types";
+import type { ManagedUser, ProgrammeCity, Role } from "@/lib/types";
 
-function RegionPicker({
+/** "Mumbai: Andheri West, Dadar · Chennai: Chennai East" — grouped by city. */
+function geoSummary(tbDistricts: ManagedUser["tbDistricts"]): string {
+  if (!tbDistricts.length) return "No city / district assigned";
+  const byCity = new Map<string, string[]>();
+  for (const d of tbDistricts) {
+    const list = byCity.get(d.city.name) ?? [];
+    list.push(d.name);
+    byCity.set(d.city.name, list);
+  }
+  return [...byCity.entries()]
+    .map(([city, ds]) => `${city}: ${ds.join(", ")}`)
+    .join(" · ");
+}
+
+/**
+ * Pick one or more districts (grouped by their city) for a user. Used both to
+ * approve a pending user and to edit an active one — the parent decides which
+ * call to make. A district always belongs to a city, so this can only ever
+ * produce city+district pairs, never a district alone.
+ */
+function CityDistrictPicker({
   user,
-  regions,
+  cities,
+  mode,
   onClose,
   onSaved,
 }: {
   user: ManagedUser | null;
-  regions: Region[];
+  cities: ProgrammeCity[];
+  mode: "approve" | "edit";
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -34,7 +57,7 @@ function RegionPicker({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSelected(user?.regions.map((r) => r.id) ?? []);
+    setSelected(user?.tbDistricts.map((d) => d.id) ?? []);
     setError(null);
   }, [user]);
 
@@ -44,12 +67,23 @@ function RegionPicker({
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   async function save() {
+    if (selected.length === 0) {
+      setError("Select at least one city and district.");
+      return;
+    }
     setBusy(true);
     try {
-      await api(`/users/${user!.id}/regions`, {
-        method: "PUT",
-        body: { regionIds: selected },
-      });
+      if (mode === "approve") {
+        await api(`/users/${user!.id}/verify`, {
+          method: "PATCH",
+          body: { isVerified: true, tbDistrictIds: selected },
+        });
+      } else {
+        await api(`/users/${user!.id}/districts`, {
+          method: "PUT",
+          body: { tbDistrictIds: selected },
+        });
+      }
       onSaved();
       onClose();
     } catch (err) {
@@ -60,57 +94,71 @@ function RegionPicker({
   }
 
   return (
-    <Modal open={!!user} onClose={onClose} title={`Regions for ${user.name}`}>
+    <Modal
+      open={!!user}
+      onClose={onClose}
+      title={
+        mode === "approve"
+          ? `Approve ${user.name}`
+          : `City & district for ${user.name}`
+      }
+    >
       <div className="space-y-4">
         <p className="text-sm text-ink-soft">
-          This staff member sees only patients in districts mapped to the
-          selected regions.
+          {mode === "approve"
+            ? "Assign at least one city and district to approve this account."
+            : "Assign the cities and districts for this account."}
         </p>
 
-        <div className="max-h-72 space-y-1 overflow-y-auto">
-          {regions.map((r) => {
-            const districts = (
-              r as Region & { districts?: { district: string }[] }
-            ).districts;
-            return (
-              <label
-                key={r.id}
-                className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-muted"
-              >
-                <input
-                  type="checkbox"
-                  checked={selected.includes(r.id)}
-                  onChange={() => toggle(r.id)}
-                  className="mt-1 size-4 accent-[var(--color-accent)]"
-                />
-                <span className="min-w-0">
-                  <span className="block text-sm text-ink">{r.name}</span>
-                  <span className="block truncate text-xs text-ink-faint">
-                    {districts?.length
-                      ? districts.map((d) => d.district).join(", ")
-                      : "No districts mapped — sees no patients"}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
+        <div className="max-h-80 space-y-3 overflow-y-auto">
+          {cities.length === 0 && (
+            <p className="text-sm text-ink-faint">
+              No cities defined yet — add them under Cities &amp; districts.
+            </p>
+          )}
+          {cities.map((c) => (
+            <div key={c.id}>
+              <p className="mb-1 text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                {c.name}
+              </p>
+              {c.districts.length === 0 ? (
+                <p className="px-2 text-xs text-ink-faint">No districts yet.</p>
+              ) : (
+                <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2">
+                  {c.districts.map((d) => (
+                    <label
+                      key={d.id}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(d.id)}
+                        onChange={() => toggle(d.id)}
+                        className="size-4 accent-[var(--color-accent)]"
+                      />
+                      <span className="text-sm text-ink">{d.name}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
-
-        {selected.length === 0 && (
-          <p className="rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">
-            With no regions selected this user will not see any patients.
-          </p>
-        )}
 
         {error && <ErrorNote message={error} />}
 
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={save} loading={busy}>
-            Save
-          </Button>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-ink-faint">
+            {selected.length} selected
+          </span>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={save} loading={busy} disabled={selected.length === 0}>
+              {mode === "approve" ? "Approve" : "Save"}
+            </Button>
+          </div>
         </div>
       </div>
     </Modal>
@@ -120,18 +168,26 @@ function RegionPicker({
 function UsersContent() {
   const { user: me } = useAuth();
   const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [regions, setRegions] = useState<Region[]>([]);
+  const [cities, setCities] = useState<ProgrammeCity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<ManagedUser | null>(null);
+  const [query, setQuery] = useState("");
+  // The picker target, plus whether opening it approves or just edits geography.
+  const [assigning, setAssigning] = useState<{
+    user: ManagedUser;
+    mode: "approve" | "edit";
+  } | null>(null);
   const [detail, setDetail] = useState<ManagedUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    Promise.all([api<ManagedUser[]>("/users"), api<Region[]>("/regions")])
-      .then(([u, r]) => {
+    Promise.all([
+      api<ManagedUser[]>("/users"),
+      api<ProgrammeCity[]>("/transport/geography/cities"),
+    ])
+      .then(([u, c]) => {
         setUsers(u);
-        setRegions(r);
+        setCities(c);
         setError(null);
       })
       .catch((err) =>
@@ -154,15 +210,27 @@ function UsersContent() {
     }
   }
 
-  const setVerified = (u: ManagedUser, isVerified: boolean) =>
+  const revoke = (u: ManagedUser) =>
     act(u.id, () =>
-      api(`/users/${u.id}/verify`, { method: "PATCH", body: { isVerified } }),
+      api(`/users/${u.id}/verify`, {
+        method: "PATCH",
+        body: { isVerified: false },
+      }),
     );
 
   const setRole = (u: ManagedUser, role: Role) =>
     act(u.id, () =>
       api(`/users/${u.id}/role`, { method: "PATCH", body: { role } }),
     );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q),
+    );
+  }, [users, query]);
 
   if (loading) {
     return (
@@ -172,8 +240,8 @@ function UsersContent() {
     );
   }
 
-  const pending = users.filter((u) => !u.isVerified);
-  const active = users.filter((u) => u.isVerified);
+  const pending = filtered.filter((u) => !u.isVerified);
+  const active = filtered.filter((u) => u.isVerified);
 
   const row = (u: ManagedUser) => (
     <li key={u.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -203,9 +271,7 @@ function UsersContent() {
             {u.email}
           </span>
           <span className="mt-0.5 block truncate text-xs text-ink-faint">
-            {u.regions.length
-              ? u.regions.map((r) => r.name).join(", ")
-              : "No regions assigned"}
+            {geoSummary(u.tbDistricts)}
           </span>
         </span>
       </button>
@@ -217,16 +283,16 @@ function UsersContent() {
           <Badge tone="neutral">Managed in Dev Team</Badge>
         ) : (
           <>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => setEditing(u)}
-              disabled={busyId === u.id}
-            >
-              Regions
-            </Button>
             {u.isVerified ? (
               <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setAssigning({ user: u, mode: "edit" })}
+                  disabled={busyId === u.id}
+                >
+                  City / District
+                </Button>
                 {u.id !== me?.id && (
                   // Select is w-full by design; the wrapper constrains it here.
                   <div className="w-36">
@@ -253,7 +319,7 @@ function UsersContent() {
                     size="sm"
                     variant="ghost"
                     loading={busyId === u.id}
-                    onClick={() => setVerified(u, false)}
+                    onClick={() => revoke(u)}
                   >
                     Revoke
                   </Button>
@@ -262,8 +328,8 @@ function UsersContent() {
             ) : (
               <Button
                 size="sm"
-                loading={busyId === u.id}
-                onClick={() => setVerified(u, true)}
+                disabled={busyId === u.id}
+                onClick={() => setAssigning({ user: u, mode: "approve" })}
               >
                 Approve
               </Button>
@@ -278,10 +344,19 @@ function UsersContent() {
     <>
       <PageHeader
         title="Users"
-        description={`${active.length} active · ${pending.length} awaiting approval`}
+        description={`${users.filter((u) => u.isVerified).length} active · ${users.filter((u) => !u.isVerified).length} awaiting approval`}
       />
 
       {error && <ErrorNote message={error} />}
+
+      <div className="mb-4">
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search by name or email…"
+          aria-label="Search users"
+        />
+      </div>
 
       {pending.length > 0 && (
         <Card className="mb-4 overflow-hidden border-warn/40">
@@ -296,16 +371,19 @@ function UsersContent() {
 
       <Card className="overflow-hidden">
         {active.length === 0 ? (
-          <EmptyState title="No active users yet" />
+          <EmptyState
+            title={query ? "No users match your search" : "No active users yet"}
+          />
         ) : (
           <ul className="divide-y divide-line">{active.map(row)}</ul>
         )}
       </Card>
 
-      <RegionPicker
-        user={editing}
-        regions={regions}
-        onClose={() => setEditing(null)}
+      <CityDistrictPicker
+        user={assigning?.user ?? null}
+        cities={cities}
+        mode={assigning?.mode ?? "edit"}
+        onClose={() => setAssigning(null)}
         onSaved={load}
       />
 
@@ -328,20 +406,18 @@ function UsersContent() {
 
             <div>
               <p className="mb-1.5 text-xs font-semibold tracking-wider text-ink-soft uppercase">
-                Regions
+                Cities &amp; districts
               </p>
-              {detail.regions.length ? (
+              {detail.tbDistricts.length ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {detail.regions.map((r) => (
-                    <Badge key={r.id} tone="accent">
-                      {r.name}
+                  {detail.tbDistricts.map((d) => (
+                    <Badge key={d.id} tone="accent">
+                      {d.city.name}: {d.name}
                     </Badge>
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-ink-faint">
-                  None — this user sees no patients.
-                </p>
+                <p className="text-sm text-ink-faint">None assigned.</p>
               )}
             </div>
 
@@ -355,9 +431,7 @@ function UsersContent() {
                     <dd className="text-lg font-semibold text-ink">
                       {detail._count.samples}
                     </dd>
-                    <dt className="text-xs text-ink-soft">
-                      Samples collected
-                    </dt>
+                    <dt className="text-xs text-ink-soft">Samples collected</dt>
                   </Card>
                 </dl>
               </div>

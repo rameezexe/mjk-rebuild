@@ -11,7 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { IsArray, IsBoolean, IsIn, IsInt } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsOptional } from 'class-validator';
 import { JwtAuthGuard, Roles, RolesGuard } from '../auth/guards';
 import type { Role } from '../../generated/prisma/enums';
 import { UsersService } from './users.service';
@@ -19,6 +19,12 @@ import { UsersService } from './users.service';
 class SetVerifiedDto {
   @IsBoolean()
   isVerified: boolean;
+
+  // Required (non-empty) by the service when approving; optional on revoke.
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  tbDistrictIds?: number[];
 }
 
 class SetRoleDto {
@@ -30,6 +36,12 @@ class SetRegionsDto {
   @IsArray()
   @IsInt({ each: true })
   regionIds: number[];
+}
+
+class SetDistrictsDto {
+  @IsArray()
+  @IsInt({ each: true })
+  tbDistrictIds: number[];
 }
 
 interface AuthedRequest {
@@ -58,7 +70,12 @@ export class UsersController {
     @Body() dto: SetVerifiedDto,
     @Req() req: AuthedRequest,
   ) {
-    return this.users.setVerified(id, dto.isVerified, req.user.id);
+    return this.users.setVerified(
+      id,
+      dto.isVerified,
+      dto.tbDistrictIds,
+      req.user.id,
+    );
   }
 
   @Patch(':id/role')
@@ -77,6 +94,15 @@ export class UsersController {
     @Req() req: AuthedRequest,
   ) {
     return this.users.setRegions(id, dto.regionIds, req.user.id);
+  }
+
+  @Put(':id/districts')
+  setDistricts(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetDistrictsDto,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.users.setDistricts(id, dto.tbDistrictIds, req.user.id);
   }
 
   @Delete(':id')

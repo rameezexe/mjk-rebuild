@@ -29,6 +29,8 @@ export interface ManagedUser {
   isVerified: boolean;
   createdAt: string;
   regions: { id: number; name: string }[];
+  /** Assigned programme geography (account metadata only). Each district carries its city. */
+  tbDistricts: { id: number; name: string; city: { id: number; name: string } }[];
   _count?: { samples: number };
 }
 
