@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.4",
+  "latest": "1.0.5",
   "url": "/app/MJK-Transport.apk",
-  "notes": "Crop and rotate the sample box and annexure photos, pick the person signing from a list, and clearer pop-up messages.",
+  "notes": "A confirmation pop-up now appears after submitting samples to the lab, matching the one shown after collection.",
   "min": "1.0.0"
 }

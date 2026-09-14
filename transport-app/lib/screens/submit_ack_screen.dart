@@ -124,16 +124,16 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       }
 
       if (!mounted) return;
+      // Acknowledge before popping: a snackbar on the home screen was too easy
+      // to miss, and riders need to see that the handover actually went through.
+      await showThankYouDialog(
+        context,
+        '${_submitted.length} sample'
+        '${_submitted.length == 1 ? '' : 's'} submitted to ${d.lab.name}.',
+      );
+      if (!mounted) return;
       // Back to home so the counter refreshes.
       Navigator.of(context).popUntil((route) => route.isFirst);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${_submitted.length} sample'
-            '${_submitted.length == 1 ? '' : 's'} submitted to ${d.lab.name}.',
-          ),
-        ),
-      );
     } on ApiException catch (e) {
       if (mounted) await showErrorDialog(context, e.message);
     } finally {

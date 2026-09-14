@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.4+5
+version: 1.0.5+6
 
 environment:
   sdk: ^3.12.2
@@ -42,8 +42,9 @@ dependencies:
   mobile_scanner: ^7.4.0
   image_picker: ^1.2.3
   # No image_cropper: it needs UCropActivity declared in the manifest and an
-  # AppCompat theme, and it crashed the app on return from the camera. Couriers
-  # photograph an odometer, a box, an annexure — nothing that needs cropping.
+  # AppCompat theme, and without both it crashed the app on return from the
+  # camera. Cropping and rotation are done in Dart instead, with the `image`
+  # package — see lib/screens/photo_edit_screen.dart. Do not reintroduce it.
   signature: ^6.4.0
   url_launcher: ^6.3.2
   flutter_local_notifications: ^22.3.0
