@@ -72,10 +72,15 @@ class Site {
       );
 }
 
-/// The four stages of a sample's journey, in order.
+/// The two stages of a sample's journey, in order.
+///
+/// Labels are verb phrases on purpose. The progress list shows an empty circle
+/// for a stage that has not happened yet, and "Sample Collection Progress
+/// Completed" — tried briefly — read as a status, so an unticked circle beside
+/// the word "Completed" looked like a bug rather than an outstanding step.
 enum Stage {
   collectFromPoint('COLLECT_FROM_POINT', 'Collect from point'),
-  submitToLab('SUBMIT_TO_LAB', 'Sample Collection Progress Completed');
+  submitToLab('SUBMIT_TO_LAB', 'Submit to lab');
 
   const Stage(this.wire, this.label);
   final String wire;

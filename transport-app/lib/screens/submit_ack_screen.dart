@@ -42,7 +42,6 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   Timer? _clock;
   DateTime _now = DateTime.now();
   bool _saving = false;
-  String? _error;
 
   // Resume tracking: leg done and photos done tracked separately so a failed
   // photo upload on retry doesn't re-POST the leg (which would 409).
@@ -67,15 +66,15 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
   Future<void> _submit() async {
     if (_facultyName.text.trim().isEmpty) {
-      setState(() => _error = 'Enter the lab technician name.');
+      await showErrorDialog(context, 'Enter the lab technician name.');
       return;
     }
     if (_signature.isEmpty) {
-      setState(() => _error = 'Take the signature.');
+      await showErrorDialog(context, 'Take the signature.');
       return;
     }
 
-    setState(() { _saving = true; _error = null; });
+    setState(() => _saving = true);
 
     try {
       final api = context.read<ApiClient>();
@@ -136,7 +135,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
         ),
       );
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) await showErrorDialog(context, e.message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -228,11 +227,6 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
               child: const Text('Clear'),
             ),
           ),
-
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            ErrorNote(_error!),
-          ],
         ],
       ),
     );

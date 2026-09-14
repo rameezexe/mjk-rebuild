@@ -146,6 +146,53 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+/// Puts a failure in front of the courier instead of under their thumb.
+///
+/// An [ErrorNote] at the bottom of a long scrolling form is easy to miss — the
+/// NGO reported riders tapping "Save" over and over without seeing why nothing
+/// happened. A dialog has to be dismissed, so it cannot go unread.
+///
+/// For a screen that failed to *load* there is nothing behind the dialog to
+/// look at; those keep the inline [ErrorNote] with its Try again button.
+Future<void> showErrorDialog(BuildContext context, String message) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.error_outline, color: AppColors.danger, size: 32),
+      title: const Text("That didn't go through"),
+      content: Text(message, textAlign: TextAlign.center),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The full stop at the end of a collection. Dismissed before the app moves on,
+/// so the courier knows the sample is recorded and not still in their hands.
+Future<void> showThankYouDialog(BuildContext context, String message) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.check_circle_outline, color: AppColors.ok, size: 36),
+      title: const Text('Thank you'),
+      content: Text(message, textAlign: TextAlign.center),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Done'),
+        ),
+      ],
+    ),
+  );
+}
+
 class ErrorNote extends StatelessWidget {
   const ErrorNote(this.message, {super.key, this.onRetry});
 

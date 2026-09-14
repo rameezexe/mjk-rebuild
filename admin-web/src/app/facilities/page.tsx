@@ -128,12 +128,13 @@ function ImportDialog({
 const FORM_FIELDS = [
   ["name", "Name", true],
   ["type", "Type", false],
-  // Geography, widest first. The hub is MJK's own transport grouping and does
-  // not come from the Nikshay facility list, so it is free text.
+  // Geography, widest first. Hub used to sit at the end of this list — MJK's
+  // own transport grouping rather than anything from Nikshay — but the NGO
+  // stopped using it, so it is no longer shown or captured anywhere. The column
+  // stays in the database holding what earlier imports put there.
   ["state", "State", false],
   ["district", "District", false],
   ["tbUnitName", "TB unit", false],
-  ["hub", "Hub", false],
   ["address", "Address", false],
   ["contact", "Contact number", false],
   ["contactPersonName", "Contact person", false],
@@ -148,7 +149,6 @@ const SUGGESTION_LIST: Partial<Record<FormField, string>> = {
   state: "facility-states",
   district: "facility-districts",
   tbUnitName: "facility-tbunits",
-  hub: "facility-hubs",
 };
 
 function FacilityForm({
@@ -161,7 +161,7 @@ function FacilityForm({
   open: boolean;
   /** null = create a new facility; otherwise edit this one. */
   facility: Facility | null;
-  options: { states: string[]; districts: string[]; tbUnits: string[]; hubs: string[]; types: string[] } | null;
+  options: { states: string[]; districts: string[]; tbUnits: string[]; types: string[] } | null;
   onClose: () => void;
   onSaved: (hfid: number) => void;
 }) {
@@ -264,11 +264,6 @@ function FacilityForm({
             <option key={v} value={v} />
           ))}
         </datalist>
-        <datalist id="facility-hubs">
-          {options?.hubs.map((v) => (
-            <option key={v} value={v} />
-          ))}
-        </datalist>
 
         <Field
           label="HFID"
@@ -330,7 +325,6 @@ function FacilitiesContent() {
   const [state, setState] = useState("");
   const [district, setDistrict] = useState("");
   const [tbUnitName, setTbUnitName] = useState("");
-  const [hub, setHub] = useState("");
   const [type, setType] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Paginated<Facility> | null>(null);
@@ -338,7 +332,6 @@ function FacilitiesContent() {
     states: string[];
     districts: string[];
     tbUnits: string[];
-    hubs: string[];
     types: string[];
   } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -351,7 +344,9 @@ function FacilitiesContent() {
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadOptions = useCallback(() => {
-    api<{ states: string[]; districts: string[]; tbUnits: string[]; hubs: string[]; types: string[] }>("/facilities/filter-options")
+    // The endpoint still returns `hubs`; nothing reads it since the hub was
+    // dropped from the UI, and the extra key is harmless.
+    api<{ states: string[]; districts: string[]; tbUnits: string[]; types: string[] }>("/facilities/filter-options")
       .then(setOptions)
       .catch(() => undefined);
   }, []);
@@ -359,7 +354,7 @@ function FacilitiesContent() {
   const load = useCallback(() => {
     setLoading(true);
     api<Paginated<Facility>>("/facilities", {
-      query: { search, state, district, tbUnitName, hub, type, page, limit: 25 },
+      query: { search, state, district, tbUnitName, type, page, limit: 25 },
     })
       .then((res) => {
         setData(res);
@@ -369,7 +364,7 @@ function FacilitiesContent() {
         setError(err instanceof Error ? err.message : "Could not load"),
       )
       .finally(() => setLoading(false));
-  }, [search, state, district, tbUnitName, hub, type, page]);
+  }, [search, state, district, tbUnitName, type, page]);
 
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);
@@ -383,7 +378,7 @@ function FacilitiesContent() {
 
   useEffect(
     () => setPage(1),
-    [search, state, district, tbUnitName, hub, type],
+    [search, state, district, tbUnitName, type],
   );
 
   function open(hfid: number) {
@@ -454,7 +449,7 @@ function FacilitiesContent() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name, address, TB unit, hub or HFID"
+            placeholder="Search name, address, TB unit or HFID"
             aria-label="Search facilities"
             className="sm:min-w-56 sm:flex-1"
           />
@@ -492,19 +487,6 @@ function FacilitiesContent() {
           >
             <option value="">All TB units</option>
             {options?.tbUnits.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </Select>
-          <Select
-            value={hub}
-            onChange={(e) => setHub(e.target.value)}
-            aria-label="Filter by hub"
-            className="sm:w-36"
-          >
-            <option value="">All hubs</option>
-            {options?.hubs.map((v) => (
               <option key={v} value={v}>
                 {v}
               </option>
@@ -558,7 +540,7 @@ function FacilitiesContent() {
                       {f.addedByRider && <Badge tone="accent">Rider ★</Badge>}
                     </div>
                     <p className="mt-0.5 truncate text-xs text-ink-soft">
-                      {[f.state, f.district, f.tbUnitName, f.hub]
+                      {[f.state, f.district, f.tbUnitName]
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
@@ -639,7 +621,6 @@ function FacilitiesContent() {
                   ["State", selected.state],
                   ["District", selected.district],
                   ["TB unit", selected.tbUnitName],
-                  ["Hub", selected.hub],
                   [
                     "Contact person",
                     [selected.contactPersonName, selected.contactPersonDesignation]

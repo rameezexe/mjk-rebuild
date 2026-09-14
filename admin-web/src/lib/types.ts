@@ -40,11 +40,15 @@ export interface Facility {
   address: string | null;
   contact: string | null;
   type: string | null;
-  /** Programme geography, widest first: state › district › TB unit › hub. */
+  /**
+   * Programme geography, widest first: state › district › TB unit.
+   *
+   * The API also returns `hub`, MJK's old transport grouping. The NGO stopped
+   * using it and it is no longer shown or captured, so it is left off here.
+   */
   state: string | null;
   district: string | null;
   tbUnitName: string | null;
-  hub: string | null;
   contactPersonName: string | null;
   contactPersonDesignation: string | null;
   staffEmail: string | null;

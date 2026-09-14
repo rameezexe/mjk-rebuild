@@ -13,6 +13,7 @@ import '../core/photos.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
 
 /// The specimens this programme collects. Swabs are numbered because a child
@@ -71,9 +72,11 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
   String _patientType = 'PUBLIC';
   int? _irlLabId;
 
-  final _ackName = TextEditingController();
+  /// Which of the three contacts above signed. The name is never typed here —
+  /// the signer is always one of the people already recorded as father, mother
+  /// or guardian, so it is read back out of that block at save time and cannot
+  /// drift out of step with it.
   String? _ackRelation;
-  final _ackMobile = TextEditingController();
   final _signature = SignatureController(
     penStrokeWidth: 2.8,
     // The NGO asked for a black pad signed in white. It also survives printing
@@ -87,7 +90,6 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
   DateTime _now = DateTime.now();
 
   bool _saving = false;
-  String? _error;
 
   late final SampleSaver _saver;
 
@@ -120,8 +122,6 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
       _guardianName,
       _guardianMobile,
       _specimenOther,
-      _ackName,
-      _ackMobile,
     ]) {
       c.dispose();
     }
@@ -151,6 +151,8 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
       longitude: d.fix?.longitude,
       accuracyM: d.fix?.accuracyM,
       place: d.pickupName,
+      edit: (bytes) async =>
+          mounted ? PhotoEditScreen.open(context, bytes, 'Annexure photo') : null,
     );
     if (shot != null && mounted) setState(() => _annexure = shot.file);
   }
@@ -164,6 +166,27 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
           _motherMobile.text.trim().isNotEmpty) ||
       (_guardianName.text.trim().isNotEmpty &&
           _guardianMobile.text.trim().isNotEmpty);
+
+  /// The people who could have signed: only the contacts above that actually
+  /// have a name, so the list never offers a blank "Mother".
+  Map<String, String> get _signerOptions => {
+        if (_fatherName.text.trim().isNotEmpty)
+          'Father': _fatherName.text.trim(),
+        if (_motherName.text.trim().isNotEmpty)
+          'Mother': _motherName.text.trim(),
+        if (_guardianName.text.trim().isNotEmpty)
+          'Guardian': _guardianName.text.trim(),
+      };
+
+  String? get _ackName => _signerOptions[_ackRelation];
+
+  /// Renaming or clearing a contact can leave the chosen signer pointing at
+  /// nobody. Drop the choice rather than record a name that is no longer there.
+  void _onContactsChanged() {
+    setState(() {
+      if (!_signerOptions.containsKey(_ackRelation)) _ackRelation = null;
+    });
+  }
 
   String? get _blocker {
     if (_annexure == null) return 'Photograph the annexure.';
@@ -181,8 +204,7 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
       return 'Name the other specimen.';
     }
     if (_irlLabId == null) return 'Choose the lab.';
-    if (_ackName.text.trim().isEmpty) return 'Who acknowledged the collection?';
-    if (_ackRelation == null) return 'How are they related to the child?';
+    if (_ackRelation == null) return 'Choose who signed for the collection.';
     if (_signature.isEmpty) return 'Take their signature.';
     return null;
   }
@@ -191,11 +213,11 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
     if (!_form.currentState!.validate()) return;
     final blocker = _blocker;
     if (blocker != null) {
-      setState(() => _error = blocker);
+      await showErrorDialog(context, blocker);
       return;
     }
 
-    setState(() { _saving = true; _error = null; });
+    setState(() => _saving = true);
 
     try {
       final signatureBytes = await _buildSignatureImage();
@@ -220,11 +242,19 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
         specimenOther: _specimens.contains('OTHER') ? _specimenOther.text.trim() : null,
         patientType: _patientType,
         irlLabId: _irlLabId!,
-        ackName: _ackName.text.trim(),
+        ackName: _ackName!,
         ackRelation: _ackRelation!,
-        ackMobile: _ackMobile.text.trim().isEmpty ? null : _ackMobile.text.trim(),
         signatureBytes: signatureBytes,
       ));
+
+      if (!mounted) return;
+      // Confirm before moving on. The courier is standing in front of a family
+      // holding a specimen; "it saved" is the one thing they need to be sure of
+      // before the screen changes under them.
+      await showThankYouDialog(
+        context,
+        'The sample has been recorded and the run has started.',
+      );
 
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
@@ -232,7 +262,7 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
         MaterialPageRoute(builder: (_) => SampleDetailScreen(sampleId: sampleId)),
       );
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) await showErrorDialog(context, e.message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -248,6 +278,10 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
   Widget build(BuildContext context) {
     final labs = _city?.labs ?? const <IrlLabOption>[];
     final units = _district?.units ?? const <String>[];
+    // Never hand the dropdown a value it has no item for — that trips an
+    // assertion. _onContactsChanged normally keeps these in step; this is the
+    // belt to its braces.
+    final signer = _signerOptions.containsKey(_ackRelation) ? _ackRelation : null;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Sample details')),
@@ -430,19 +464,19 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
               title: 'Father',
               name: _fatherName,
               mobile: _fatherMobile,
-              onChanged: () => setState(() {}),
+              onChanged: _onContactsChanged,
             ),
             _ContactPair(
               title: 'Mother',
               name: _motherName,
               mobile: _motherMobile,
-              onChanged: () => setState(() {}),
+              onChanged: _onContactsChanged,
             ),
             _ContactPair(
               title: 'Guardian',
               name: _guardianName,
               mobile: _guardianMobile,
-              onChanged: () => setState(() {}),
+              onChanged: _onContactsChanged,
             ),
 
             const SizedBox(height: 10),
@@ -500,57 +534,26 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
 
             const SizedBox(height: 22),
             const SectionHeader('Acknowledgement'),
-            TextFormField(
-              controller: _ackName,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                  labelText: 'Name of the person signing *'),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 14),
-            _ChoiceRow(
-              label: 'Relation to the child *',
-              value: _ackRelation,
-              options: const {
-                'Father': 'Father',
-                'Mother': 'Mother',
-                'Guardian': 'Guardian',
-              },
-              onChanged: (v) => setState(() {
-                _ackRelation = v;
-                // The signer is one of the child's contacts, so pull their name
-                // and mobile across instead of retyping them. Both stay editable.
-                final name = v == 'Father'
-                    ? _fatherName.text.trim()
-                    : v == 'Mother'
-                        ? _motherName.text.trim()
-                        : v == 'Guardian'
-                            ? _guardianName.text.trim()
-                            : '';
-                final mobile = v == 'Father'
-                    ? _fatherMobile.text.trim()
-                    : v == 'Mother'
-                        ? _motherMobile.text.trim()
-                        : v == 'Guardian'
-                            ? _guardianMobile.text.trim()
-                            : '';
-                if (name.isNotEmpty) _ackName.text = name;
-                if (mobile.isNotEmpty) _ackMobile.text = mobile;
-              }),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _ackMobile,
-              keyboardType: TextInputType.phone,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              maxLength: 10,
-              decoration: const InputDecoration(
-                  labelText: 'Mobile number', counterText: ''),
-              validator: (v) {
-                final value = v?.trim() ?? '';
-                if (value.isEmpty) return null;
-                return value.length == 10 ? null : 'Must be 10 digits';
-              },
+            // One field, not three. The person signing is always one of the
+            // contacts recorded above, so picking them carries the name and the
+            // relation across together and there is nothing left to mistype.
+            DropdownButtonFormField<String>(
+              initialValue: signer,
+              decoration: InputDecoration(
+                labelText: 'Who signed for the collection? *',
+                helperText: _signerOptions.isEmpty
+                    ? 'Enter a parent or guardian above first.'
+                    : null,
+                helperMaxLines: 2,
+              ),
+              items: [
+                for (final e in _signerOptions.entries)
+                  DropdownMenuItem(
+                    value: e.key,
+                    child: Text('${e.key} — ${e.value}'),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _ackRelation = v),
             ),
 
             const SizedBox(height: 16),
@@ -559,11 +562,6 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
               now: _now,
               onCleared: () => setState(() {}),
             ),
-
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              ErrorNote(_error!),
-            ],
           ],
         ),
       ),

@@ -30,7 +30,6 @@ class SampleFormData {
     required this.irlLabId,
     required this.ackName,
     required this.ackRelation,
-    required this.ackMobile,
     required this.signatureBytes,
   });
 
@@ -54,9 +53,10 @@ class SampleFormData {
   final String? specimenOther;
   final String patientType;
   final int irlLabId;
+  /// Who signed, taken from the parent/guardian block above rather than typed —
+  /// the signer is always one of the contacts already recorded there.
   final String ackName;
   final String ackRelation;
-  final String? ackMobile;
   final Uint8List? signatureBytes;
 }
 
@@ -106,7 +106,6 @@ class SampleSaver {
         if (d.pickupLocationId != null) 'facilityId': d.pickupLocationId,
         'ackName': data.ackName,
         'ackDesignation': data.ackRelation,
-        if (data.ackMobile != null) 'ackMobile': data.ackMobile,
         'geofenceOverridden': !canVerify,
       });
       _legDone = true;

@@ -8,6 +8,7 @@ import '../core/temperature_ocr.dart';
 import '../core/photos.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'photo_edit_screen.dart';
 import 'submit_line_list_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -33,8 +34,6 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
   final _temperature = TextEditingController();
   UploadFile? _boxPhoto;
   bool _readingTemperature = false;
-
-  String? _error;
 
   @override
   void initState() {
@@ -115,6 +114,9 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
       longitude: fix?.longitude,
       accuracyM: fix?.accuracyM,
       place: _nearestLab?.name,
+      edit: (bytes) async => mounted
+          ? PhotoEditScreen.open(context, bytes, 'Sample box photo')
+          : null,
     );
     if (shot == null || !mounted) return;
     setState(() {
@@ -171,7 +173,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
   void _continue() {
     final blocker = _blocker;
     if (blocker != null) {
-      setState(() => _error = blocker);
+      showErrorDialog(context, blocker);
       return;
     }
     Navigator.of(context).push(MaterialPageRoute(
@@ -280,11 +282,6 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
               helperMaxLines: 2,
             ),
           ),
-
-          if (_error != null) ...[
-            const SizedBox(height: 16),
-            ErrorNote(_error!),
-          ],
         ],
       ),
     );

@@ -8,6 +8,7 @@ import '../core/photos.dart';
 import '../core/temperature_ocr.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'photo_edit_screen.dart';
 import 'sample_form_screen.dart';
 
 /// Pages of the paper consent form. The programme's form runs to four or five
@@ -45,8 +46,6 @@ class _CollectScreenState extends State<CollectScreen> {
 
   String? _consentBy;
   final List<UploadFile> _formPages = [];
-
-  String? _error;
 
   @override
   void initState() {
@@ -126,6 +125,9 @@ class _CollectScreenState extends State<CollectScreen> {
       longitude: _fix?.longitude,
       accuracyM: _fix?.accuracyM,
       place: _pickupName.text.trim().isEmpty ? null : _pickupName.text.trim(),
+      edit: (bytes) async => mounted
+          ? PhotoEditScreen.open(context, bytes, 'Sample box photo')
+          : null,
     );
     if (shot == null || !mounted) return;
     setState(() {
@@ -174,7 +176,7 @@ class _CollectScreenState extends State<CollectScreen> {
     if (!_form.currentState!.validate()) return;
     final blocker = _blocker;
     if (blocker != null) {
-      setState(() => _error = blocker);
+      showErrorDialog(context, blocker);
       return;
     }
 
@@ -385,11 +387,6 @@ class _CollectScreenState extends State<CollectScreen> {
                 },
               ),
             ),
-
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              ErrorNote(_error!),
-            ],
           ],
         ),
       ),
