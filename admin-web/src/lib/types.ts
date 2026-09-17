@@ -100,9 +100,18 @@ export interface PatientRow {
   specimenOther: string | null;
   status: string;
   collectedOn: string;
+  /** Null until the sample reaches the lab. */
+  submittedOn: string | null;
   courier: string | null;
   lab: string | null;
   pickup: string | null;
+  pickupKind: "HOUSE" | "HOSPITAL" | null;
+  /**
+   * Where the rider stood to collect. A patient's house has no address on
+   * file anywhere, so the sheet turns these coordinates into a map link.
+   */
+  collectLatitude: number | null;
+  collectLongitude: number | null;
 }
 
 export interface Demographics {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AppShell, PageHeader } from "@/components/shell";
 import {
   Badge,
@@ -164,7 +165,10 @@ function LegCard({ leg }: { leg: SampleLeg }) {
 }
 
 function TransportContent() {
-  const [search, setSearch] = useState("");
+  // `?q=` lets the patient sheet link straight to one sample. Seeded as the
+  // initial search only, so typing afterwards is not fought by the URL.
+  const params = useSearchParams();
+  const [search, setSearch] = useState(params.get("q") ?? "");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Paginated<TransportSample> | null>(null);
@@ -449,7 +453,20 @@ function TransportContent() {
 export default function TransportPage() {
   return (
     <AppShell>
-      <TransportContent />
+      {/*
+        useSearchParams needs a Suspense boundary on a prerendered page: without
+        one the production build fails, even though dev renders on demand and
+        looks fine.
+      */}
+      <Suspense
+        fallback={
+          <div className="flex justify-center py-16">
+            <Spinner />
+          </div>
+        }
+      >
+        <TransportContent />
+      </Suspense>
     </AppShell>
   );
 }

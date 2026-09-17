@@ -5,7 +5,8 @@ import { AppShell, PageHeader } from "@/components/shell";
 import { Button, Card, ErrorNote, Field, Input, Modal, Spinner } from "@/components/ui";
 import { CityBar, SpecimenStacked, TrendLine } from "@/components/dashboard-charts";
 import { api } from "@/lib/api";
-import type { DashboardReport } from "@/lib/types";
+import { mapsLink } from "@/lib/coords";
+import type { DashboardReport, PatientRow } from "@/lib/types";
 
 /* ----------------------------------------------------------------- CSV */
 
@@ -27,6 +28,30 @@ function downloadCsv(matrix: Cell[][], base: string, suffix: string) {
   a.download = `${base}-${suffix}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Timestamps in the sheet are Indian time, always.
+ *
+ * The API sends UTC. Showing a date alone hid that, but the NGO asked for the
+ * time too, and a cold-chain handover logged 5.5 hours early is worse than no
+ * time at all. Written as YYYY-MM-DD HH:MM so it sorts as text in Excel.
+ */
+function istStamp(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
 }
 
 /* -------------------------------------------------- per-sheet CSV builders */
@@ -96,8 +121,29 @@ function statusLabel(s: string): string {
   return s === "COLLECTED" ? "Collected" : "Submitted to lab";
 }
 
+/**
+ * Where the sample was picked up.
+ *
+ * A hospital has a name. A patient's house has none — it is not in the facility
+ * list and no address is captured anywhere — so these rows used to export blank.
+ * The rider's collection fix is the only record of the place, so house pickups
+ * become a map link instead.
+ */
+function pickupLabel(p: PatientRow): string {
+  if (p.pickupKind === "HOUSE") {
+    const { collectLatitude: lat, collectLongitude: lng } = p;
+    if (lat != null && lng != null) {
+      return `Patient's house — ${mapsLink(lat, lng)}`;
+    }
+    return "Patient's house";
+  }
+  return p.pickup ?? "";
+}
+
 function patientsCsv(r: DashboardReport): Cell[][] {
   const specLabel = new Map(r.specimens.map((s) => [s.key, s.label]));
+  // Same host the admin is already signed in to, so the link works in dev too.
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
   const head = [
     "QR code",
     "Patient",
@@ -108,13 +154,16 @@ function patientsCsv(r: DashboardReport): Cell[][] {
     "Sex",
     "Age",
     "Type",
-    "Test for",
+    // No "Test for": the NGO does not fill it in, so every cell was empty.
+    // The field still feeds the dashboard's Test for breakdown.
     "Specimens",
     "Status",
     "Collected on",
+    "Submitted to IRL date & time",
     "Courier",
     "IRL lab",
     "Pickup",
+    "All the documents",
   ];
   const body = r.patients.map((p) => {
     const specs = p.specimenKinds
@@ -134,13 +183,14 @@ function patientsCsv(r: DashboardReport): Cell[][] {
       p.sex ?? "",
       ageLabel(p.ageYears, p.ageMonths),
       p.patientType ?? "",
-      p.testFor ?? "",
       specs,
       statusLabel(p.status),
-      p.collectedOn.slice(0, 10),
+      istStamp(p.collectedOn),
+      istStamp(p.submittedOn),
       p.courier ?? "",
       p.lab ?? "",
-      p.pickup ?? "",
+      pickupLabel(p),
+      `${origin}/transport?q=${encodeURIComponent(p.qrCode)}`,
     ];
   });
   return [head, ...body];

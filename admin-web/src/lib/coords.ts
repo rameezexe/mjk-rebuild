@@ -4,6 +4,10 @@
  * links redirect and carry no coordinates, so those cannot be resolved here —
  * the caller should tell the user to paste the full link or the numbers.
  */
+export function mapsLink(lat: number, lng: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+}
+
 export function parseCoords(
   input: string,
 ): { lat: number; lng: number } | null {

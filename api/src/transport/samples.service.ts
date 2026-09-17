@@ -21,10 +21,7 @@ import type {
 } from './dto/sample.dto';
 
 /** The journey is strictly ordered; each stage moves the sample to one status. */
-const STAGE_ORDER: SampleStage[] = [
-  'COLLECT_FROM_POINT',
-  'SUBMIT_TO_LAB',
-];
+const STAGE_ORDER: SampleStage[] = ['COLLECT_FROM_POINT', 'SUBMIT_TO_LAB'];
 
 // The rider's job is a two-stage round: collect, then hand over at the lab.
 // Handing it over is the end of their work, so the sample is COMPLETED — there
@@ -135,7 +132,8 @@ export class SamplesService {
     // Couriers see their own runs; admins see everything.
     if (actor.role !== 'ADMIN') where.courierId = actor.id;
     if (q.status) where.status = q.status as SampleStatus;
-    if (q.district) where.district = { equals: q.district, mode: 'insensitive' };
+    if (q.district)
+      where.district = { equals: q.district, mode: 'insensitive' };
     if (q.search?.trim()) {
       const term = q.search.trim();
       where.OR = [
@@ -279,18 +277,23 @@ export class SamplesService {
       },
     });
 
-    return rows
-      .map((s) => ({
-        id: s.id,
-        qrCode: s.qrCode,
-        site: s.collectionPoint?.name ?? null,
-        collectedAt: s.legs[0]?.occurredAt ?? null,
-      }))
-      // Nulls last: a sample with no collection leg is a data oddity, not the
-      // most urgent thing in the bag.
-      .sort((a, b) => (a.collectedAt?.getTime() ?? Infinity) -
-        (b.collectedAt?.getTime() ?? Infinity))
-      .slice(0, 3);
+    return (
+      rows
+        .map((s) => ({
+          id: s.id,
+          qrCode: s.qrCode,
+          site: s.collectionPoint?.name ?? null,
+          collectedAt: s.legs[0]?.occurredAt ?? null,
+        }))
+        // Nulls last: a sample with no collection leg is a data oddity, not the
+        // most urgent thing in the bag.
+        .sort(
+          (a, b) =>
+            (a.collectedAt?.getTime() ?? Infinity) -
+            (b.collectedAt?.getTime() ?? Infinity),
+        )
+        .slice(0, 3)
+    );
   }
 
   /**
@@ -415,7 +418,12 @@ export class SamplesService {
         .map((f) => ({
           hfid: f.hfid,
           name: f.name,
-          distanceM: this.location.distanceM(lat, lng, f.latitude!, f.longitude!),
+          distanceM: this.location.distanceM(
+            lat,
+            lng,
+            f.latitude!,
+            f.longitude!,
+          ),
         }))
         .filter((f) => f.distanceM <= FACILITY_SUGGEST_METRES)
         .sort((a, b) => a.distanceM - b.distanceM)
@@ -497,11 +505,25 @@ export class SamplesService {
           ageMonths: true,
           patientType: true,
           testFor: true,
+          pickupKind: true,
           pickupName: true,
           createdAt: true,
           courier: { select: { name: true } },
           irlLab: { select: { name: true } },
           collectionPoint: { select: { name: true } },
+          // The patient sheet reports when the sample reached the lab, and
+          // where a house pickup happened. Both live on the legs: there is no
+          // submitted-at column on the sample, and a patient's house has no
+          // address anywhere — only the coordinates the rider collected at.
+          legs: {
+            select: {
+              stage: true,
+              occurredAt: true,
+              latitude: true,
+              longitude: true,
+            },
+            orderBy: { occurredAt: 'asc' },
+          },
         },
       }),
     ]);
@@ -517,8 +539,10 @@ export class SamplesService {
       }
       return counts;
     };
-    const districtOf = (s: { tbDistrict: string | null; district: string | null }) =>
-      s.tbDistrict?.trim() || s.district?.trim() || '—';
+    const districtOf = (s: {
+      tbDistrict: string | null;
+      district: string | null;
+    }) => s.tbDistrict?.trim() || s.district?.trim() || '—';
 
     // Programme cities always show; any stray city typed on a sample is added.
     const names = cities.map((c) => c.name);
@@ -577,30 +601,43 @@ export class SamplesService {
     });
 
     // Sheet — patient-level list.
-    const patients = samples.map((s) => ({
-      qrCode: s.qrCode,
-      patientName: s.patientName,
-      nikshayId: s.nikshayId,
-      projectId: s.projectId,
-      city: s.city,
-      district: s.tbDistrict ?? s.district,
-      sex: s.sex,
-      ageYears: s.ageYears,
-      ageMonths: s.ageMonths,
-      patientType: s.patientType,
-      testFor: s.testFor,
-      specimenKinds: s.specimenKinds,
-      specimenOther: s.specimenOther,
-      status: s.status,
-      collectedOn: s.createdAt,
-      courier: s.courier?.name ?? null,
-      lab: s.irlLab?.name ?? null,
-      pickup: s.pickupName ?? s.collectionPoint?.name ?? null,
-    }));
+    const patients = samples.map((s) => {
+      const collectLeg = s.legs.find((l) => l.stage === 'COLLECT_FROM_POINT');
+      const submitLeg = s.legs.find((l) => l.stage === 'SUBMIT_TO_LAB');
+      return {
+        qrCode: s.qrCode,
+        patientName: s.patientName,
+        nikshayId: s.nikshayId,
+        projectId: s.projectId,
+        city: s.city,
+        district: s.tbDistrict ?? s.district,
+        sex: s.sex,
+        ageYears: s.ageYears,
+        ageMonths: s.ageMonths,
+        patientType: s.patientType,
+        testFor: s.testFor,
+        specimenKinds: s.specimenKinds,
+        specimenOther: s.specimenOther,
+        status: s.status,
+        collectedOn: s.createdAt,
+        /// Null until the sample reaches the lab; the sheet leaves it blank.
+        submittedOn: submitLeg?.occurredAt ?? null,
+        courier: s.courier?.name ?? null,
+        lab: s.irlLab?.name ?? null,
+        pickup: s.pickupName ?? s.collectionPoint?.name ?? null,
+        pickupKind: s.pickupKind,
+        /// Where the rider stood to collect. Only meaningful for house pickups,
+        /// which have no address on file — the sheet turns these into a map link.
+        collectLatitude: collectLeg?.latitude ?? null,
+        collectLongitude: collectLeg?.longitude ?? null,
+      };
+    });
 
     // Sheet — demographics.
     const ageSex = SamplesService.AGE_BANDS.map((band) => {
-      const bb = samples.filter((s) => SamplesService.ageBand(s.ageYears) === band);
+      const bb = samples.filter(
+        (s) => SamplesService.ageBand(s.ageYears) === band,
+      );
       return {
         band,
         male: bb.filter((s) => s.sex === 'MALE').length,
@@ -623,7 +660,10 @@ export class SamplesService {
     };
 
     // Per-day trend for the line chart.
-    const trendMap = new Map<string, { collected: number; submitted: number }>();
+    const trendMap = new Map<
+      string,
+      { collected: number; submitted: number }
+    >();
     for (const s of samples) {
       const day = s.createdAt.toISOString().slice(0, 10);
       const e = trendMap.get(day) ?? { collected: 0, submitted: 0 };
@@ -938,12 +978,17 @@ export class SamplesService {
       });
     }
 
-    await this.audit(actor.id, `sample.leg.${dto.stage.toLowerCase()}`, sampleId, {
-      temperatureC: dto.temperatureC,
-      locationCheck: verdict.check,
-      distanceM: verdict.distanceM,
-      geofenceOverridden: dto.geofenceOverridden ?? false,
-    });
+    await this.audit(
+      actor.id,
+      `sample.leg.${dto.stage.toLowerCase()}`,
+      sampleId,
+      {
+        temperatureC: dto.temperatureC,
+        locationCheck: verdict.check,
+        distanceM: verdict.distanceM,
+        geofenceOverridden: dto.geofenceOverridden ?? false,
+      },
+    );
 
     return this.findOne(sampleId, actor);
   }
