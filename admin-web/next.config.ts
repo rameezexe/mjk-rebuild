@@ -9,6 +9,11 @@ const nextConfig: NextConfig = {
   images: { unoptimized: true },
   // Emit /patients/index.html so nginx `try_files` resolves clean URLs.
   trailingSlash: true,
+  // Pin the workspace root to this package. Left to infer, Turbopack walks up,
+  // finds a stray package-lock.json in the home directory, picks that as the
+  // root, and then cannot resolve `next` from src/app — which kills `next dev`
+  // outright and warns on every production build.
+  turbopack: { root: import.meta.dirname },
 };
 
 export default nextConfig;
