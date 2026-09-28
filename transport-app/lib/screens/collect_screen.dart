@@ -21,8 +21,17 @@ const formPagesMax = 5;
 /// Deliberately holds nothing about the patient or the sample — those come
 /// next, on their own screen.
 class CollectScreen extends StatefulWidget {
-  const CollectScreen({super.key, required this.qrCode});
+  const CollectScreen({
+    super.key,
+    required this.qrCode,
+    this.labelCodes = const [],
+  });
+
+  /// The patient-level identity: an NGO serial, or a legacy MJK sticker code.
   final String qrCode;
+
+  /// The NGO tubes scanned for this patient. Empty for a legacy collection.
+  final List<String> labelCodes;
 
   @override
   State<CollectScreen> createState() => _CollectScreenState();
@@ -185,6 +194,7 @@ class _CollectScreenState extends State<CollectScreen> {
         builder: (_) => SampleFormScreen(
           draft: CollectDraft(
             qrCode: widget.qrCode,
+            labelCodes: widget.labelCodes,
             pickupKind: _pickupKind!,
             pickupName: _pickupKind == 'HOSPITAL'
                 ? _pickupName.text.trim()
@@ -225,8 +235,14 @@ class _CollectScreenState extends State<CollectScreen> {
                 title: Text(widget.qrCode,
                     style: const TextStyle(
                         fontWeight: FontWeight.w600, fontFamily: 'monospace')),
-                subtitle: const Text('Scanned code',
-                    style: TextStyle(fontSize: 12)),
+                subtitle: Text(
+                  widget.labelCodes.isEmpty
+                      ? 'Scanned code'
+                      : '${widget.labelCodes.length} '
+                          '${widget.labelCodes.length == 1 ? "tube" : "tubes"} '
+                          'scanned',
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
             ),
 
