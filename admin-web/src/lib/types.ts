@@ -30,7 +30,11 @@ export interface ManagedUser {
   createdAt: string;
   regions: { id: number; name: string }[];
   /** Assigned programme geography (account metadata only). Each district carries its city. */
-  tbDistricts: { id: number; name: string; city: { id: number; name: string } }[];
+  tbDistricts: {
+    id: number;
+    name: string;
+    city: { id: number; name: string };
+  }[];
   _count?: { samples: number };
 }
 
@@ -166,13 +170,29 @@ export interface LabelCount {
   count: number;
 }
 
+/**
+ * One city's stock of the NGO's pre-printed series. Counted in serials, not
+ * labels: a serial is one patient, so `remaining` answers how many more children
+ * can be registered in that city before it runs out.
+ */
+export interface LabelStock {
+  cityCode: string;
+  serials: number;
+  used: number;
+  remaining: number;
+}
+
+/** What one import batch did. `added` is 0 when the file was already loaded. */
+export interface LabelImportResult {
+  seen: number;
+  added: number;
+  alreadyPresent: number;
+}
+
 /* ─────────────────────────────── Transport ─────────────────────────────── */
 
 export type SampleStatus =
-  | "COLLECTED"
-  | "AT_LAB"
-  | "REPORT_COLLECTED"
-  | "COMPLETED";
+  "COLLECTED" | "AT_LAB" | "REPORT_COLLECTED" | "COMPLETED";
 
 export type SampleStage =
   | "COLLECT_FROM_POINT"
@@ -225,7 +245,11 @@ export interface TransportSample {
   annexurePhotoKey: string | null;
   invoicedAt: string | null;
   createdAt: string;
-  collectionPoint: { hfid: number; name: string; district: string | null } | null;
+  collectionPoint: {
+    hfid: number;
+    name: string;
+    district: string | null;
+  } | null;
   lab: { hfid: number; name: string; district: string | null } | null;
   specimen: { id: number; name: string } | null;
   testType: { id: number; name: string } | null;

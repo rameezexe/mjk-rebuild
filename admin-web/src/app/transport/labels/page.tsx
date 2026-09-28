@@ -3,8 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { toDataURL } from "qrcode";
 import { AppShell, PageHeader } from "@/components/shell";
-import { Button, Card, ErrorNote, Field, Input, Spinner } from "@/components/ui";
+import {
+  Button,
+  Card,
+  ErrorNote,
+  Field,
+  Input,
+  Spinner,
+  cn,
+} from "@/components/ui";
 import { api } from "@/lib/api";
+import { SeriesImport } from "./series-import";
 
 /**
  * Prints sheets of blank sample labels.
@@ -21,9 +30,39 @@ import { api } from "@/lib/api";
  * protection is that there is nothing inside worth decoding.
  */
 export default function LabelsPage() {
+  // The NGO series is the default: it is what riders use now. MJK minting stays
+  // reachable because samples collected under it are still in flight and old
+  // APKs keep producing those codes until every rider has updated.
+  const [tab, setTab] = useState<"series" | "mjk">("series");
+
   return (
     <AppShell>
-      <LabelsContent />
+      <PageHeader
+        title="QR Labels"
+        description="The NGO's pre-printed label series, and the legacy MJK stickers."
+      />
+      <div className="mb-4 flex gap-1 border-b border-line print:hidden">
+        {(
+          [
+            ["series", "NGO series"],
+            ["mjk", "MJK stickers (legacy)"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={cn(
+              "-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+              tab === key
+                ? "border-accent text-accent"
+                : "border-transparent text-ink-soft hover:text-ink",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "series" ? <SeriesImport /> : <LabelsContent />}
     </AppShell>
   );
 }
@@ -65,11 +104,6 @@ function LabelsContent() {
 
   return (
     <>
-      <PageHeader
-        title="QR Labels"
-        description="Print blank QR stickers for sample boxes. Each one becomes a sample when a courier scans it."
-      />
-
       {error && <ErrorNote message={error} />}
 
       <Card className="mb-4 p-4 print:hidden">
