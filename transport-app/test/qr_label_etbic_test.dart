@@ -70,4 +70,48 @@ void main() {
     expect(cityNameFor('CHN'), 'Chennai');
     expect(cityNameFor('BLR'), isNull);
   });
+
+  group('specimens derived from a scanned set', () {
+    // Mirrors what the form screen does with draft.labelCodes.
+    List<String> kinds(List<String> codes) => codes
+        .map(parseEtbic)
+        .whereType<EtbicLabel>()
+        .map((l) => l.specimenKind)
+        .toSet()
+        .toList();
+
+    test('each swab stays distinct', () {
+      expect(
+        kinds([
+          '0001-ETBIC-MUM/TS1/2026',
+          '0001-ETBIC-MUM/TS2/2026',
+          '0001-ETBIC-MUM/ST/2026',
+        ]),
+        ['SWAB_1', 'SWAB_2', 'STOOL'],
+      );
+    });
+
+    test('a repeated tube collapses to one specimen', () {
+      expect(kinds(['0001-ETBIC-MUM/ST/2026', '0001-ETBIC-MUM/ST/2026']),
+          ['STOOL']);
+    });
+
+    test('the combined sputum label yields a single SPUTUM', () {
+      expect(kinds(['0001-ETBIC-MUM/SPUTUM-GA-GL/2026']), ['SPUTUM']);
+    });
+
+    test('all six tubes give six specimens', () {
+      expect(
+        kinds([
+          '0001-ETBIC-MUM/ST/2026',
+          '0001-ETBIC-MUM/TS1/2026',
+          '0001-ETBIC-MUM/TS2/2026',
+          '0001-ETBIC-MUM/TS3/2026',
+          '0001-ETBIC-MUM/TS4/2026',
+          '0001-ETBIC-MUM/SPUTUM-GA-GL/2026',
+        ]).length,
+        6,
+      );
+    });
+  });
 }

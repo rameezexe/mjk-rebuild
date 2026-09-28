@@ -10,6 +10,7 @@ import '../core/api_client.dart';
 import '../core/collect_draft.dart';
 import '../core/models.dart';
 import '../core/photos.dart';
+import '../core/qr_label.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -42,6 +43,21 @@ class SampleFormScreen extends StatefulWidget {
 
 class _SampleFormScreenState extends State<SampleFormScreen> {
   final _form = GlobalKey<FormState>();
+
+  /// True for an NGO collection, where the scanned tubes already say what was
+  /// collected. Asking again would be a second, contradictable answer: a rider
+  /// could tick Stool having scanned swab tubes, and the saved record would
+  /// follow the labels while the rider believed their own entry.
+  bool get _fromLabels => widget.draft.labelCodes.isNotEmpty;
+
+  /// What the scanned tubes amount to, deduplicated and in scan order. Shown
+  /// read-only; the server derives the same list from the labels.
+  List<String> get _labelSpecimens => widget.draft.labelCodes
+      .map(parseEtbic)
+      .whereType<EtbicLabel>()
+      .map((l) => l.specimenKind)
+      .toSet()
+      .toList();
 
   // The annexure carries the sticker, so it is the page that ties this bundle
   // of paper to this QR — captured first, before anything is typed.
@@ -199,7 +215,9 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
     if (!_hasContact) {
       return 'Enter a name and mobile for the father, mother or guardian.';
     }
-    if (_specimens.isEmpty) return 'Choose what was collected.';
+    if (!_fromLabels && _specimens.isEmpty) {
+      return 'Choose what was collected.';
+    }
     if (_specimens.contains('OTHER') && _specimenOther.text.trim().isEmpty) {
       return 'Name the other specimen.';
     }
@@ -481,32 +499,36 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
 
             const SizedBox(height: 10),
             const SectionHeader('Specimen'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final e in _specimenOptions.entries)
-                  FilterChip(
-                    label: Text(e.value),
-                    selected: _specimens.contains(e.key),
-                    onSelected: (on) => setState(() {
-                      if (on) {
-                        _specimens.add(e.key);
-                      } else {
-                        _specimens.remove(e.key);
-                      }
-                    }),
-                  ),
-              ],
-            ),
-            if (_specimens.contains('OTHER')) ...[
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _specimenOther,
-                decoration:
-                    const InputDecoration(labelText: 'Which other specimen?'),
-                onChanged: (_) => setState(() {}),
+            if (_fromLabels)
+              _ScannedSpecimens(names: _labelSpecimens)
+            else ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final e in _specimenOptions.entries)
+                    FilterChip(
+                      label: Text(e.value),
+                      selected: _specimens.contains(e.key),
+                      onSelected: (on) => setState(() {
+                        if (on) {
+                          _specimens.add(e.key);
+                        } else {
+                          _specimens.remove(e.key);
+                        }
+                      }),
+                    ),
+                ],
               ),
+              if (_specimens.contains('OTHER')) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _specimenOther,
+                  decoration:
+                      const InputDecoration(labelText: 'Which other specimen?'),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
             ],
 
             const SizedBox(height: 18),
@@ -728,3 +750,40 @@ class _SignaturePad extends StatelessWidget {
   }
 }
 
+
+/// What the scanned NGO tubes say was collected, shown rather than asked.
+///
+/// Read-only on purpose: the labels are the record, so offering an edit here
+/// would invite an answer that contradicts them and silently loses.
+class _ScannedSpecimens extends StatelessWidget {
+  const _ScannedSpecimens({required this.names});
+
+  final List<String> names;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final n in names)
+              Chip(
+                avatar: const Icon(Icons.qr_code_2, size: 16),
+                label: Text(_specimenOptions[n] ?? n),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          names.length == 1
+              ? 'From the tube you scanned.'
+              : 'From the ${names.length} tubes you scanned.',
+          style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+        ),
+      ],
+    );
+  }
+}
