@@ -23,9 +23,18 @@ import type { LabelImportResult, LabelStock } from "@/lib/types";
  * number and city are captured rather than sliced out by offset — the segments
  * are fixed-width today, and counting characters is how that silently breaks if
  * the NGO ever widens one.
+ *
+ * The boundary guards are the important part. Without them a malformed code is
+ * not skipped but *silently repaired*: `12345-ETBIC-MUM/ST/2026` yields
+ * `2345-…` and `…/ST/20267` yields `…/2026`, both of which are shape-valid, so
+ * the server accepts them. That would mint a label the NGO never printed, and
+ * because these codes carry no checksum, being in the inventory is the only
+ * thing that makes one valid — a rider would be handed a tube that validates
+ * and does not exist. Dropping the line instead shows up as a count that
+ * disagrees with the NGO's, which someone can actually notice.
  */
 const CODE_RE =
-  /(\d{4})-ETBIC-([A-Z]{3})\/(?:ST|TS[1-4]|Sputum-GA-GL)\/(\d{4})/gi;
+  /(?<![0-9A-Za-z])(\d{4})-ETBIC-([A-Z]{3})\/(?:ST|TS[1-4]|Sputum-GA-GL)\/(\d{4})(?![0-9A-Za-z])/gi;
 
 /**
  * Matches the server's cap. The full series is 11,100 codes and sending them in
