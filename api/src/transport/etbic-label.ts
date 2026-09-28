@@ -79,6 +79,22 @@ export const parseEtbic = (code: string): EtbicLabel | null => {
 export const isEtbicLabel = (code: string): boolean =>
   ETBIC_PATTERN.test(normaliseEtbic(code));
 
+/**
+ * City segment to the programme city name the app sends in `city`.
+ *
+ * Only these three cities have an issued series. An unknown segment is not an
+ * error here — it means the NGO extended the series and the map has not caught
+ * up, which must not stop a rider collecting a sample.
+ */
+const CITY_NAMES: Record<string, string> = {
+  MUM: 'Mumbai',
+  DEL: 'Delhi',
+  CHN: 'Chennai',
+};
+
+export const cityNameFor = (cityCode: string): string | null =>
+  CITY_NAMES[cityCode] ?? null;
+
 /** `0001-ETBIC-MUM/2026` — the serial form, as stored on `Sample.qrCode`. */
 export const SERIAL_PATTERN = /^\d{4}-ETBIC-[A-Z]{3}\/\d{4}$/;
 

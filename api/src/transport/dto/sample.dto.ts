@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsBoolean,
   IsDateString,
   IsIn,
@@ -16,6 +17,7 @@ import {
   Min,
 } from 'class-validator';
 import { LABEL_PATTERN } from '../qr-label';
+import { ETBIC_PATTERN } from '../etbic-label';
 
 export class SampleQueryDto {
   @IsOptional() @IsString() search?: string;
@@ -31,13 +33,36 @@ export class SampleQueryDto {
 /** Everything captured on the "Add sample details" screen after the QR scan. */
 export class CreateSampleDto {
   /**
-   * An MJK sample label. Shape is checked here; the check character is verified
+   * An MJK-minted label. Shape is checked here; the check character is verified
    * in the service, which is what rejects a QR from somewhere else entirely.
+   *
+   * LEGACY for new collections — riders on the NGO's pre-printed series send
+   * `labelCodes` instead. Kept because old APKs are still in the field and every
+   * sample collected before the series went live carries one of these.
    */
+  @IsOptional()
   @Matches(LABEL_PATTERN, {
     message: 'Not an MJK sample label',
   })
-  qrCode: string;
+  qrCode?: string;
+
+  /**
+   * The pre-printed NGO tube labels scanned for this patient, e.g.
+   * `0001-ETBIC-MUM/TS1/2026`. One to six, all sharing one serial — the serial
+   * becomes the sample's `qrCode` and the suffixes become `specimenKinds`.
+   *
+   * Exactly one of `qrCode` or `labelCodes` must be supplied; the service
+   * enforces that, since neither can be required on its own while both formats
+   * are in use.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(6)
+  @Matches(ETBIC_PATTERN, {
+    each: true,
+    message: 'Not a label from the NGO series',
+  })
+  labelCodes?: string[];
 
   /// Optional: a house collection has no facility behind it.
   @IsOptional() @Type(() => Number) @IsInt() collectionPointId?: number;
@@ -52,9 +77,15 @@ export class CreateSampleDto {
 
   /* ---- the child ------------------------------------------------------- */
 
-  @IsOptional() @IsIn(['MALE', 'FEMALE', 'OTHER']) sex?: 'MALE' | 'FEMALE' | 'OTHER';
+  @IsOptional() @IsIn(['MALE', 'FEMALE', 'OTHER']) sex?:
+    'MALE' | 'FEMALE' | 'OTHER';
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(18) ageYears?: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(11) ageMonths?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(11)
+  ageMonths?: number;
   @IsOptional() @IsString() projectId?: string;
   @IsOptional() @IsString() city?: string;
   @IsOptional() @IsString() tbDistrict?: string;
@@ -63,19 +94,23 @@ export class CreateSampleDto {
   /* ---- family ---------------------------------------------------------- */
 
   @IsOptional() @IsString() fatherName?: string;
-  @IsOptional() @Matches(/^\d{10}$/, { message: 'Mobile must be 10 digits' })
+  @IsOptional()
+  @Matches(/^\d{10}$/, { message: 'Mobile must be 10 digits' })
   fatherMobile?: string;
   @IsOptional() @IsString() motherName?: string;
-  @IsOptional() @Matches(/^\d{10}$/, { message: 'Mobile must be 10 digits' })
+  @IsOptional()
+  @Matches(/^\d{10}$/, { message: 'Mobile must be 10 digits' })
   motherMobile?: string;
   @IsOptional() @IsString() guardianName?: string;
-  @IsOptional() @Matches(/^\d{10}$/, { message: 'Mobile must be 10 digits' })
+  @IsOptional()
+  @Matches(/^\d{10}$/, { message: 'Mobile must be 10 digits' })
   guardianMobile?: string;
 
   /* ---- what was collected ---------------------------------------------- */
 
   /** STOOL, SWAB_1..SWAB_4, SPUTUM, OTHER — more than one is normal. */
-  @IsOptional() @IsArray()
+  @IsOptional()
+  @IsArray()
   @IsIn(['STOOL', 'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM', 'OTHER'], {
     each: true,
   })
@@ -85,17 +120,25 @@ export class CreateSampleDto {
   @IsOptional() @Type(() => Number) @IsInt() irlLabId?: number;
 
   /** Which team took the patient's consent. */
-  @IsNotEmpty() @IsIn(['SHARE_INDIA', 'MJK_NGO'])
+  @IsNotEmpty()
+  @IsIn(['SHARE_INDIA', 'MJK_NGO'])
   consentBy: 'SHARE_INDIA' | 'MJK_NGO';
 
-  @IsOptional() @Matches(/^\d{6,12}$/, { message: 'Nikshay id must be 6-12 digits' })
+  @IsOptional()
+  @Matches(/^\d{6,12}$/, { message: 'Nikshay id must be 6-12 digits' })
   nikshayId?: string;
 
   @IsOptional() @IsString() patientName?: string;
   @IsOptional() @IsIn(['PRIVATE', 'PUBLIC']) patientType?: 'PRIVATE' | 'PUBLIC';
-  @IsOptional() @IsIn(['DIAGNOSIS', 'TREATMENT']) testFor?: 'DIAGNOSIS' | 'TREATMENT';
+  @IsOptional() @IsIn(['DIAGNOSIS', 'TREATMENT']) testFor?:
+    'DIAGNOSIS' | 'TREATMENT';
 
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) sampleCount?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  sampleCount?: number;
   @IsOptional() @Type(() => Number) @IsInt() specimenId?: number;
   @IsOptional() @Type(() => Number) @IsInt() testTypeId?: number;
   @IsOptional() @Type(() => Number) @IsInt() labId?: number;
@@ -112,7 +155,11 @@ export class RecordLegDto {
   @IsOptional() @Type(() => Number) @IsInt() facilityId?: number;
 
   /** Cold-chain reading in °C. Sample boxes run cold, so negatives are valid. */
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(-50) @Max(60)
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-50)
+  @Max(60)
   temperatureC?: number;
 
   @IsOptional() @IsLatitude() latitude?: number;
@@ -130,7 +177,8 @@ export class RecordLegDto {
   @IsOptional() @IsString() ackName?: string;
   /** Relation to the child — father, mother, guardian. */
   @IsOptional() @IsString() ackDesignation?: string;
-  @IsOptional() @Matches(/^\d{10}$/, { message: 'Mobile must be 10 digits' })
+  @IsOptional()
+  @Matches(/^\d{10}$/, { message: 'Mobile must be 10 digits' })
   ackMobile?: string;
 
   @IsOptional() @IsDateString() occurredAt?: string;

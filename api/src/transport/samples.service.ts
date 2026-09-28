@@ -12,6 +12,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import type { Actor } from '../common/actor';
 import { isMjkLabel, normaliseLabel } from './qr-label';
+import {
+  cityNameFor,
+  isEtbicSerial,
+  parseEtbic,
+  sameSerial,
+} from './etbic-label';
 import type { Prisma } from '../../generated/prisma/client';
 import type { SampleStage, SampleStatus } from '../../generated/prisma/enums';
 import type {
@@ -346,12 +352,19 @@ export class SamplesService {
     // Scanners differ on case and some append whitespace; the stored form is
     // upper case, so normalise before looking anything up.
     const code = normaliseLabel(qrCode);
-    if (!isMjkLabel(code)) {
-      throw new BadRequestException('Not an MJK sample label');
+
+    // A sample is stored under its serial, but at the lab the rider scans
+    // whichever tube is on top of the box -- so a tube code has to resolve to
+    // the patient it belongs to. Accepts a tube label, a bare serial, or a
+    // legacy MJK code.
+    const tube = parseEtbic(code);
+    const lookup = tube ? tube.serial : code;
+    if (!tube && !isEtbicSerial(code) && !isMjkLabel(code)) {
+      throw new BadRequestException('Not a sample label');
     }
 
     const sample = await this.prisma.sample.findUnique({
-      where: { qrCode: code },
+      where: { qrCode: lookup },
       include: SAMPLE_INCLUDE,
     });
     if (!sample) throw new NotFoundException('No sample with that QR code');
@@ -781,13 +794,96 @@ export class SamplesService {
     return created.id;
   }
 
+  /**
+   * Checks the scanned NGO tube labels and works out what they say.
+   *
+   * Everything here must hold before a sample exists, because each failure means
+   * the rider is holding something we cannot safely record:
+   *
+   * - **Mixed serials** — two patients' label sets got shuffled. Recording it
+   *   would attach one child's results to another's record, so it is refused
+   *   outright rather than resolved by guessing.
+   * - **Not in the inventory** — the code parses but was never issued. Since the
+   *   format has no checksum, the inventory is the only thing that can say so.
+   * - **Wrong city** — a Mumbai rider using a Delhi label means the label sheets
+   *   have been mixed up between teams, and the stock counts for both cities
+   *   would drift.
+   */
+  private async resolveEtbicLabels(codes: string[], city?: string) {
+    const parsed = codes.map(parseEtbic);
+    if (parsed.some((l) => l === null)) {
+      throw new BadRequestException('Not a label from the NGO series');
+    }
+    const labels = parsed as NonNullable<(typeof parsed)[number]>[];
+
+    if (!sameSerial(labels)) {
+      throw new BadRequestException(
+        'Those labels belong to different patients — check the serial numbers match',
+      );
+    }
+
+    // A rider double-scanning the same tube is normal, not a second specimen.
+    const byCode = new Map(labels.map((l) => [l.code, l]));
+    const unique = [...byCode.values()];
+    const { serial, cityCode } = unique[0];
+
+    const issued = await this.prisma.sampleLabel.findMany({
+      where: { code: { in: [...byCode.keys()] } },
+      select: { code: true },
+    });
+    if (issued.length !== unique.length) {
+      const known = new Set(issued.map((l) => l.code));
+      throw new BadRequestException({
+        message: 'Those labels are not part of the issued series',
+        unknown: unique.filter((l) => !known.has(l.code)).map((l) => l.code),
+      });
+    }
+
+    const expectedCity = cityNameFor(cityCode);
+    if (
+      expectedCity &&
+      city &&
+      city.trim().toLowerCase() !== expectedCity.toLowerCase()
+    ) {
+      throw new BadRequestException(
+        `That is a ${expectedCity} label but the sample is recorded in ${city.trim()}`,
+      );
+    }
+
+    return {
+      serial,
+      codes: unique.map((l) => l.code),
+      // Derived, never taken from the client: the label says what it is, so
+      // there is no second answer to disagree with.
+      specimenKinds: [...new Set(unique.map((l) => l.specimenKind))],
+    };
+  }
+
   async create(dto: CreateSampleDto, actor: Actor) {
+    if (dto.qrCode && dto.labelCodes?.length) {
+      throw new BadRequestException(
+        'Send either an MJK label or NGO labels, not both',
+      );
+    }
+
+    const scanned = dto.labelCodes?.length
+      ? await this.resolveEtbicLabels(dto.labelCodes, dto.city)
+      : null;
+
     // The DTO checks the shape; this checks the label is really ours. Without
     // it a hand-typed code one character off would open a brand new run rather
     // than the sample the courier is holding.
-    const qrCode = normaliseLabel(dto.qrCode);
-    if (!isMjkLabel(qrCode)) {
-      throw new BadRequestException('Not an MJK sample label');
+    let qrCode: string;
+    if (scanned) {
+      qrCode = scanned.serial;
+    } else {
+      if (!dto.qrCode) {
+        throw new BadRequestException('A scanned label is required');
+      }
+      qrCode = normaliseLabel(dto.qrCode);
+      if (!isMjkLabel(qrCode)) {
+        throw new BadRequestException('Not an MJK sample label');
+      }
     }
 
     const existing = await this.prisma.sample.findUnique({
@@ -821,45 +917,85 @@ export class SamplesService {
     // up in the Facilities list and geofences future arrivals.
     const collectionPointId = await this.linkHospitalFacility(dto, actor.id);
 
-    const sample = await this.prisma.sample.create({
-      data: {
-        qrCode,
-        pickupKind: dto.pickupKind,
-        pickupName: dto.pickupName?.trim(),
-        pickupLocationId,
-        consentBy: dto.consentBy,
-        sex: dto.sex,
-        ageYears: dto.ageYears,
-        ageMonths: dto.ageMonths,
-        projectId: dto.projectId?.trim(),
-        city: dto.city,
-        tbDistrict: dto.tbDistrict,
-        treatmentUnit: dto.treatmentUnit,
-        fatherName: dto.fatherName?.trim(),
-        fatherMobile: dto.fatherMobile?.trim(),
-        motherName: dto.motherName?.trim(),
-        motherMobile: dto.motherMobile?.trim(),
-        guardianName: dto.guardianName?.trim(),
-        guardianMobile: dto.guardianMobile?.trim(),
-        specimenKinds: dto.specimenKinds ?? [],
-        specimenOther: dto.specimenOther?.trim(),
-        irlLabId: dto.irlLabId,
-        nikshayId: dto.nikshayId,
-        patientName: dto.patientName,
-        patientType: dto.patientType,
-        testFor: dto.testFor,
-        sampleCount: dto.sampleCount ?? 1,
-        specimenId: dto.specimenId,
-        testTypeId: dto.testTypeId,
-        collectionPointId,
-        labId: dto.labId,
-        // The programme's TB district is the one staff filter by. A facility's
-        // own district is only a fallback for samples recorded the old way.
-        district: dto.tbDistrict ?? point?.district,
-        courierId: actor.id,
-      },
-      include: SAMPLE_INCLUDE,
-    });
+    const sample = await this.prisma
+      .$transaction(async (tx) => {
+        const created = await tx.sample.create({
+          data: {
+            qrCode,
+            pickupKind: dto.pickupKind,
+            pickupName: dto.pickupName?.trim(),
+            pickupLocationId,
+            consentBy: dto.consentBy,
+            sex: dto.sex,
+            ageYears: dto.ageYears,
+            ageMonths: dto.ageMonths,
+            projectId: dto.projectId?.trim(),
+            city: dto.city,
+            tbDistrict: dto.tbDistrict,
+            treatmentUnit: dto.treatmentUnit,
+            fatherName: dto.fatherName?.trim(),
+            fatherMobile: dto.fatherMobile?.trim(),
+            motherName: dto.motherName?.trim(),
+            motherMobile: dto.motherMobile?.trim(),
+            guardianName: dto.guardianName?.trim(),
+            guardianMobile: dto.guardianMobile?.trim(),
+            specimenKinds: scanned?.specimenKinds ?? dto.specimenKinds ?? [],
+            specimenOther: dto.specimenOther?.trim(),
+            irlLabId: dto.irlLabId,
+            nikshayId: dto.nikshayId,
+            patientName: dto.patientName,
+            patientType: dto.patientType,
+            testFor: dto.testFor,
+            sampleCount: dto.sampleCount ?? 1,
+            specimenId: dto.specimenId,
+            testTypeId: dto.testTypeId,
+            collectionPointId,
+            labId: dto.labId,
+            // The programme's TB district is the one staff filter by. A facility's
+            // own district is only a fallback for samples recorded the old way.
+            district: dto.tbDistrict ?? point?.district,
+            courierId: actor.id,
+          },
+        });
+
+        if (scanned) {
+          // Claim the tubes. `sampleId: null` is the whole guard: if another
+          // sample already took one of these labels -- a duplicate print, or a
+          // sticker peeled off one tube and reused on another -- fewer rows match
+          // than we asked for and the transaction rolls the sample back. Without
+          // the count check both samples would succeed and one child's results
+          // would be filed under the other's name.
+          const { count } = await tx.sampleLabel.updateMany({
+            where: { code: { in: scanned.codes }, sampleId: null },
+            data: { sampleId: created.id, claimedAt: new Date() },
+          });
+          if (count !== scanned.codes.length) {
+            throw new ConflictException(
+              'One of those labels has already been used for another sample',
+            );
+          }
+        }
+
+        return tx.sample.findUniqueOrThrow({
+          where: { id: created.id },
+          include: SAMPLE_INCLUDE,
+        });
+      })
+      // The findUnique above is not a lock: two riders submitting the same
+      // patient at once both pass it and race to insert. The unique index is
+      // what settles it, and the loser must hear "already in use" rather than a
+      // database error — this is a normal thing to happen on a flaky connection
+      // where the rider taps submit twice.
+      .catch((e: unknown) => {
+        if (
+          e instanceof Error &&
+          'code' in e &&
+          (e as { code?: string }).code === 'P2002'
+        ) {
+          throw new ConflictException('That QR code is already in use');
+        }
+        throw e;
+      });
 
     await this.audit(actor.id, 'sample.create', sample.id, { qrCode });
     return sample;
