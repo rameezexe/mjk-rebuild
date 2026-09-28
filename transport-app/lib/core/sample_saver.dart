@@ -160,7 +160,11 @@ class SampleSaver {
     final d = draft;
     try {
       final json = await api.post('/transport/samples', body: {
-        'qrCode': d.qrCode,
+        // One or the other, never both: the server rejects a request carrying
+        // an MJK code and NGO labels at once. For an NGO collection it derives
+        // the sample's identity from the labels, so `qrCode` is ours alone.
+        if (d.labelCodes.isEmpty) 'qrCode': d.qrCode,
+        if (d.labelCodes.isNotEmpty) 'labelCodes': d.labelCodes,
         'pickupKind': d.pickupKind,
         if (d.pickupName != null) 'pickupName': d.pickupName,
         if (d.pickupLocationId != null) 'pickupLocationId': d.pickupLocationId,
@@ -190,8 +194,11 @@ class SampleSaver {
       return Sample.fromJson(json).id;
     } on ApiException catch (e) {
       if (e.statusCode != 409) rethrow;
+      // Encoded, not interpolated: an NGO serial contains slashes, and raw they
+      // would split into extra path segments and 404 instead of reaching the
+      // handler -- on the one path that only runs when a rider is retrying.
       final existing = await api.get(
-        '/transport/samples/by-qr/${d.qrCode}',
+        '/transport/samples/by-qr/${Uri.encodeComponent(d.qrCode)}',
       ) as Map<String, dynamic>;
       return Sample.fromJson(existing).id;
     }
