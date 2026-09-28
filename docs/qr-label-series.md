@@ -181,10 +181,13 @@ this shippable without a flag day.
 1. ~~**Districts.**~~ **RESOLVED 22 Sep: city-level only.** The earlier mention
    of districts was a misunderstanding — the series is separated by city and
    nothing below it. The files as delivered are correct; import as-is.
-2. **`Sputum-GA-GL` is one label for three specimen types.** Sputum, gastric
-   aspiration and gastric lavage are clinically different collections sharing one
-   barcode. If the lab needs to know which of the three arrived, the app must ask
-   — the label cannot tell it.
+2. ~~**`Sputum-GA-GL` is one label for three specimen types.**~~ **RESOLVED
+   22 Sep: one scan, recorded as `SPUTUM`.** Sputum, gastric aspiration and
+   gastric lavage share one barcode and that is accepted — the distinction is not
+   captured for now. Deferred, not rejected: if the lab later needs to know which
+   of the three arrived, it is one nullable column plus one optional form field,
+   and nothing about label handling changes. Do not force the choice on riders
+   until the NGO asks.
 3. **Exhaustion.** Mumbai has 850 serials. At ~20 patients/day that is six weeks.
    What happens when a city runs out, and who issues the next block?
 4. **2026 in the code.** Does the series reset in January, and with what year

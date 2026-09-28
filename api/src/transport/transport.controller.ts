@@ -25,7 +25,9 @@ import {
   RecordLegDto,
   SampleQueryDto,
 } from './dto/sample.dto';
+import { ImportLabelsDto } from './dto/label-series.dto';
 import { InvoicesService } from './invoices.service';
+import { LabelSeriesService } from './label-series.service';
 import { PHOTO_SLOTS, SamplesService, type PhotoSlot } from './samples.service';
 import { mintLabel } from './qr-label';
 
@@ -43,6 +45,7 @@ export class TransportController {
   constructor(
     private readonly samples: SamplesService,
     private readonly invoices: InvoicesService,
+    private readonly labelSeries: LabelSeriesService,
   ) {}
 
   /* ------------------------------------------------------------- samples */
@@ -62,6 +65,35 @@ export class TransportController {
   labels(@Query('count') count?: string) {
     const n = Math.min(Math.max(parseInt(count ?? '24', 10) || 24, 1), 500);
     return { labels: Array.from({ length: n }, () => mintLabel()) };
+  }
+
+  /* ------------------------------------------- NGO label series (ETBIC) */
+
+  /**
+   * Load the NGO's pre-printed series. Idempotent — re-importing a file already
+   * loaded reports `added: 0` rather than failing.
+   */
+  @Post('labels/import')
+  @Roles('ADMIN')
+  importLabels(@Body() dto: ImportLabelsDto) {
+    return this.labelSeries.importCodes(dto.codes);
+  }
+
+  /** Per-city serial counts: total, used, remaining. */
+  @Get('labels/stock')
+  @Roles('ADMIN')
+  labelStock() {
+    return this.labelSeries.stock();
+  }
+
+  /**
+   * One city's serials for the rider's device to cache. Couriers need this: it
+   * is what lets the app reject an unissued label in the field with no signal,
+   * rather than at submit once the rider has already left the patient.
+   */
+  @Get('labels/pool')
+  labelPool(@Query('city') city: string) {
+    return this.labelSeries.pool(city);
   }
 
   /** IRL labs with distance from the rider's GPS fix. */
