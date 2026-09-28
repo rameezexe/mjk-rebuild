@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/label_pool.dart';
 import '../core/models.dart';
 import '../core/qr_label.dart';
 import 'collect_screen.dart';
@@ -110,10 +113,28 @@ class _ScanScreenState extends State<ScanScreen> {
       return;
     }
 
+    // Was this label ever issued? An ETBIC code has no checksum, so the cached
+    // pool is the only thing that can answer, and answering here means a wrong
+    // tube is caught while the rider is still standing with the patient.
+    //
+    // An absent pool is not a rejection. A device that has never synced, or a
+    // city the NGO added after this build, must not stop a collection -- the
+    // server checks again at submit.
+    // Cache only, never a fetch: a scan must not wait on the network, and a
+    // fetch here would let a second tube slip past the guard below while the
+    // first was still in flight. The home screen keeps the pools current.
+    final pool = await LabelPoolStore.instance.load(tube.cityCode);
+    if (!mounted) return;
+    if (pool != null && !pool.knows(tube.serial)) {
+      _say('That label is not part of the issued series. '
+          'Check you scanned an NGO tube label.');
+      return;
+    }
+
     if (_scanned.isEmpty) {
       // First tube decides whether this patient is already in the system. Only
       // worth asking once — the rest of the set shares the same serial.
-      await _openOrCollect(tube.serial, [tube]);
+      await _openOrCollect(tube.serial, [tube], pool: pool);
       return;
     }
 
@@ -124,7 +145,11 @@ class _ScanScreenState extends State<ScanScreen> {
   ///
   /// [first] is empty for a legacy MJK sticker; for the NGO series it is the
   /// tube that was just scanned, which is kept if the sample turns out to be new.
-  Future<void> _openOrCollect(String identity, List<EtbicLabel> first) async {
+  Future<void> _openOrCollect(
+    String identity,
+    List<EtbicLabel> first, {
+    LabelPool? pool,
+  }) async {
     setState(() => _handling = true);
 
     // Capture navigation handles up front — everything below is asynchronous.
@@ -162,14 +187,61 @@ class _ScanScreenState extends State<ScanScreen> {
           _handling = false;
         });
         await _controller.start();
+      } else if (e.statusCode == 0 && first.isNotEmpty) {
+        // Unreachable, but the cached pool can stand in. If it issued this
+        // serial and had not seen it claimed, let the rider collect -- the
+        // server decides for real at submit, and refusing here would strand a
+        // rider with a patient in front of them and no signal.
+        await _continueOffline(first.first, pool, e.message);
       } else {
         _say(e.message);
-        if (mounted) {
-          setState(() => _handling = false);
-          await _controller.start();
-        }
+        await _resumeScanning();
+      }
+    } on TimeoutException {
+      // `_send` times out at 30s without translating it, so this would
+      // otherwise escape and leave the spinner up for good.
+      if (!mounted) return;
+      if (first.isNotEmpty) {
+        await _continueOffline(
+            first.first, pool, 'The server is not responding.');
+      } else {
+        _say('The server is not responding. Try again.');
+        await _resumeScanning();
       }
     }
+  }
+
+  /// Accepts a first tube without the server's verdict, when the cached pool
+  /// vouches for it.
+  Future<void> _continueOffline(
+    EtbicLabel tube,
+    LabelPool? pool,
+    String reason,
+  ) async {
+    if (pool == null || !pool.knows(tube.serial)) {
+      // Nothing local to go on: this device has never synced this city, so
+      // there is no way to tell an issued label from an invented one.
+      _say('$reason This label cannot be checked offline yet.');
+      await _resumeScanning();
+      return;
+    }
+    if (pool.isUsed(tube.serial)) {
+      _say('That label was already used for another sample.');
+      await _resumeScanning();
+      return;
+    }
+    _say('Working offline — this will be saved when you have signal.');
+    setState(() {
+      _scanned.add(tube);
+      _handling = false;
+    });
+    await _controller.start();
+  }
+
+  Future<void> _resumeScanning() async {
+    if (!mounted) return;
+    setState(() => _handling = false);
+    await _controller.start();
   }
 
   /// `Stool`, `Tongue swab 2`, `Sputum / GA / GL` — what is printed on the tube,

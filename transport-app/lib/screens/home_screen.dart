@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/auth.dart';
+import '../core/label_pool.dart';
 import '../core/local_cache.dart';
 import '../core/location.dart';
 import '../core/models.dart';
@@ -54,6 +55,10 @@ class _HomeScreenState extends State<HomeScreen> {
         _fromCache = false;
       });
       unawaited(Reminders.syncPendingSamples(counts.toSubmitToLab));
+      // Refresh the NGO label pools while there is clearly signal. Riders lose
+      // it mid-round, and a pool is only useful if it arrived beforehand.
+      // Best-effort and unawaited — nothing on this screen waits for it.
+      unawaited(LabelPoolStore.instance.syncIssued(api));
     } on ApiException catch (e) {
       if (!mounted) return;
       // Serve cached counts so the home screen is never blank offline.

@@ -102,6 +102,12 @@ const _cityNames = <String, String>{
 
 String? cityNameFor(String cityCode) => _cityNames[normaliseLabel(cityCode)];
 
+/// The cities with an issued series — what there is a label pool to sync.
+///
+/// Extending the series to a fourth city means adding it here and to
+/// [_cityNames] together, which is why they share one source.
+Iterable<String> get issuedCityCodes => _cityNames.keys;
+
 /// Either format — what the scanner accepts.
 bool isSampleLabel(String code) => isMjkLabel(code) || isEtbicLabel(code);
 
