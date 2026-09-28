@@ -16,28 +16,28 @@ enum Role {
 }
 
 model User {
-  id           String       @id @default(uuid())
-  name         String
-  email        String       @unique
-  passwordHash String? // null until account claimed (Google-login users from migration)
-  photoUrl     String?
-  role         Role         @default(STAFF)
-  emailVerified Boolean     @default(false) // proven via email OTP at registration
-  isVerified   Boolean      @default(false) // approved by an admin
-  firebaseUid  String?      @unique // provenance for migration
-  regions      UserRegion[]
-  tbDistricts  UserTbDistrict[] // assigned programme geography — account metadata only
-  auditLogs    AuditLog[]
-  passwordTokens PasswordToken[]
-  emailOtps    EmailOtp[]
+  id                 String              @id @default(uuid())
+  name               String
+  email              String              @unique
+  passwordHash       String? // null until account claimed (Google-login users from migration)
+  photoUrl           String?
+  role               Role                @default(STAFF)
+  emailVerified      Boolean             @default(false) // proven via email OTP at registration
+  isVerified         Boolean             @default(false) // approved by an admin
+  firebaseUid        String?             @unique // provenance for migration
+  regions            UserRegion[]
+  tbDistricts        UserTbDistrict[] // assigned programme geography — account metadata only
+  auditLogs          AuditLog[]
+  passwordTokens     PasswordToken[]
+  emailOtps          EmailOtp[]
   samples            Sample[]
   sampleLegs         SampleLeg[]
   courierAssignments CourierAssignment[]
   courierPings       CourierPing[]
   transportInvoices  TransportInvoice[]
   pickupLocations    PickupLocation[]
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 }
 
 model Region {
@@ -132,7 +132,7 @@ model RegionEmail {
 
 /// visit_entry collection — health facility master list
 model Facility {
-  hfid                     Int     @id
+  hfid                     Int         @id
   name                     String
   address                  String?
   contact                  String?
@@ -158,19 +158,21 @@ model Facility {
   /// True when a courier created this by naming a hospital in the app that was
   /// not already in the imported facility list. Kept flagged so admins can tell
   /// rider-added sites from the official Nikshay import and tidy duplicates.
-  addedByRider             Boolean @default(false)
+  addedByRider             Boolean     @default(false)
   samplesCollected         Sample[]    @relation("collectionPoint")
   samplesForLab            Sample[]    @relation("lab")
   sampleLegs               SampleLeg[]
 }
 
-/* ─────────────────────────── Transport (sample logistics) ─────────────────── */
+/**
+ * ─────────────────────────── Transport (sample logistics) ───────────────────
+ */
 
 enum SampleStatus {
-  COLLECTED         // picked up from the collection point   (old status 1)
-  AT_LAB            // delivered to the lab                  (old status 2)
-  REPORT_COLLECTED  // report picked up from the lab         (old status 3)
-  COMPLETED         // report delivered back to the point    (old status 4)
+  COLLECTED // picked up from the collection point   (old status 1)
+  AT_LAB // delivered to the lab                  (old status 2)
+  REPORT_COLLECTED // report picked up from the lab         (old status 3)
+  COMPLETED // report delivered back to the point    (old status 4)
 }
 
 enum SampleStage {
@@ -241,62 +243,67 @@ model Sample {
   formPhotoKey      String?
   /// The referral form, photographed page by page: four pages minimum, five
   /// maximum. Ordered as captured.
-  formPhotoKeys     String[]      @default([])
+  formPhotoKeys     String[]     @default([])
 
-  /* ---- the child, and how to reach the family --------------------------- */
+  /**
+   * ---- the child, and how to reach the family ---------------------------
+   */
 
-  sex               Sex?
+  sex           Sex?
   /// Split rather than a single number: this programme collects from children,
   /// where "1 year 4 months" and "1 year" are clinically different.
-  ageYears          Int?
-  ageMonths         Int?
+  ageYears      Int?
+  ageMonths     Int?
   /// The NGO's own identifier for the child, separate from Nikshay.
-  projectId         String?
-  city              String?
-  tbDistrict        String?
+  projectId     String?
+  city          String?
+  tbDistrict    String?
   /// Treatment Unit. Optional — not every district records one.
-  treatmentUnit     String?
+  treatmentUnit String?
 
   /// At least one of these three is required by the app. Stored flat because a
   /// child has at most these three contacts and a table would earn nothing.
-  fatherName        String?
-  fatherMobile      String?
-  motherName        String?
-  motherMobile      String?
-  guardianName      String?
-  guardianMobile    String?
+  fatherName     String?
+  fatherMobile   String?
+  motherName     String?
+  motherMobile   String?
+  guardianName   String?
+  guardianMobile String?
 
   /// What was collected. More than one is normal — a stool sample and two
   /// swabs on the same visit — so this is a list, not a single id. Swabs carry
   /// their number: SWAB_1 … SWAB_4.
-  specimenKinds     String[]      @default([])
+  specimenKinds String[] @default([])
   /// Free text behind the "Other" option.
-  specimenOther     String?
+  specimenOther String?
 
   /// The IRL this goes to.
-  irlLabId          Int?
+  irlLabId         Int?
   /// Photo of the patient's signed Annexure. A separate document from the
   /// referral form above — the programme files them separately, so one key
   /// cannot stand for both.
-  annexurePhotoKey  String?
+  annexurePhotoKey String?
   /// Distance derived from the GPS track, in metres. This is what invoicing
   /// bills; the odometer is kept only as a cross-check.
-  gpsDistanceM      Int?
-  courierId         String
+  gpsDistanceM     Int?
+  courierId        String
   /// Set when billed on a sample invoice, so it is never billed twice.
-  invoicedAt        DateTime?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
+  invoicedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  specimen        Specimen?             @relation(fields: [specimenId], references: [id])
-  testType        TestType?             @relation(fields: [testTypeId], references: [id])
-  collectionPoint Facility?             @relation("collectionPoint", fields: [collectionPointId], references: [hfid])
-  lab             Facility?             @relation("lab", fields: [labId], references: [hfid])
-  courier         User                  @relation(fields: [courierId], references: [id])
-  pickupLocation  PickupLocation?       @relation(fields: [pickupLocationId], references: [id])
-  irlLab          IrlLab?               @relation(fields: [irlLabId], references: [id])
+  specimen        Specimen?              @relation(fields: [specimenId], references: [id])
+  testType        TestType?              @relation(fields: [testTypeId], references: [id])
+  collectionPoint Facility?              @relation("collectionPoint", fields: [collectionPointId], references: [hfid])
+  lab             Facility?              @relation("lab", fields: [labId], references: [hfid])
+  courier         User                   @relation(fields: [courierId], references: [id])
+  pickupLocation  PickupLocation?        @relation(fields: [pickupLocationId], references: [id])
+  irlLab          IrlLab?                @relation(fields: [irlLabId], references: [id])
   legs            SampleLeg[]
   invoiceItems    TransportInvoiceItem[]
+  /// The pre-printed NGO tube labels this sample claimed. Empty for samples
+  /// collected with an MJK-minted code.
+  labels          SampleLabel[]
 
   @@index([status])
   @@index([district])
@@ -306,7 +313,7 @@ model Sample {
 /// One stage of the journey. Every stage records the same evidence: odometer,
 /// cold-chain temperature, box photo, GPS, and a receiver's signature.
 model SampleLeg {
-  id                 String      @id @default(uuid())
+  id                 String        @id @default(uuid())
   sampleId           String
   stage              SampleStage
   facilityId         Int?
@@ -323,7 +330,7 @@ model SampleLeg {
   /// carrier; this shows what is inside it.
   samplePhotoKey     String?
   /// Cold-chain temperature in °C — the old `degree` column.
-  temperatureC       Decimal?    @db.Decimal(4, 1)
+  temperatureC       Decimal?      @db.Decimal(4, 1)
   latitude           Float?
   longitude          Float?
   accuracyM          Float?
@@ -334,13 +341,13 @@ model SampleLeg {
   distanceM          Int?
   /// True when the courier used "Proceed anyway" past a failed check.
   /// Admins must be able to see this; the old app allowed it silently.
-  geofenceOverridden Boolean     @default(false)
+  geofenceOverridden Boolean       @default(false)
   ackName            String?
   /// Relation to the child — father, mother, guardian.
   ackDesignation     String?
   ackMobile          String?
   ackSignatureKey    String?
-  occurredAt         DateTime    @default(now())
+  occurredAt         DateTime      @default(now())
   /// Set when these kilometres are billed on a kilometre invoice.
   invoicedAt         DateTime?
 
@@ -364,13 +371,13 @@ model CourierAssignment {
 
 /// Result of verifying a device-reported position against the site it claims.
 enum LocationCheck {
-  VERIFIED     // fresh, accurate, unmocked fix within range of the site
+  VERIFIED // fresh, accurate, unmocked fix within range of the site
   OUT_OF_RANGE // genuine fix, but too far from the site
-  STALE        // fix older than the freshness window
-  INACCURATE   // accuracy radius too wide to prove anything
-  MOCKED       // device reported a mock/simulated location
-  IMPLAUSIBLE  // movement since the previous fix implies an impossible speed
-  NO_LOCATION  // no position supplied
+  STALE // fix older than the freshness window
+  INACCURATE // accuracy radius too wide to prove anything
+  MOCKED // device reported a mock/simulated location
+  IMPLAUSIBLE // movement since the previous fix implies an impossible speed
+  NO_LOCATION // no position supplied
 }
 
 /// Live GPS breadcrumbs. The device streams these while a run is active; they
@@ -394,10 +401,10 @@ model ProgrammeCity {
 }
 
 model TbDistrict {
-  id     Int             @id @default(autoincrement())
+  id     Int              @id @default(autoincrement())
   cityId Int
   name   String
-  city   ProgrammeCity   @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  city   ProgrammeCity    @relation(fields: [cityId], references: [id], onDelete: Cascade)
   units  TreatmentUnit[]
   users  UserTbDistrict[]
 
@@ -417,7 +424,7 @@ model TreatmentUnit {
 /// city in this programme, but modelled as a list because that will not hold
 /// forever.
 model IrlLab {
-  id      Int           @id @default(autoincrement())
+  id        Int           @id @default(autoincrement())
   cityId    Int
   name      String
   address   String?
@@ -497,17 +504,17 @@ enum InvoiceKind {
 }
 
 model TransportInvoice {
-  id          String       @id @default(uuid())
+  id          String      @id @default(uuid())
   kind        InvoiceKind
   district    String
-  fromDate    DateTime     @db.Date
-  toDate      DateTime     @db.Date
-  rate        Decimal      @db.Decimal(10, 2)
+  fromDate    DateTime    @db.Date
+  toDate      DateTime    @db.Date
+  rate        Decimal     @db.Decimal(10, 2)
   /// Total kilometres, or total samples, depending on `kind`.
-  total       Decimal      @db.Decimal(12, 2)
-  amount      Decimal      @db.Decimal(12, 2)
+  total       Decimal     @db.Decimal(12, 2)
+  amount      Decimal     @db.Decimal(12, 2)
   createdById String?
-  createdAt   DateTime     @default(now())
+  createdAt   DateTime    @default(now())
 
   createdBy User?                  @relation(fields: [createdById], references: [id])
   items     TransportInvoiceItem[]
@@ -517,14 +524,48 @@ model TransportInvoice {
 
 /// Links an invoice to exactly what it billed, so nothing is billed twice.
 model TransportInvoiceItem {
-  id        Int              @id @default(autoincrement())
-  invoiceId String
-  sampleId  String
+  id         Int              @id @default(autoincrement())
+  invoiceId  String
+  sampleId   String
   kilometers Int?
-  invoice   TransportInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  sample    Sample           @relation(fields: [sampleId], references: [id])
+  invoice    TransportInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sample     Sample           @relation(fields: [sampleId], references: [id])
 
   @@unique([invoiceId, sampleId])
+}
+
+/// One pre-printed label from the NGO's ETBIC series, e.g.
+/// "0001-ETBIC-MUM/TS1/2026". This table IS the issued inventory: unlike the
+/// MJK-minted codes it replaces, the ETBIC format carries no checksum, so
+/// "was this code ever issued?" can only be answered by a row existing here.
+///
+/// Six labels share one `serial` — the patient-level identity, which is what
+/// `Sample.qrCode` stores. The suffix identifies which tube it is.
+model SampleLabel {
+  /// The full printed code, normalised to uppercase.
+  code         String    @id
+  /// Patient-level serial the six tubes share: "0001-ETBIC-MUM/2026".
+  serial       String
+  /// MUM | DEL | CHN. The series is separated by city and nothing below it —
+  /// the NGO confirmed there are no district-level codes.
+  cityCode     String
+  /// Mapped at import onto the vocabulary the app already uses:
+  /// ST -> STOOL, TS1..TS4 -> SWAB_1..SWAB_4, Sputum-GA-GL -> SPUTUM.
+  specimenKind String
+  year         Int
+  /// Set when a rider's submission claims this tube; null means unused stock.
+  /// Claimed in a transaction guarded on `sampleId IS NULL`, so a duplicate or
+  /// peeled-and-reused label cannot attach one patient's tube to another's
+  /// record.
+  sampleId     String?
+  claimedAt    DateTime?
+  importedAt   DateTime  @default(now())
+
+  sample Sample? @relation(fields: [sampleId], references: [id])
+
+  @@index([serial])
+  /// Answers "how many labels are left in Mumbai" without a scan.
+  @@index([cityCode, sampleId])
 }
 
 model AuditLog {

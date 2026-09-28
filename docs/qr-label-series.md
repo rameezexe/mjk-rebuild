@@ -1,0 +1,199 @@
+# NGO QR label series (ETBIC) — design
+
+Status: **approved in outline, not yet built.** Written 22 Sep 2026.
+
+## What the NGO gave us
+
+Three city files plus a legend. Each row is one patient; each of the six columns
+is one physical tube label, pre-printed:
+
+```
+0001-ETBIC-MUM/ST/2026   0001-ETBIC-MUM/TS1/2026 … TS4   0001-ETBIC-MUM/Sputum-GA-GL/2026
+```
+
+| City | Code | Serials | Labels |
+|---|---|---|---|
+| Mumbai | MUM | 0001–0850 | 5,100 |
+| Delhi | DEL | 0001–0500 | 3,000 |
+| Chennai | CHN | 0001–0500 | 3,000 |
+
+**11,100 labels, 1,850 serials.** The NGO has confirmed this series replaces
+MJK-minted codes going forward.
+
+## Two facts that shape everything
+
+**1. The suffixes already match our vocabulary.** One-to-one, no enum change:
+
+| Suffix | `specimenKinds` value |
+|---|---|
+| `ST` | `STOOL` |
+| `TS1`…`TS4` | `SWAB_1`…`SWAB_4` |
+| `Sputum-GA-GL` | `SPUTUM` |
+
+`OTHER` has no NGO label. It stays reachable only via `specimenOther` free text.
+
+**2. A serial identifies the patient; the suffix identifies the tube.** So the
+six labels sharing `0001-ETBIC-MUM` are one `Sample` with up to six tubes. This
+is why `Sample.qrCode` stores the **serial**, `0001-ETBIC-MUM/2026`, and never a
+suffixed code.
+
+## What changes from today
+
+| | Today (MJK) | ETBIC series |
+|---|---|---|
+| Origin | minted on demand, unbounded | finite, pre-issued |
+| Validation | Crockford checksum, offline | inventory lookup |
+| Persisted when printed | no | **yes — the table is the inventory** |
+| Tubes per code | 1 | up to 6 share a serial |
+
+The checksum is what we lose. `isMjkLabel` validates an MJK code offline with no
+network; an ETBIC code can only be judged against the issued list. That single
+difference drives the pool-sync design below.
+
+## Data model
+
+One new table. **`Sample` is untouched** — no column added, dropped, or
+backfilled, so this is additive and reversible.
+
+```prisma
+/// One pre-printed NGO label. The table IS the issued inventory: a code that is
+/// not a row here was never issued, which is the only check available since the
+/// ETBIC format carries no checksum.
+model SampleLabel {
+  /// Full printed code, normalised uppercase: 0001-ETBIC-MUM/ST/2026
+  code         String   @id
+  /// The patient-level serial the six tubes share: 0001-ETBIC-MUM/2026
+  serial       String
+  cityCode     String   // MUM | DEL | CHN
+  /// Mapped at import to STOOL | SWAB_1..SWAB_4 | SPUTUM
+  specimenKind String
+  year         Int
+  /// Set when a rider's submission claims this tube. Null = unused stock.
+  sampleId     String?
+  claimedAt    DateTime?
+  importedAt   DateTime @default(now())
+
+  sample Sample? @relation(fields: [sampleId], references: [id])
+
+  @@index([serial])
+  @@index([cityCode, sampleId])   // "how many left in Mumbai"
+}
+```
+
+`Sample.qrCode` is already `@unique`, and it now holds the serial — so **the
+database itself prevents two samples claiming one serial.** That guarantee is
+free and worth more than any application check.
+
+## Validation, in two layers
+
+**Layer 1 — shape, offline, both codebases:**
+
+```
+^\d{4}-ETBIC-[A-Z]{3}/(ST|TS[1-4]|SPUTUM-GA-GL)/\d{4}$
+```
+
+Distinctive enough that a food packet or UPI QR fails it. Case-insensitive on
+input, normalised uppercase before storage.
+
+**Layer 2 — was it issued:** lookup in `SampleLabel`. Authoritative, server-side.
+
+`isMjkLabel` stays exactly as it is. 50+ live samples carry MJK codes and riders
+on the old APK will keep minting them during rollout. Both formats are accepted;
+the app offers only ETBIC for new collections.
+
+### The offline problem, and the fix
+
+Riders work in areas with bad connectivity. If layer 2 only runs at submit, a
+mistyped or foreign label is rejected **after the rider has left the patient** —
+the worst possible moment.
+
+Fix: **sync the rider's city label pool to the device.**
+
+```
+GET /transport/labels/pool?city=MUM   ->  { serials: [...], updatedAt }
+```
+
+Mumbai is 850 serials — a few hundred KB, cached in the app's local store and
+refreshed on login or pull-to-refresh. The app then validates against the real
+issued list with no network. The server re-checks at submit as the authority.
+
+## App flow
+
+1. **Scan** — rider scans any tube label from the patient's set.
+2. **Running list** — each scan adds a row to an on-screen list showing the
+   specimen it represents ("Swab 1", "Stool"). Add more or remove one at any
+   point before submit. *Deliberately not a "scan all six first" gate: the rider
+   often cannot know what they'll get — a patient who can't produce sputum, a
+   broken tube, two swabs instead of four.*
+3. **Details** — patient form as today, but **the specimen checkboxes are gone**
+   (confirmed 22 Sep). The scanned labels declare what was collected. One source
+   of truth, and a mismatch becomes structurally impossible rather than something
+   to validate.
+4. **Submit** — `specimenKinds` is derived from the scanned set.
+
+### Rules the app enforces on screen
+
+- **All scanned labels must share one serial.** Scanning `0001/ST` then
+  `0002/TS1` means two patients' label sets have been mixed. For TB results that
+  is a wrong-patient error — reject loudly, never silently accept.
+- **Re-scanning the same label is a no-op.** Riders double-scan constantly.
+- **City must match the rider's assignment.** A Mumbai rider cannot use a Delhi
+  label. Warn on device, enforce on server.
+
+## Claiming, and why it needs a transaction
+
+At submit, in one transaction:
+
+1. `UPDATE SampleLabel SET sampleId = :id WHERE code IN (...) AND sampleId IS NULL`
+2. If the updated row count ≠ the number of scanned codes, **abort** — at least
+   one tube was already claimed by another sample. Return which ones.
+
+Without the `sampleId IS NULL` guard and the count check, two riders scanning the
+same physical label (a printing duplicate, or a label peeled and reused) would
+both succeed and one patient's results would attach to the other's record.
+
+## Admin panel
+
+`/transport/labels` gains a second tab:
+
+- **Import** — paste or upload the NGO table. Browser parses the six columns,
+  POSTs in batches. Idempotent on `code`: re-importing reports
+  "11,100 seen, 0 new" instead of erroring. You will run it twice.
+- **Stock** — per city: `Mumbai — 850 serials · 238 used · 612 left`.
+- MJK minting stays on the first tab, labelled legacy.
+
+## Rollout order
+
+**API + admin first, APK second.** If the app shipped first it would scan codes
+the server has never heard of. Specifically:
+
+1. Migration + import endpoints deploy (inert — nothing reads the table yet).
+2. Import all 11,100 labels; verify counts per city in admin.
+3. `GET /labels/pool` live and returning Mumbai's list.
+4. Submit path accepts ETBIC alongside MJK.
+5. **Then** the APK, with pool sync and the new scan screen.
+
+Old APKs keep working throughout, because MJK codes stay valid. That's what makes
+this shippable without a flag day.
+
+## Open with the NGO — before importing
+
+1. ~~**Districts.**~~ **RESOLVED 22 Sep: city-level only.** The earlier mention
+   of districts was a misunderstanding — the series is separated by city and
+   nothing below it. The files as delivered are correct; import as-is.
+2. **`Sputum-GA-GL` is one label for three specimen types.** Sputum, gastric
+   aspiration and gastric lavage are clinically different collections sharing one
+   barcode. If the lab needs to know which of the three arrived, the app must ask
+   — the label cannot tell it.
+3. **Exhaustion.** Mumbai has 850 serials. At ~20 patients/day that is six weeks.
+   What happens when a city runs out, and who issues the next block?
+4. **2026 in the code.** Does the series reset in January, and with what year
+   segment?
+
+## Not doing
+
+- **No checksum retrofit.** The labels are printed; we validate against the
+  issued list instead.
+- **No `Sample` schema change.** `specimenKinds` already carries `SWAB_1..4`
+  (`schema.prisma:271`), so nothing needs remodelling.
+- **No deletion of MJK support.** Not until every MJK sample has completed.
