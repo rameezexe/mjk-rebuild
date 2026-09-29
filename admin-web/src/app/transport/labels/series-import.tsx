@@ -14,8 +14,9 @@ import type { LabelImportResult, LabelStock } from "@/lib/types";
  * in this inventory is the only thing that makes a code valid.
  *
  * Codes are pulled out of whatever is pasted or picked with a pattern match, so
- * the NGO's markdown tables, a CSV, or a column copied straight out of Excel all
- * work without asking anyone to reformat a spreadsheet.
+ * the NGO's markdown tables, a CSV, a column copied straight out of Excel, or
+ * the .xlsx workbook itself all work without asking anyone to reformat a
+ * spreadsheet.
  */
 
 /**
@@ -73,6 +74,108 @@ function extractCodes(text: string): FoundCode[] {
   return [...byCode.values()];
 }
 
+/* ------------------------------------------------------------------ xlsx --
+ *
+ * The NGO sends the series as an .xlsx, and two things stop it being read the
+ * way a CSV is.
+ *
+ * First, an .xlsx is a ZIP archive, so `File.text()` returns binary noise.
+ *
+ * Second — and this is the part that defeats every naive reader — the cells do
+ * not contain the codes. They contain formulas:
+ *
+ *     =TEXT(ROW(E11),"0000")&"-ETBIC-MUM/TS4/2026"
+ *
+ * with only the *cached* result of the last recalculation stored alongside, in
+ * the sheet's `<v>` element. That cached literal is exactly what we want, and
+ * it sits in the XML as plain text, so the same pattern match used on a pasted
+ * table finds it with no cell walking, no formula evaluation and no shared
+ * string table to resolve. Running the identical `extractCodes` over the sheet
+ * XML also means a workbook gets the same boundary-guarded validation a CSV
+ * does — one code path, not two, so there is no second route by which a
+ * malformed code could be silently repaired into a label the NGO never
+ * printed.
+ *
+ * Unzipping is done against the browser's own `DecompressionStream` rather
+ * than a spreadsheet library: the registry build of SheetJS is pinned at an
+ * advisory-carrying 0.18.5, and reading a handful of ZIP headers is a smaller
+ * thing to own than a spreadsheet engine we would use one percent of.
+ */
+
+const ZIP_EOCD = 0x06054b50;
+const ZIP_CENTRAL = 0x02014b50;
+const ZIP64_MARKER = 0xffffffff;
+
+/** Sheet bodies and the shared string table — everything a code can hide in. */
+const WANTED = /^xl\/(worksheets\/.+\.xml|sharedStrings\.xml)$/i;
+
+async function inflateRaw(bytes: Uint8Array): Promise<string> {
+  const stream = new Blob([bytes as BlobPart])
+    .stream()
+    .pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Response(stream).text();
+}
+
+/** Every member of the archive we care about, concatenated as XML text. */
+async function readXlsxXml(file: File): Promise<string> {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(buf.buffer);
+  const u32 = (at: number) => view.getUint32(at, true);
+  const u16 = (at: number) => view.getUint16(at, true);
+
+  // The end-of-central-directory record is last, but a trailing comment can
+  // push it back by up to 64 KB, so scan backwards for its signature.
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= 0 && i >= buf.length - 22 - 0xffff; i--) {
+    if (u32(i) === ZIP_EOCD) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error("That file is not a readable .xlsx workbook");
+
+  const count = u16(eocd + 10);
+  let at = u32(eocd + 16);
+  const decoder = new TextDecoder();
+  const parts: string[] = [];
+
+  for (let i = 0; i < count && u32(at) === ZIP_CENTRAL; i++) {
+    const method = u16(at + 10);
+    const compressed = u32(at + 20);
+    const nameLen = u16(at + 28);
+    const extraLen = u16(at + 30);
+    const commentLen = u16(at + 32);
+    const localAt = u32(at + 42);
+    const name = decoder.decode(buf.subarray(at + 46, at + 46 + nameLen));
+    at += 46 + nameLen + extraLen + commentLen;
+
+    if (!WANTED.test(name)) continue;
+    if (compressed === ZIP64_MARKER || localAt === ZIP64_MARKER) {
+      throw new Error("That workbook is too large to read here — export a CSV");
+    }
+
+    // The local header repeats the name and carries its own extra field, whose
+    // length routinely differs from the central one — so read it, don't reuse.
+    const dataAt = localAt + 30 + u16(localAt + 26) + u16(localAt + 28);
+    const raw = buf.subarray(dataAt, dataAt + compressed);
+    parts.push(method === 0 ? decoder.decode(raw) : await inflateRaw(raw));
+  }
+
+  if (!parts.length) throw new Error("No sheets found in that workbook");
+  return parts.join("\n");
+}
+
+/**
+ * The codes from a workbook, one per line. Deliberately not the raw XML: it is
+ * megabytes, and it is the textarea's contents that the preview re-scans on
+ * every keystroke.
+ */
+async function readXlsxCodes(file: File): Promise<string> {
+  return extractCodes(await readXlsxXml(file))
+    .map((f) => f.code)
+    .join("\n");
+}
+
 export function SeriesImport() {
   const [text, setText] = useState("");
   const [stock, setStock] = useState<LabelStock[] | null>(null);
@@ -113,12 +216,29 @@ export function SeriesImport() {
 
   const pickFiles = async (files: FileList | null) => {
     if (!files?.length) return;
-    const parts = await Promise.all([...files].map((f) => f.text()));
-    // Appended, not replaced: the series arrives as one file per city and they
-    // are meant to be loaded together.
-    setText((prev) => [prev, ...parts].filter(Boolean).join("\n"));
-    setResult(null);
     setError(null);
+    try {
+      const parts = await Promise.all(
+        [...files].map(async (f) => {
+          try {
+            return f.name.toLowerCase().endsWith(".xlsx")
+              ? await readXlsxCodes(f)
+              : await f.text();
+          } catch (e) {
+            const why = e instanceof Error ? e.message : "could not be read";
+            throw new Error(`${f.name}: ${why}`);
+          }
+        }),
+      );
+      // Appended, not replaced: the series arrives as one file per city and
+      // they are meant to be loaded together.
+      setText((prev) => [prev, ...parts].filter(Boolean).join("\n"));
+      setResult(null);
+    } catch (e) {
+      // Naming the file matters when several were picked at once and only one
+      // of them is the unreadable one.
+      setError(e instanceof Error ? e.message : "Could not read those files");
+    }
   };
 
   const runImport = async () => {
@@ -211,8 +331,9 @@ export function SeriesImport() {
       <Card className="p-4">
         <h2 className="text-sm font-semibold text-ink">Import</h2>
         <p className="mt-0.5 mb-3 text-xs text-ink-soft">
-          Paste the NGO&apos;s tables or pick the files. Re-importing a series
-          already loaded is safe — it adds nothing and reports what it found.
+          Pick the NGO&apos;s Excel workbook, or a CSV, or paste the codes in.
+          Re-importing a series already loaded is safe — it adds nothing and
+          reports what it found.
         </p>
 
         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -220,7 +341,7 @@ export function SeriesImport() {
             ref={fileInput}
             type="file"
             multiple
-            accept=".md,.csv,.txt,.tsv"
+            accept=".xlsx,.md,.csv,.txt,.tsv"
             className="hidden"
             onChange={(e) => void pickFiles(e.target.files)}
           />

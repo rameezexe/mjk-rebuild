@@ -1,0 +1,310 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toDataURL } from "qrcode";
+import {
+  Button,
+  Card,
+  ErrorNote,
+  Field,
+  Input,
+  Select,
+  Spinner,
+} from "@/components/ui";
+import { api } from "@/lib/api";
+import type { LabelPool, LabelStock } from "@/lib/types";
+
+/**
+ * Prints scannable QR stickers for the NGO's pre-printed series.
+ *
+ * The NGO's own labels carry the code as text only, so there is nothing for a
+ * rider's camera to read — without this sheet the whole series can only be
+ * entered by hand, one 22-character code at a time, at the patient's side.
+ *
+ * Nothing here mints anything. Every code printed is rebuilt from a serial the
+ * database already holds, so a sticker can only exist for a label the NGO
+ * actually issued — which matters because ETBIC codes carry no checksum and
+ * inventory membership is the only thing that makes one valid.
+ */
+
+/**
+ * The six tubes every patient's serial covers, in the order the NGO's own
+ * sheet lists them. The suffixes are fixed and shared by all three cities,
+ * which is why the pool endpoint can send serials alone and let the codes be
+ * rebuilt here — a sixth of the payload.
+ */
+const TUBES = [
+  { suffix: "ST", name: "Stool" },
+  { suffix: "TS1", name: "Tongue Swab 1" },
+  { suffix: "TS2", name: "Tongue Swab 2" },
+  { suffix: "TS3", name: "Tongue Swab 3" },
+  { suffix: "TS4", name: "Tongue Swab 4" },
+  { suffix: "SPUTUM-GA-GL", name: "Sputum / GA / GL" },
+] as const;
+
+/**
+ * Patients per sheet. Six QR bitmaps each, so this is 300 encodes — about a
+ * second of main thread. The whole of Mumbai would be 5,100 and would hang the
+ * tab, and nobody prints 850 patients' labels in one go anyway.
+ */
+const MAX_PATIENTS = 50;
+
+const CITY_NAMES: Record<string, string> = {
+  MUM: "Mumbai",
+  DEL: "Delhi",
+  CHN: "Chennai",
+};
+
+const cityName = (code: string) => CITY_NAMES[code] ?? code;
+
+/**
+ * `0001-ETBIC-MUM/2026` + `TS1` -> `0001-ETBIC-MUM/TS1/2026`.
+ *
+ * Split on the last slash rather than an index: the year is the only segment
+ * after it, while the city and serial widths are the NGO's to change.
+ */
+function codeFor(serial: string, suffix: string) {
+  const cut = serial.lastIndexOf("/");
+  return `${serial.slice(0, cut)}/${suffix}/${serial.slice(cut + 1)}`;
+}
+
+/** The leading serial number, for "start at" to mean what it looks like. */
+const serialNumber = (serial: string) => parseInt(serial.slice(0, 4), 10);
+
+interface Sheet {
+  serial: string;
+  used: boolean;
+  tubes: { name: string; code: string; png: string }[];
+}
+
+export function SeriesPrint() {
+  const [stock, setStock] = useState<LabelStock[] | null>(null);
+  const [city, setCity] = useState("");
+  const [pool, setPool] = useState<LabelPool | null>(null);
+  const [start, setStart] = useState("1");
+  const [count, setCount] = useState("10");
+  const [skipUsed, setSkipUsed] = useState(true);
+  const [sheets, setSheets] = useState<Sheet[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const s = await api<LabelStock[]>("/transport/labels/stock");
+        setStock(s);
+        setCity((c) => c || s[0]?.cityCode || "");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not load stock");
+      }
+    })();
+  }, []);
+
+  /** Switching city drops what is on screen: it belongs to the old city. */
+  const pickCity = (next: string) => {
+    setCity(next);
+    setPool(null);
+    setSheets(null);
+  };
+
+  // The pool is one city's whole serial list — 850 at most, and it carries the
+  // used flags, so it is fetched per city rather than per sheet.
+  useEffect(() => {
+    if (!city) return;
+    // Two quick city changes can settle out of order, and the loser would
+    // overwrite the winner with another city's serials.
+    let live = true;
+    void (async () => {
+      try {
+        const next = await api<LabelPool>("/transport/labels/pool", {
+          query: { city },
+        });
+        if (live) setPool(next);
+      } catch (e) {
+        if (live) {
+          setError(e instanceof Error ? e.message : "Could not load that city");
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [city]);
+
+  /** Which serials a sheet would cover, before any QR is drawn. */
+  const selection = useMemo(() => {
+    if (!pool) return [];
+    const from = parseInt(start, 10) || 1;
+    const n = Math.min(Math.max(parseInt(count, 10) || 1, 1), MAX_PATIENTS);
+    return pool.serials
+      .filter((s) => (skipUsed ? !s.used : true))
+      .filter((s) => serialNumber(s.serial) >= from)
+      .slice(0, n);
+  }, [pool, start, count, skipUsed]);
+
+  const render = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSheets(
+        await Promise.all(
+          selection.map(async (s) => ({
+            serial: s.serial,
+            used: s.used,
+            tubes: await Promise.all(
+              TUBES.map(async (t) => {
+                const code = codeFor(s.serial, t.suffix);
+                return {
+                  name: t.name,
+                  code,
+                  // The payload is the code and nothing else — exactly what the
+                  // rider's scanner compares against its cached pool.
+                  png: await toDataURL(code, { width: 256, margin: 1 }),
+                };
+              }),
+            ),
+          })),
+        ),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not draw those labels");
+    } finally {
+      setBusy(false);
+    }
+  }, [selection]);
+
+  const remaining = stock?.find((s) => s.cityCode === city)?.remaining ?? 0;
+
+  return (
+    <div className="space-y-4">
+      {error && <ErrorNote message={error} />}
+
+      <Card className="p-4 print:hidden">
+        <h2 className="text-sm font-semibold text-ink">Print QR stickers</h2>
+        <p className="mt-0.5 mb-3 text-xs text-ink-soft">
+          The NGO&apos;s printed labels carry the code as text only. These are
+          the same codes as a QR, so a rider can scan the tube instead of typing
+          22 characters at the patient&apos;s side.
+        </p>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="City">
+            <Select
+              value={city}
+              onChange={(e) => pickCity(e.target.value)}
+              className="w-40"
+              disabled={!stock}
+            >
+              {(stock ?? []).map((s) => (
+                <option key={s.cityCode} value={s.cityCode}>
+                  {cityName(s.cityCode)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Start at serial">
+            <Input
+              type="number"
+              min="1"
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+              className="w-32"
+            />
+          </Field>
+          <Field label="Patients">
+            <Input
+              type="number"
+              min="1"
+              max={MAX_PATIENTS}
+              value={count}
+              onChange={(e) => setCount(e.target.value)}
+              className="w-28"
+            />
+          </Field>
+          <label className="flex items-center gap-2 pb-2.5 text-sm text-ink-soft">
+            <input
+              type="checkbox"
+              checked={skipUsed}
+              onChange={(e) => setSkipUsed(e.target.checked)}
+              className="size-4 accent-[var(--accent)]"
+            />
+            Skip used
+          </label>
+          <Button
+            onClick={() => void render()}
+            disabled={busy || !selection.length}
+          >
+            {busy ? "Drawing…" : "Generate"}
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => window.print()}
+            disabled={!sheets?.length}
+          >
+            Print
+          </Button>
+        </div>
+
+        <p className="mt-3 text-xs text-ink-soft">
+          {!pool ? (
+            "Loading serials…"
+          ) : selection.length === 0 ? (
+            <span className="text-red-600">
+              No unused serials at or after that number
+              {skipUsed ? " — untick “Skip used” to reprint" : ""}.
+            </span>
+          ) : (
+            <>
+              {selection.length} patients ·{" "}
+              {selection.length * TUBES.length} stickers · from{" "}
+              <span className="font-mono">{selection[0].serial}</span> to{" "}
+              <span className="font-mono">
+                {selection[selection.length - 1].serial}
+              </span>{" "}
+              · {remaining} unused left in {cityName(city)}
+            </>
+          )}
+        </p>
+      </Card>
+
+      {busy && !sheets ? (
+        <div className="flex justify-center py-20">
+          <Spinner className="size-6 text-accent" />
+        </div>
+      ) : (
+        sheets?.map((sheet) => (
+          <div
+            key={sheet.serial}
+            className="rounded-xl border border-line bg-surface p-3 print:break-inside-avoid print:rounded-none print:border-0 print:p-1"
+          >
+            <p className="mb-2 font-mono text-xs font-semibold text-ink">
+              {sheet.serial}
+              {sheet.used && (
+                <span className="ml-2 font-sans text-red-600">
+                  already used
+                </span>
+              )}
+            </p>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 print:grid-cols-6">
+              {sheet.tubes.map((t) => (
+                <div
+                  key={t.code}
+                  className="rounded-lg border border-line p-2 text-center print:break-inside-avoid print:rounded-none"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={t.png} alt={t.code} className="w-full" />
+                  <p className="mt-1 text-[10px] leading-tight text-ink-soft">
+                    {t.name}
+                  </p>
+                  <p className="font-mono text-[9px] leading-tight break-all text-ink">
+                    {t.code}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}

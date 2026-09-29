@@ -182,6 +182,17 @@ export interface LabelStock {
   remaining: number;
 }
 
+/**
+ * One city's serials, as the rider's device caches them. Serials only: the six
+ * tube suffixes are fixed, so every code rebuilds from a serial and the payload
+ * stays a sixth of the size.
+ */
+export interface LabelPool {
+  cityCode: string;
+  updatedAt: string;
+  serials: { serial: string; used: boolean }[];
+}
+
 /** What one import batch did. `added` is 0 when the file was already loaded. */
 export interface LabelImportResult {
   seen: number;
