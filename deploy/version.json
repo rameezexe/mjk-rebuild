@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.6",
+  "latest": "1.0.7",
   "url": "/app/MJK-Transport.apk",
-  "notes": "Scan the NGO's pre-printed tube labels. A patient with several specimens is one scan per tube, all on one screen, and the app checks each label against the issued series even with no signal.",
-  "min": "1.0.6"
+  "notes": "Fixes a collection failing to save at a pickup spot someone had named before. Scanning the NGO's pre-printed tube labels is unchanged: one scan per tube, all on one screen, checked against the issued series even with no signal.",
+  "min": "1.0.7"
 }

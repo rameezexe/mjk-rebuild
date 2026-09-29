@@ -86,13 +86,6 @@ class SampleSaver {
 
     if (!_legDone) {
       final d = draft;
-      // Houses have no geofence. Hospitals without a known location ID have
-      // no coordinates to check against. Only a mapped hospital with a GPS
-      // fix can be properly verified — let the server decide for those.
-      final canVerify = d.pickupKind == 'HOSPITAL' &&
-          d.pickupLocationId != null &&
-          d.fix != null;
-
       await api.post('/transport/samples/$sampleId/legs', body: {
         'stage': 'COLLECT_FROM_POINT',
         if (d.temperatureC != null) 'temperatureC': d.temperatureC,
@@ -103,10 +96,21 @@ class SampleSaver {
           'capturedAt': d.fix!.capturedAt.toUtc().toIso8601String(),
           'isMocked': d.fix!.isMocked,
         },
-        if (d.pickupLocationId != null) 'facilityId': d.pickupLocationId,
         'ackName': data.ackName,
         'ackDesignation': data.ackRelation,
-        'geofenceOverridden': !canVerify,
+        // No facility, so nothing to geofence against, so always an override.
+        //
+        // A collection has no `facilityId` to send. `pickupLocationId` is a
+        // PickupLocation uuid -- a place a rider named once, with no link to
+        // the programme's facility list -- and the leg's `facilityId` is a
+        // Facility `hfid`, an int. Sending the former as the latter failed
+        // validation outright ("facilityId must be an integer number") and
+        // broke every collection at a remembered spot; nothing was verified
+        // by it even in principle. The facility suggestions on the pickup
+        // field do carry an hfid, and wiring one through is what would make
+        // this check real -- until then, claiming otherwise would only turn a
+        // hard error into a silently unverified leg.
+        'geofenceOverridden': true,
       });
       _legDone = true;
     }
