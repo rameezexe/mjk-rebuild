@@ -4,8 +4,20 @@ Written 2026-09-29 after a device test of v1.0.7 surfaced a data-loss bug, follo
 by a static review of the whole write path and the API's authorization.
 
 Everything below was found by reading the code, not by exercising the running
-system. Line numbers are as of commit `572e79a`. **Re-read each cited line before
-changing it** — some of these files move around.
+system. Line numbers were taken at `572e79a` and still resolve except where a
+line is marked otherwise. **Re-read each cited line before changing it** — some
+of these files move around.
+
+**Status at 2026-10-04.** BUG-1 is done (`4691d84`). Everything else on this list
+is untouched. Two changes outside this backlog also landed, both in files cited
+below, which is why some line numbers moved:
+
+- `abccc0e` — admin: printed stickers now carry a group band (shape + word) so a
+  rider can tell the six tubes apart. Live.
+- `bcd9de2` — app: the scanner paces accepted scans and confirms each one, and
+  the scan list shows the same group mark as the sticker. **Not released** —
+  `pubspec.yaml` is still 1.0.7+8 and `deploy/version.json` is untouched, because
+  more app work is queued behind it.
 
 ---
 
@@ -56,11 +68,14 @@ These six are one problem wearing six hats: **a collection exists only in RAM, a
 nothing guards the exits.** Fix in the order given — each makes the next easier to
 verify.
 
-### BUG-1 — No back-navigation guard anywhere
+BUG-1 guarded the exits. The collection still exists only in RAM, so BUG-2 is now
+the whole of the remaining problem.
+
+### BUG-1 — No back-navigation guard anywhere — **DONE `4691d84`**
 
 | | |
 |---|---|
-| **Severity** | P0 — most likely cause of real-world loss |
+| **Severity** | ~~P0 — most likely cause of real-world loss~~ fixed 2026-10-04 |
 | **Symptom** | One accidental edge swipe mid-form discards the entire collection. No confirmation, no recovery. |
 | **Root cause** | There is no `PopScope` in `transport-app/lib/screens/` at all. Verified by grep across the directory; the only `PopScope` in the app is in `core/update_check.dart` for the forced-update dialog. |
 
@@ -68,27 +83,29 @@ Android gesture navigation makes back an edge swipe. The collect form scrolls an
 contains a signature pad that captures drags — accidental triggers are routine, not
 exotic.
 
-**Fix.** Wrap `CollectScreen` and `SampleFormScreen` in `PopScope`:
-- `canPop: false` while `_saving` is true — leaving mid-save is what creates
-  orphaned samples (BUG-3).
-- Otherwise, if anything has been entered, `onPopInvokedWithResult` shows a
-  confirm dialog: *Discard this collection?* / Keep editing / Discard.
-- Nothing entered yet → pop freely, no nag.
+**What shipped.** `showDiscardDialog` in `widgets/common.dart`, and a `PopScope`
+on both collect screens driven by a `_hasWork` getter. An untouched screen still
+pops immediately, keeping the native gesture, so the guard is silent until there
+is something to protect.
 
-Apply the same to the submit flow screens once the collect path is proven.
+The two screens say different things on purpose, because back does not mean the
+same thing on each. `SampleFormScreen` is **pushed**, so step one is still on the
+stack and going back returns to it with the scan, box photo, temperature and form
+pages intact — only what was typed is at stake. `CollectScreen` is reached by
+`pushReplacement` from the scan screen, so leaving it drops the scanned tubes with
+nothing to return to; its dialog mentions the tubes, and only when there are some.
+Overstating the loss on the details screen would train riders to dismiss it.
 
-**Files.** `screens/collect_screen.dart`, `screens/sample_form_screen.dart`.
+Mid-save the gesture is **refused** rather than confirmed, with a snackbar saying
+so — silence would read as a frozen app. Imperative pops bypass `PopScope`, so the
+save path's `popUntil(isFirst)` is unaffected (confirmed against Flutter's own
+`pop_scope.0.dart` example).
 
-**Acceptance.**
-- Back gesture with a partly filled form → confirm dialog appears.
-- Back gesture on an untouched form → pops immediately, no dialog.
-- Back gesture while saving → nothing happens.
-- Confirming discard leaves no orphaned server state (nothing was sent yet).
+**Still open from this item.** The submit-flow screens have no guard yet — the
+plan was always to do them once the collect path was proven, and it now is.
 
-**Effort.** Small — under an hour including manual testing.
-
-**Note.** Do this before BUG-2. It is cheap, it removes the most frequent trigger,
-and it can ship on its own.
+**What it does not fix.** It narrows the window that strands a sample; it does not
+close it. A process death still loses everything, which is BUG-2.
 
 ---
 
@@ -108,6 +125,20 @@ This is not only user-initiated. Android kills backgrounded apps under memory
 pressure, and this app holds several photos in RAM while using the camera. A rider
 who checks WhatsApp for thirty seconds on a low-end handset can return to an empty
 form.
+
+**Verified again 2026-10-04, before starting:**
+- `submit_draft.dart` is **not** a persistence model despite the name — it is a
+  plain in-memory session object, exactly like `CollectDraft`. Do not read it
+  expecting a pattern to copy.
+- There is **no** `WidgetsBindingObserver` or `didChangeAppLifecycleState`
+  anywhere in the app. The lifecycle trigger below is new ground, not a hook into
+  something existing.
+- **`path_provider` is not a dependency.** It has to be added before a draft can
+  be written to disk at all.
+- BUG-1 added a `_hasWork` getter to each collect screen that already enumerates
+  the fields worth saving. They are the natural starting list for what `meta.json`
+  has to serialize — `collect_screen.dart` for step one, `sample_form_screen.dart`
+  for step two.
 
 **Fix — new `core/draft_store.dart`.**
 
@@ -347,7 +378,8 @@ a rider named, `schema.prisma:461`) while the leg's `facilityId` is a `Facility`
 **int** `hfid` (`schema.prisma:135`). The former was being sent as the latter and could
 only ever fail validation. The facility suggestions returned by `/pickup-nearby` do
 carry an `hfid`, but tapping a suggestion fills in the name and discards it
-(`collect_screen.dart:322`), so no correct value could reach the leg.
+(`collect_screen.dart:368` — was :322 before BUG-1), so no correct value could
+reach the leg.
 
 `geofenceOverridden` is now unconditionally `true` for collections.
 
@@ -457,8 +489,8 @@ correctly across app restarts.
 
 ## Suggested order
 
-1. BUG-4 (failures become visible — makes everything else debuggable)
-2. BUG-1 (cheap, removes the most frequent loss trigger)
+1. ~~BUG-1~~ **done** (`4691d84`)
+2. BUG-4 (failures become visible — makes everything else debuggable)
 3. BUG-7 (riders may be blocked at the lab today)
 4. BUG-6 (session expiry window is already open)
 5. BUG-3 (rescues stranded samples, including 9001)
@@ -467,6 +499,7 @@ correctly across app restarts.
 8. SEC-2, SEC-3, SEC-4, SEC-5
 9. OPS-1 … OPS-4
 
-1–4 are individually small and could ship as one release. **5 and 6 should not be
-rushed**, and 6 in particular must not ship without the `adb force-stop` matrix
-above actually executed on hardware.
+2–4 are individually small and could ship as one release, together with the
+scanner and group-mark work already sitting unreleased on `main`. **5 and 6
+should not be rushed**, and 6 in particular must not ship without the
+`adb force-stop` matrix above actually executed on hardware.

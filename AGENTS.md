@@ -91,8 +91,8 @@ updated again.
 
 - **`docs/REMEDIATION-PLAN.md`** — the live bug backlog: BUG-1..7 (collect-flow
   data loss, geofence), SEC-1..6, OPS-1..4, with a suggested order. **Start
-  here.** Line numbers in it are as of `572e79a`; re-read each cited line before
-  changing it.
+  here**, at the status block near the top: it says what is done, what is shipped
+  but unreleased, and which line numbers have moved since they were taken.
 - `docs/qr-label-series.md` — design of the NGO ETBIC label series, and the
   questions still open with the NGO.
 - `deploy/README.md` — original provisioning runbook. Written pre-launch, so
