@@ -26,7 +26,7 @@ anything.
 |---|---|
 | `api/` | NestJS 11 + Prisma. Global prefix `/api`, `ValidationPipe({ whitelist: true, transform: true })`. |
 | `admin-web/` | Next.js 16, **static export**. Served by nginx as files — no server runtime in prod. |
-| `transport-app/` | Flutter 3 courier app. Currently **1.0.7+8**. |
+| `transport-app/` | Flutter 3 courier app. Currently **1.0.8+9**. |
 | `ppsa/` | Flutter patient-provider app, 1.0.0+1. Not in the courier flow. |
 | `deploy/` | Runbook and scripts: `deploy.sh`, `provision.sh`, `rollback.sh`, `mjk-backup.sh`, `nginx.conf`, `version.json`. |
 | `docs/` | Design and remediation docs — see below. |

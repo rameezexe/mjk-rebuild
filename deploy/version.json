@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.7",
+  "latest": "1.0.8",
   "url": "/app/MJK-Transport.apk",
-  "notes": "Fixes a collection failing to save at a pickup spot someone had named before. Scanning the NGO's pre-printed tube labels is unchanged: one scan per tube, all on one screen, checked against the issued series even with no signal.",
+  "notes": "Going back now asks first instead of throwing away a collection you have started. Scanning tubes is steadier: each scan is confirmed on screen, and the list shows which group a tube belongs to, matching the band printed on the sticker.",
   "min": "1.0.7"
 }

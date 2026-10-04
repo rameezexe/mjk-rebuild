@@ -18,9 +18,8 @@ below, which is why some line numbers moved:
 - `abccc0e` — admin: printed stickers now carry a group band (shape + word) so a
   rider can tell the six tubes apart. Live.
 - `bcd9de2` — app: the scanner paces accepted scans and confirms each one, and
-  the scan list shows the same group mark as the sticker. **Not released** —
-  `pubspec.yaml` is still 1.0.7+8 and `deploy/version.json` is untouched, because
-  more app work is queued behind it.
+  the scan list shows the same group mark as the sticker. **Released** in 1.0.8+9
+  on 2026-10-04, together with BUG-1's guard.
 
 ---
 
@@ -57,7 +56,11 @@ data — read `node_modules/next/dist/docs/` before writing admin code.
 `flutter build apk --release --dart-define=API_BASE=https://52-66-64-79.nip.io/api`,
 rsync the APK to `/srv/mjk/downloads/` (versioned copy first, then
 `MJK-Transport.apk`), then `deploy/version.json` **last**. Verify with the sha256.
-Current release: **1.0.7+8**, `min` forced to 1.0.7.
+Current release: **1.0.8+9**, `min` forced to 1.0.7 — so 1.0.8 is an *optional*
+prompt and a rider mid-round keeps their "Later". 1.0.8 shipped `bcd9de2` (scanner
+pacing, tube group on screen) and `4691d84` (BUG-1's back-navigation guard). It was
+**not exercised on a device before release**: `flutter analyze` was clean and the
+signature was checked against `~/.android/debug.keystore`, nothing more.
 
 **Signing.** Release APKs are signed with `~/.android/debug.keystore` on the owner's
 Mac (`android/app/build.gradle.kts:36`). That file exists in one place only. Losing
