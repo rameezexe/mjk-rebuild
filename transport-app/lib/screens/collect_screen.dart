@@ -181,6 +181,43 @@ class _CollectScreenState extends State<CollectScreen> {
     return null;
   }
 
+  /// Whether leaving now would throw away work the rider has already done.
+  ///
+  /// The scanned tubes count. They arrived with this screen rather than being
+  /// entered on it, but the scan screen replaced itself on the way here, so
+  /// backing out drops them and there is nothing to return to.
+  ///
+  /// [_pickupKind] and [_consentBy] start null, so either being set is a real
+  /// choice the rider made rather than a default sitting there.
+  bool get _hasWork =>
+      widget.labelCodes.isNotEmpty ||
+      _boxPhoto != null ||
+      _formPages.isNotEmpty ||
+      _pickupKind != null ||
+      _consentBy != null ||
+      _pickupLocationId != null ||
+      _pickupName.text.trim().isNotEmpty ||
+      _temperature.text.trim().isNotEmpty;
+
+  /// Confirms a back gesture that would discard the collection.
+  ///
+  /// Android puts back on an edge swipe, this screen scrolls, and the next one
+  /// holds a signature pad that captures drags — a stray trigger is routine
+  /// rather than exotic, and until there is a draft on disk it costs the rider
+  /// everything they have gathered.
+  Future<void> _confirmLeave(bool didPop) async {
+    if (didPop) return;
+    final leave = await showDiscardDialog(
+      context,
+      title: 'Discard this collection?',
+      message: widget.labelCodes.isEmpty
+          ? 'Everything on this screen will be lost.'
+          : 'The tubes you scanned and everything on this screen will be lost.',
+      discardLabel: 'Discard',
+    );
+    if (leave && mounted) Navigator.of(context).pop();
+  }
+
   void _continue() {
     if (!_form.currentState!.validate()) return;
     final blocker = _blocker;
@@ -213,6 +250,15 @@ class _CollectScreenState extends State<CollectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_hasWork,
+      onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
+      child: _scaffold(context),
+    );
+  }
+
+  /// Split out so [build] can wrap it without re-indenting the whole screen.
+  Widget _scaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Collect sample')),
       bottomNavigationBar: SafeArea(

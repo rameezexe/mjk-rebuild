@@ -292,8 +292,72 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
     return _signature.toPngBytes();
   }
 
+  /// Whether anything has been entered on *this* screen.
+  ///
+  /// Step one is still on the stack behind this one, so going back returns to
+  /// it with the scan, box photo, temperature and form pages intact. Only what
+  /// is typed here is at stake, which is why this does not look at the draft.
+  ///
+  /// [_patientType] defaults to PUBLIC and the city and district are filled in
+  /// by [_loadGeography], so none of the three means the rider did anything.
+  bool get _hasWork =>
+      _annexure != null ||
+      _sex != null ||
+      _treatmentUnit != null ||
+      _irlLabId != null ||
+      _ackRelation != null ||
+      _specimens.isNotEmpty ||
+      _signature.isNotEmpty ||
+      [
+        _name,
+        _ageYears,
+        _ageMonths,
+        _nikshayId,
+        _projectId,
+        _fatherName,
+        _fatherMobile,
+        _motherName,
+        _motherMobile,
+        _guardianName,
+        _guardianMobile,
+        _specimenOther,
+      ].any((c) => c.text.trim().isNotEmpty);
+
+  /// Confirms a back gesture, and refuses one outright mid-save.
+  ///
+  /// Leaving while [_saving] is what strands a sample with no collect leg:
+  /// creating the sample and recording its leg are two calls, and the saver's
+  /// place between them lives only in memory. That is how
+  /// `9001-ETBIC-TST/2026` became unreachable from both ends, so the gesture is
+  /// refused rather than confirmed — but it says so, because a back swipe that
+  /// silently does nothing reads as a frozen app.
+  Future<void> _confirmLeave(bool didPop) async {
+    if (didPop) return;
+    if (_saving) {
+      await showMessage(context, 'Saving — please wait.');
+      return;
+    }
+    final leave = await showDiscardDialog(
+      context,
+      title: 'Go back to step one?',
+      message: 'The details entered here will be lost. The scan, box photo '
+          'and form pages are kept.',
+      discardLabel: 'Go back',
+    );
+    if (leave && mounted) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving && !_hasWork,
+      onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
+      child: _scaffold(context),
+    );
+  }
+
+  /// Split out so [build] can wrap it without re-indenting the whole screen.
+  Widget _scaffold(BuildContext context) {
     final labs = _city?.labs ?? const <IrlLabOption>[];
     final units = _district?.units ?? const <String>[];
     // Never hand the dropdown a value it has no item for — that trips an
