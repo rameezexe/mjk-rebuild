@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
@@ -30,12 +31,31 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
+  /// Quiet beat after a tube is taken, during which nothing is read at all.
+  ///
+  /// This is what paces the rider. One sweep of the camera across a box of
+  /// tubes used to stack several of them in under a second — faster than
+  /// anyone can look up and see what landed — so now a tube is taken,
+  /// announced, and the scanner deliberately goes deaf for a moment.
+  ///
+  /// Tunable on purpose: this is a feel, and the right number comes from a
+  /// phone in a rider's hand, not from reasoning about it here.
+  static const _acceptCooldown = Duration(seconds: 2);
+
   /// Deliberately `normal` and not `noDuplicates`.
   ///
   /// `noDuplicates` suppresses a code until a *different* one is seen, which
   /// breaks removing a tube and scanning it again — the camera would simply
   /// ignore the label and look broken. `normal` throttles by time instead, and
   /// duplicates are rejected here where the scan list knows what it holds.
+  ///
+  /// `detectionTimeoutMs` is **not** the knob for slowing scanning down, which
+  /// its name rather invites you to believe. On Android it gates *frame
+  /// analysis* and is re-armed on every analysed frame whether a barcode was in
+  /// it or not (`MobileScanner.kt`, `scannerTimeout`), so raising it makes the
+  /// camera *look* less often: a rider lining a small sticker up on a curved
+  /// tube would hold still through a dead second per attempt. Acquisition stays
+  /// quick here and [_acceptCooldown] does the pacing instead.
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     detectionTimeoutMs: 400,
@@ -60,8 +80,38 @@ class _ScanScreenState extends State<ScanScreen> {
     return repeat;
   }
 
+  /// When the last tube was taken, and the timer that ends the quiet beat.
+  DateTime? _acceptedAt;
+  Timer? _cooldownTimer;
+
+  bool get _coolingDown {
+    final at = _acceptedAt;
+    return at != null && DateTime.now().difference(at) < _acceptCooldown;
+  }
+
+  /// Takes a tube into the list, tells the rider, and goes quiet for a beat.
+  ///
+  /// Every accepted scan comes through here. Success used to be the one outcome
+  /// that said nothing at all — every rejection called [_say], while a tube
+  /// that landed did so silently — so a rider had no way to tell a read from a
+  /// miss without looking away from the tubes in their hand.
+  void _accept(EtbicLabel tube, {String? note}) {
+    // Felt, not just seen: the phone is held out over a box and the rider is
+    // looking at the tube, not at the screen.
+    HapticFeedback.mediumImpact();
+    _acceptedAt = DateTime.now();
+    _cooldownTimer?.cancel();
+    // Rebuild when the beat ends, so the frame stops showing the hold.
+    _cooldownTimer = Timer(_acceptCooldown, () {
+      if (mounted) setState(() {});
+    });
+    setState(() => _scanned.add(tube));
+    _say(note ?? 'Added — ${_tubeName(tube)}. ${_scanned.length} scanned.');
+  }
+
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -74,6 +124,10 @@ class _ScanScreenState extends State<ScanScreen> {
 
   Future<void> _handle(String rawCode) async {
     if (_handling) return;
+    // A tube was just taken and announced. Ignore the scene entirely for the
+    // beat that follows, so one sweep across the box cannot stack a second tube
+    // before the rider has registered the first.
+    if (_coolingDown) return;
 
     // Reject anything that is not one of ours before going near the network.
     // The scanner reads whatever is in front of it — a parcel barcode, a UPI
@@ -138,7 +192,7 @@ class _ScanScreenState extends State<ScanScreen> {
       return;
     }
 
-    setState(() => _scanned.add(tube));
+    _accept(tube);
   }
 
   /// Opens the existing run for this identity, or starts a new collection.
@@ -182,10 +236,8 @@ class _ScanScreenState extends State<ScanScreen> {
         }
         // New patient. Keep the tube and stay here so the rider can scan the
         // rest of the set before filling anything in.
-        setState(() {
-          _scanned.add(first.first);
-          _handling = false;
-        });
+        setState(() => _handling = false);
+        _accept(first.first);
         await _controller.start();
       } else if (e.statusCode == 0 && first.isNotEmpty) {
         // Unreachable, but the cached pool can stand in. If it issued this
@@ -230,11 +282,12 @@ class _ScanScreenState extends State<ScanScreen> {
       await _resumeScanning();
       return;
     }
-    _say('Working offline — this will be saved when you have signal.');
-    setState(() {
-      _scanned.add(tube);
-      _handling = false;
-    });
+    setState(() => _handling = false);
+    _accept(
+      tube,
+      note: 'Added — ${_tubeName(tube)}. Working offline — this will be saved '
+          'when you have signal.',
+    );
     await _controller.start();
   }
 
@@ -253,11 +306,28 @@ class _ScanScreenState extends State<ScanScreen> {
         final k => k,
       };
 
+  /// The sticker's group mark, or a plain tick for a tube that has no group.
+  ///
+  /// Nothing in the ETBIC series is ungrouped, so the fallback is for a kind the
+  /// NGO adds later: a new suffix should show up as an unmarked row rather than
+  /// crash a rider mid-collection.
+  Widget _leadingFor(EtbicLabel label) {
+    final group = groupForSpecimen(label.specimenKind);
+    if (group == null) {
+      return const Icon(Icons.check_circle,
+          color: Colors.lightGreenAccent, size: 18);
+    }
+    return _GroupMark(group);
+  }
+
   void _remove(EtbicLabel label) {
-    // Clear the repeat-read guard so the rider can scan this same tube straight
-    // back in. Removing one is usually the prelude to re-scanning it.
+    // Clear the repeat-read guard and the quiet beat so the rider can scan this
+    // same tube straight back in. Removing one is usually the prelude to
+    // re-scanning it, and being held off afterwards would read as a fault.
     _lastSeen = null;
     _lastSeenAt = null;
+    _acceptedAt = null;
+    _cooldownTimer?.cancel();
     setState(() => _scanned.remove(label));
   }
 
@@ -348,8 +418,7 @@ class _ScanScreenState extends State<ScanScreen> {
                   ListTile(
                     dense: true,
                     visualDensity: VisualDensity.compact,
-                    leading: const Icon(Icons.check_circle,
-                        color: Colors.lightGreenAccent, size: 18),
+                    leading: _leadingFor(l),
                     title: Text(
                       _tubeName(l),
                       style: const TextStyle(color: Colors.white, fontSize: 13),
@@ -395,15 +464,31 @@ class _ScanScreenState extends State<ScanScreen> {
               if (code != null && code.isNotEmpty) _handle(code);
             },
           ),
-          // Aiming frame
+          // Aiming frame. Goes green and shows a tick for the beat after a
+          // tube is taken: the pause is deliberate, and with nothing on screen
+          // to account for it a rider already aiming at the next tube would
+          // read the silence as a scanner that had stopped working.
           Center(
             child: Container(
               width: 240,
               height: 240,
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.white70, width: 2),
+                border: Border.all(
+                  color:
+                      _coolingDown ? Colors.lightGreenAccent : Colors.white70,
+                  width: _coolingDown ? 4 : 2,
+                ),
                 borderRadius: BorderRadius.circular(16),
               ),
+              child: _coolingDown
+                  ? const Center(
+                      child: Icon(
+                        Icons.check_circle,
+                        color: Colors.lightGreenAccent,
+                        size: 64,
+                      ),
+                    )
+                  : null,
             ),
           ),
           if (_handling)
@@ -455,4 +540,82 @@ class _ScanScreenState extends State<ScanScreen> {
       ),
     );
   }
+}
+
+/// The sticker's group mark, drawn to match the band the admin panel prints.
+///
+/// A `CustomPainter` rather than `●▲■◆` in a `Text`: the rider's whole job here
+/// is to see that the shape on screen is the shape in their hand, and that only
+/// holds if both are the same geometry — not whichever glyphs a cheap handset's
+/// font happens to carry, or a tofu box if it carries none.
+///
+/// Black on white, like the paper, rather than themed to the app.
+class _GroupMark extends StatelessWidget {
+  const _GroupMark(this.group);
+
+  /// Matches the scan list's row height; the tick it replaced was 18.
+  static const _size = 22.0;
+
+  final TubeGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: _size,
+      height: _size,
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(3),
+        border: Border.all(color: Colors.white30),
+      ),
+      child: CustomPaint(painter: _GroupMarkPainter(group)),
+    );
+  }
+}
+
+class _GroupMarkPainter extends CustomPainter {
+  const _GroupMarkPainter(this.group);
+
+  final TubeGroup group;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fill = Paint()..color = Colors.white;
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width * 0.29;
+
+    switch (group) {
+      case TubeGroup.stool:
+        canvas.drawCircle(c, r, fill);
+      case TubeGroup.swab12:
+        // Sat slightly low so the triangle reads as centred rather than
+        // top-heavy, which is how an exact bounding box makes one look.
+        canvas.drawPath(
+          Path()
+            ..moveTo(c.dx, c.dy - r * 1.1)
+            ..lineTo(c.dx + r * 1.1, c.dy + r * 0.82)
+            ..lineTo(c.dx - r * 1.1, c.dy + r * 0.82)
+            ..close(),
+          fill,
+        );
+      case TubeGroup.swab34:
+        canvas.drawRect(
+          Rect.fromCenter(center: c, width: r * 1.85, height: r * 1.85),
+          fill,
+        );
+      case TubeGroup.sputum:
+        canvas.drawPath(
+          Path()
+            ..moveTo(c.dx, c.dy - r * 1.25)
+            ..lineTo(c.dx + r * 1.25, c.dy)
+            ..lineTo(c.dx, c.dy + r * 1.25)
+            ..lineTo(c.dx - r * 1.25, c.dy)
+            ..close(),
+          fill,
+        );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GroupMarkPainter old) => old.group != group;
 }
