@@ -8,8 +8,11 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-10-04.** BUG-1 is done (`4691d84`). Everything else on this list
-is untouched. Two changes outside this backlog also landed, both in files cited
+**Status at 2026-10-04.** BUG-1 is done (`4691d84`). **BUG-2 is designed and ruled
+but not built** — the owner's four decisions are recorded in its section, along with
+three correctness findings from re-reading the code, and the line numbers in its edit
+table were verified that day. No app code has changed for it. Everything else on this
+list is untouched. Two changes outside this backlog also landed, both in files cited
 below, which is why some line numbers moved:
 
 - `abccc0e` — admin: printed stickers now carry a group band (shape + word) so a
@@ -145,7 +148,8 @@ form.
 *Storage layout*, under `<appDocumentsDirectory>/collect-draft/`:
 - `meta.json` — serialized `CollectDraft` + all `SampleFormData` fields + scanned
   label codes + `schemaVersion` + `startedAt`
-- photo files alongside: `annexure.jpg`, `box.jpg`, `form-0.jpg`…, `signature.png`
+- photo files alongside: `annexure.jpg`, `box.jpg`, `form-0.jpg`…
+  (the signature is **not** a file — see finding 3 below)
 
 Photos go to disk as files, referenced by path. They are the bulk of the payload
 and the reason an in-memory draft dies.
@@ -154,9 +158,10 @@ and the reason an in-memory draft dies.
 on sign-out. A 401 mid-collection would erase the draft at the exact moment it
 matters most.
 
-*Also persist the saver's progress* — `SampleSaver._sampleId` and `_legDone`. This
-is what makes BUG-3 self-healing going forward: resume **continues** an interrupted
-save rather than creating a second sample.
+*Also persist the saver's progress* — `SampleSaver._sampleId`, `_legDone` **and
+`_uploaded`**. This is what makes BUG-3 self-healing going forward: resume
+**continues** an interrupted save rather than creating a second sample. `_uploaded`
+is not optional; finding 1 below says why.
 
 *Write triggers*, all three needed:
 1. After each photo capture and each step transition — cheap, natural checkpoints.
@@ -170,15 +175,77 @@ collection — 9001-ETBIC-TST/2026, started 21:42"* — with **Resume** and **Di
 
 *Cleared* on successful save.
 
-**Decisions needed from the owner before building:**
-- **Sign-out with a draft open.** The draft is patient PII on disk. Suggested: keep
-  it across a 401 auto-sign-out (rider is mid-collection), but on an *explicit*
-  sign-out, warn and ask. Needs a ruling.
-- **App upgrade with a draft open.** `schemaVersion` mismatch → discard with a clear
-  message rather than crash on a changed shape.
-- **Stale drafts.** Prompt to discard after ~48 hours.
-- **One draft at a time.** Starting a new collection with a draft open should prompt,
-  not silently overwrite.
+**Decisions — ruled by the owner 2026-10-04. Build to these.**
+- **Sign-out with a draft open.** The draft survives a 401 auto-sign-out — the rider
+  is mid-collection and did not choose to leave. An *explicit* sign-out warns and
+  asks; discarding patient PII is the rider's choice, never a side effect. The 401
+  path in `core/auth.dart` is left alone.
+- **App upgrade with a draft open.** `schemaVersion` mismatch → discard with a plain
+  message. Never try to migrate a shape.
+- **Stale drafts.** Past 48 hours the resume card offers Discard first and shows the
+  age.
+- **One draft at a time.** Starting a new collection with a draft open prompts.
+
+**Three findings from reading the code on 2026-10-04, before building. Each is a
+correctness problem, not a preference.**
+
+*1. The saver's resume state must include `_uploaded`, not just `_sampleId` and
+`_legDone`.* Form photos **accumulate** server-side rather than replace:
+`api/src/transport/samples.service.ts:1164-1172` pushes onto `formPhotoKeys` and
+throws past `FORM_PAGES_MAX` (5). So a resume that re-uploads duplicates the pages
+already there, and past the cap fails outright with a message about page count that
+has nothing to do with anything the rider did. Without `_uploaded` on disk, the
+acceptance test below ("resume **completes** the existing sample") cannot pass. The
+other slots (`annexure`, `box`, `signature`) assign rather than push, so re-uploading
+them is idempotent in the database — it only orphans the previous S3 object. Persist
+them anyway: it saves a rider on 2G from re-sending megabytes.
+
+Shape: a `SampleSaver.resume({sampleId, legDone, uploaded, onProgress})` constructor,
+with `onProgress` firing after `_createSample`, after the leg, and after each `_put`,
+so the draft on disk never lags the server by more than one step.
+
+*2. Restoring city/district offline will crash.* `_loadGeography`
+(`sample_form_screen.dart:146-158`) swallows `ApiException`, so with no signal
+`_cities` stays empty. Assigning a restored `_city` whose object is not in `items`
+makes `DropdownButtonFormField` assert — a crash on resume, in exactly the no-signal
+conditions this whole feature exists for. Persist the selected city's and district's
+full JSON subtree, seed `_cities` from it synchronously on resume, then let the fetch
+replace it and re-match by `id`. Note also that `_city` and `_district` are **absent**
+from the step-two `_hasWork` getter: that getter is a starting point for what to
+serialize, not the whole set.
+
+*3. Persist the signature as stroke points, not a PNG.* The signature only becomes
+bytes at save time, in `_buildSignatureImage()`. `signature: 6.4.0` exposes
+`controller.points` and a `points` setter over `Point(Offset, PointType, pressure)`,
+so `[{x, y, t, p}]` is a few KB, restores into a live editable pad, and avoids
+rasterizing on every checkpoint.
+
+*Identity fields.* `qrCode` and `labelCodes` arrive as `CollectScreen` widget
+arguments from `scan_screen.dart:337-339`, not as screen state. `meta.json` must
+carry them explicitly or a resumed draft has no patient.
+
+*Photo write discipline.* Photos are ~1600px JPEG at q82 (`core/photos.dart:96-99`),
+so up to 7 of them is 2–3.5 MB. Write each file **once at capture** and let the
+checkpoints rewrite only `meta.json`. Rewriting the payload on every debounce would
+stall the UI at the moment the OS is about to kill the process.
+
+**Edit sites** (verified to resolve 2026-10-04):
+
+| File | Change |
+|---|---|
+| `pubspec.yaml` | add `path_provider` (absent; `sqflite` + `path` are present but the database dir is the wrong home for drafts) |
+| `core/draft_store.dart` | new |
+| `core/collect_draft.dart` | `toJson`/`fromJson`; a path-backed `UploadFile` variant |
+| `core/location.dart` | `Fix.fromJson` (`toJson` already exists at :27) |
+| `core/sample_saver.dart` | `SampleSaver.resume`, `onProgress`; `SampleFormData` ser/de |
+| `screens/collect_screen.dart` | observer; checkpoint at `_captureBox:130`, `_captureFormPage:159`, `_continue:221`; 2 s debounce on both controllers |
+| `screens/sample_form_screen.dart` | observer + debounce; rehydrate in `initState:112`; `clear()` after the save at :278 |
+| `screens/home_screen.dart` | resume card in the `ListView` at :136, above the tracking banner; check in `_load:43` |
+| `screens/scan_screen.dart` | "draft already open" prompt in `_continue:333` |
+| `core/auth.dart` | explicit-sign-out warning only |
+
+Two commits: store plus serialization first, screen wiring second, so the first is
+reviewable alone.
 
 **Acceptance — test each with `adb shell am force-stop in.mjkngo.mjk_transport`:**
 - Kill after scanning tubes → resume restores the tubes.
@@ -187,8 +254,12 @@ collection — 9001-ETBIC-TST/2026, started 21:42"* — with **Resume** and **Di
 - Kill after Save started but before it finished → resume **completes** the existing
   sample; it does not create a second one. Verify in the admin panel that exactly one
   sample exists.
+- Kill after 2 of 4 form pages uploaded → resume, then confirm the admin panel shows
+  **4** pages, not 6. This is finding 1.
+- Kill mid-form in airplane mode, resume still offline → the form opens with the city
+  and district intact and does not crash. This is finding 2.
 - Airplane mode throughout → draft survives.
-- Sign out and back in → behaves per the ruling above.
+- Sign out and back in → behaves per the rulings above.
 - Successful save → draft directory is empty.
 
 **Effort.** Largest item here. Plan a dedicated session: a few hundred lines plus a
