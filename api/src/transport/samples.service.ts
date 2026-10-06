@@ -22,6 +22,7 @@ import type { Prisma } from '../../generated/prisma/client';
 import type { SampleStage, SampleStatus } from '../../generated/prisma/enums';
 import type {
   CreateSampleDto,
+  OpenRoundDto,
   RecordLegDto,
   SampleQueryDto,
 } from './dto/sample.dto';
@@ -101,6 +102,20 @@ const SAMPLE_INCLUDE = {
   testType: { select: { id: true, name: true } },
   courier: { select: { id: true, name: true } },
   legs: { orderBy: { occurredAt: 'asc' } },
+  // Which tubes of the sheet this patient has given, and on which trip. The
+  // sample's flat `specimenKinds` says *what* was collected but not *when*, and
+  // the app needs the difference to offer the tubes that are still unused.
+  labels: {
+    select: {
+      code: true,
+      specimenKind: true,
+      round: true,
+      claimedAt: true,
+      claimedById: true,
+      claimedBy: { select: { id: true, name: true } },
+    },
+    orderBy: { code: 'asc' },
+  },
 } satisfies Prisma.SampleInclude;
 
 @Injectable()
@@ -135,8 +150,11 @@ export class SamplesService {
   async list(q: SampleQueryDto, actor: Actor) {
     const where: Prisma.SampleWhereInput = {};
 
-    // Couriers see their own runs; admins see everything.
-    if (actor.role !== 'ADMIN') where.courierId = actor.id;
+    // Couriers see their own runs -- including patients whose later rounds they
+    // ran but whose first collection was someone else's. Kept in AND because
+    // `where.OR` below belongs to the search box; one OR would swallow the other.
+    const scope = this.courierScope(actor);
+    if (scope.length) where.AND = scope;
     if (q.status) where.status = q.status as SampleStatus;
     if (q.district)
       where.district = { equals: q.district, mode: 'insensitive' };
@@ -233,7 +251,7 @@ export class SamplesService {
   /** Counts behind the four home-screen tiles. */
   async queueCounts(actor: Actor) {
     const scope: Prisma.SampleWhereInput =
-      actor.role === 'ADMIN' ? {} : { courierId: actor.id };
+      actor.role === 'ADMIN' ? {} : { AND: this.courierScope(actor) };
 
     const [collected, atLab, completed] = await Promise.all([
       this.prisma.sample.count({ where: { ...scope, status: 'COLLECTED' } }),
@@ -268,16 +286,19 @@ export class SamplesService {
     const rows = await this.prisma.sample.findMany({
       where: {
         status: 'COLLECTED',
-        ...(actor.role === 'ADMIN' ? {} : { courierId: actor.id }),
+        ...(actor.role === 'ADMIN' ? {} : { AND: this.courierScope(actor) }),
       },
       select: {
         id: true,
         qrCode: true,
         collectionPoint: { select: { name: true } },
+        // Newest first: a patient on their second round was picked up again
+        // today, and "how long in the bag" is about that trip, not the one
+        // finished a fortnight ago.
         legs: {
           where: { stage: 'COLLECT_FROM_POINT' },
           select: { occurredAt: true },
-          orderBy: { occurredAt: 'asc' },
+          orderBy: { occurredAt: 'desc' },
           take: 1,
         },
       },
@@ -344,7 +365,7 @@ export class SamplesService {
       include: SAMPLE_INCLUDE,
     });
     if (!sample) throw new NotFoundException('Sample not found');
-    this.assertOwnership(sample.courierId, actor);
+    this.assertAccess(sample, actor);
     return sample;
   }
 
@@ -368,7 +389,18 @@ export class SamplesService {
       include: SAMPLE_INCLUDE,
     });
     if (!sample) throw new NotFoundException('No sample with that QR code');
-    this.assertOwnership(sample.courierId, actor);
+
+    // A rider holding an uncollected tube of this patient's sheet is the rider
+    // sent to collect it, even if someone else ran every previous trip. Without
+    // this they cannot reach the patient at all and the second collection is
+    // impossible. An already-claimed tube proves nothing -- the label has been
+    // on a box through a lab -- so that still falls through to the normal check.
+    const holdsFreshTube =
+      tube != null &&
+      (await this.prisma.sampleLabel.count({
+        where: { code: tube.code, serial: sample.qrCode, sampleId: null },
+      })) > 0;
+    if (!holdsFreshTube) this.assertAccess(sample, actor);
     return sample;
   }
 
@@ -967,7 +999,12 @@ export class SamplesService {
           // would be filed under the other's name.
           const { count } = await tx.sampleLabel.updateMany({
             where: { code: { in: scanned.codes }, sampleId: null },
-            data: { sampleId: created.id, claimedAt: new Date() },
+            data: {
+              sampleId: created.id,
+              claimedAt: new Date(),
+              round: 1,
+              claimedById: actor.id,
+            },
           });
           if (count !== scanned.codes.length) {
             throw new ConflictException(
@@ -1002,18 +1039,174 @@ export class SamplesService {
   }
 
   /**
+   * Start a later collection trip for a patient already in the system.
+   *
+   * A patient's sheet holds six tubes and they are not all filled on one visit:
+   * stool today, a tongue swab when the programme asks for one a fortnight
+   * later. That second tube is a separate journey -- its own pickup, cold-chain
+   * reading and lab handover -- but it belongs to the **same patient record**,
+   * extending the list rather than starting a parallel one.
+   *
+   * Deliberately not part of `create()`. The patient's details were captured on
+   * the first visit and are not asked for again in front of the family, so there
+   * is no `CreateSampleDto` to send; overloading creation would mean the server
+   * deciding which of forty submitted fields to ignore.
+   *
+   * The tube labels do all the work here: `specimenKinds` grows from what was
+   * scanned, so a mismatch between what the rider ticked and what they are
+   * holding stays structurally impossible.
+   */
+  async openRound(sampleId: string, dto: OpenRoundDto, actor: Actor) {
+    const sample = await this.prisma.sample.findUnique({
+      where: { id: sampleId },
+      include: {
+        legs: { select: { stage: true, round: true, courierId: true } },
+        labels: { select: { code: true, round: true } },
+      },
+    });
+    if (!sample) throw new NotFoundException('Sample not found');
+
+    // Deliberately **not** `assertAccess`. A later tube is collected by whoever
+    // is on shift, who may never have met this patient -- gating on prior
+    // involvement would refuse the very rider the trip was assigned to. What
+    // authorises them is the sheet in their hand: the labels must be unclaimed
+    // tubes of this patient's serial, which `resolveEtbicLabels` and the claim
+    // guard below both enforce. A rider cannot open a patient they are not
+    // holding a fresh tube for, so this is possession, not an open door.
+
+    // Only the NGO series has a sheet of six to come back to. An MJK code is one
+    // tube and nothing else was ever printed alongside it.
+    if (!isEtbicSerial(sample.qrCode)) {
+      throw new BadRequestException(
+        'This patient was recorded with a legacy MJK label, which has no second tube to collect',
+      );
+    }
+
+    // One trip at a time. Opening a new round while the last tube is still in a
+    // bag would leave two rounds both expecting a handover at the lab, and the
+    // rider's screen can only show them one.
+    const open = STAGE_ORDER.filter(
+      (stage) =>
+        !sample.legs.some(
+          (l) => l.round === sample.currentRound && l.stage === stage,
+        ),
+    );
+    if (open.length) {
+      throw new ConflictException(
+        `Finish the collection already in progress first — "${open[0]
+          .replaceAll('_', ' ')
+          .toLowerCase()}" is still to be recorded`,
+      );
+    }
+
+    const scanned = await this.resolveEtbicLabels(
+      dto.labelCodes,
+      sample.city ?? undefined,
+    );
+
+    // The serial is the patient. A different one means the rider has picked up
+    // another child's sheet, which is the one mistake that must never be
+    // absorbed quietly.
+    if (scanned.serial !== sample.qrCode) {
+      throw new BadRequestException(
+        'Those labels belong to a different patient — check the serial matches',
+      );
+    }
+
+    // Looked up for the message only; the claim below is what actually decides.
+    // Worth the extra query: "you already collected the stool on trip 1" and
+    // "that tube is on another child's record" need very different reactions
+    // from the rider, and a single count mismatch cannot tell them apart.
+    const taken = sample.labels.filter((l) => scanned.codes.includes(l.code));
+    if (taken.length) {
+      throw new ConflictException(
+        `Already collected for this patient: ${taken
+          .map((l) => `${l.code} (trip ${l.round ?? 1})`)
+          .join(', ')}`,
+      );
+    }
+
+    const round = sample.currentRound + 1;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // The same guard the first collection uses, and for the same reason: a
+      // duplicate print or a sticker peeled off one tube and stuck on another
+      // must not file one child's results under a second child's name.
+      const { count } = await tx.sampleLabel.updateMany({
+        where: { code: { in: scanned.codes }, sampleId: null },
+        data: { sampleId, claimedAt: new Date(), round, claimedById: actor.id },
+      });
+      if (count !== scanned.codes.length) {
+        throw new ConflictException(
+          'One of those labels has already been used for another sample',
+        );
+      }
+
+      await tx.sample.update({
+        where: { id: sampleId },
+        data: {
+          currentRound: round,
+          // Union, not replace: the list is everything this patient has given
+          // across every trip.
+          specimenKinds: [
+            ...new Set([...sample.specimenKinds, ...scanned.specimenKinds]),
+          ],
+        },
+      });
+
+      return tx.sample.findUniqueOrThrow({
+        where: { id: sampleId },
+        include: SAMPLE_INCLUDE,
+      });
+    });
+
+    await this.audit(actor.id, 'sample.round.open', sampleId, {
+      round,
+      codes: scanned.codes,
+      specimenKinds: scanned.specimenKinds,
+    });
+    return updated;
+  }
+
+  /**
    * Record one stage. Stages must happen in order — accepting them out of order
    * would corrupt both the status and the kilometre totals used for invoicing.
    */
   async recordLeg(sampleId: string, dto: RecordLegDto, actor: Actor) {
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
-      include: { legs: { select: { stage: true } } },
+      include: {
+        legs: { select: { stage: true, round: true, courierId: true } },
+        labels: { select: { claimedById: true } },
+      },
     });
     if (!sample) throw new NotFoundException('Sample not found');
-    this.assertOwnership(sample.courierId, actor);
+    this.assertAccess(sample, actor);
 
-    const done = new Set(sample.legs.map((l) => l.stage));
+    // Legs are recorded against the trip the sample is currently on. Earlier
+    // rounds are finished history: their stages must not block this one, and
+    // this one must not reopen them.
+    const round = sample.currentRound;
+    const thisRound = sample.legs.filter((l) => l.round === round);
+
+    // A later round is collected by whoever is on shift, but once someone has
+    // picked the tube up it is in *their* bag -- the handover at the lab has to
+    // be recorded by the same rider.
+    const holder = thisRound.find(
+      (l) => l.stage === 'COLLECT_FROM_POINT',
+    )?.courierId;
+    if (
+      actor.role !== 'ADMIN' &&
+      holder != null &&
+      holder !== actor.id &&
+      dto.stage !== 'COLLECT_FROM_POINT'
+    ) {
+      throw new ForbiddenException(
+        'Another courier collected this round — it is in their bag',
+      );
+    }
+
+    const done = new Set(thisRound.map((l) => l.stage));
     if (done.has(dto.stage)) {
       throw new ConflictException('That stage is already recorded');
     }
@@ -1062,6 +1255,7 @@ export class SamplesService {
       data: {
         sampleId,
         stage: dto.stage,
+        round,
         facilityId: dto.facilityId,
         courierId: actor.id,
         temperatureC: dto.temperatureC,
@@ -1119,6 +1313,7 @@ export class SamplesService {
       `sample.leg.${dto.stage.toLowerCase()}`,
       sampleId,
       {
+        round,
         temperatureC: dto.temperatureC,
         locationCheck: verdict.check,
         distanceM: verdict.distanceM,
@@ -1179,8 +1374,13 @@ export class SamplesService {
       if (!stage) {
         throw new BadRequestException('stage is required for this photo');
       }
-      const leg = await this.prisma.sampleLeg.findUnique({
-        where: { sampleId_stage: { sampleId, stage } },
+      // The newest round's leg: photos are uploaded immediately after the leg
+      // is recorded, so the trip in progress is the one being photographed. An
+      // earlier round's evidence is finished and must not be overwritten by a
+      // later visit's box photo.
+      const leg = await this.prisma.sampleLeg.findFirst({
+        where: { sampleId, stage },
+        orderBy: { round: 'desc' },
       });
       if (!leg) throw new BadRequestException('Record that stage first');
 
@@ -1223,6 +1423,48 @@ export class SamplesService {
       }
     }
     return result;
+  }
+
+  /**
+   * Which samples a courier may see.
+   *
+   * Not just the ones they created. A patient's later tubes can be collected by
+   * whoever is on shift that day, so a rider who ran *any* round of a sample has
+   * to be able to open it -- otherwise the second trip is invisible to the
+   * person making it. The original collector stays on `Sample.courierId`, which
+   * is why this is a widening and not a reassignment: handing the record to the
+   * newest rider would erase who did the first trip.
+   */
+  private courierScope(actor: Actor): Prisma.SampleWhereInput[] {
+    if (actor.role === 'ADMIN') return [];
+    return [
+      {
+        OR: [
+          { courierId: actor.id },
+          { legs: { some: { courierId: actor.id } } },
+          { labels: { some: { claimedById: actor.id } } },
+        ],
+      },
+    ];
+  }
+
+  /** The same test as {@link courierScope}, applied to a sample already loaded. */
+  private assertAccess(
+    sample: {
+      courierId: string;
+      legs: { courierId: string }[];
+      labels?: { claimedById: string | null }[];
+    },
+    actor: Actor,
+  ) {
+    if (actor.role === 'ADMIN') return;
+    if (sample.courierId === actor.id) return;
+    if (sample.legs.some((l) => l.courierId === actor.id)) return;
+    // Claiming the tube comes before recording the leg. A rider whose app died
+    // in between has opened a trip they could otherwise never return to --
+    // exactly the orphan this backlog already has an item about.
+    if (sample.labels?.some((l) => l.claimedById === actor.id)) return;
+    throw new ForbiddenException('Not your sample');
   }
 
   private assertOwnership(courierId: string, actor: Actor) {

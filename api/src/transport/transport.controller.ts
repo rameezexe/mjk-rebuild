@@ -21,6 +21,7 @@ import {
   CreateSampleDto,
   GeofenceCheckDto,
   InvoiceDto,
+  OpenRoundDto,
   PingDto,
   RecordLegDto,
   SampleQueryDto,
@@ -148,6 +149,21 @@ export class TransportController {
   @Post('samples')
   create(@Body() dto: CreateSampleDto, @Req() req: AuthedRequest) {
     return this.samples.create(dto, req.user);
+  }
+
+  /**
+   * A later collection trip for a patient already on file — the swab collected a
+   * fortnight after the stool. Claims the tubes and opens the next round; the
+   * collect leg is then recorded through `samples/:id/legs` exactly as the first
+   * trip's was.
+   */
+  @Post('samples/:id/rounds')
+  openRound(
+    @Param('id', EntityIdPipe) id: string,
+    @Body() dto: OpenRoundDto,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.samples.openRound(id, dto, req.user);
   }
 
   @Post('samples/:id/legs')
