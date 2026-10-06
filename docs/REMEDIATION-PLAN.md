@@ -8,11 +8,26 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-10-07.** **BUG-2 and BUG-3 are built** (2026-10-06), on top of
-FEAT-1. Everything is **uncommitted and undeployed**, and **nothing has been run on a
-phone** — BUG-2's nine `force-stop` acceptance tests and FEAT-1's repeat-collection
-flow are all still ahead. The API half of FEAT-1 is the only part that is safe to ship
-without a device, and is the next thing to go out.
+**Status at 2026-10-07. FEAT-1, BUG-2 and BUG-3 are all shipped and live** — API
+deployed and `1.0.9+10` published (`45e23c9`), `min` left at `1.0.7` so the update is
+an optional prompt.
+
+**Read this before anything else: none of it was tested on a phone.** Not BUG-2's nine
+`force-stop` cases, not BUG-3's rescue, not FEAT-1's repeat-collection flow. The
+owner shipped knowingly to get the data-loss fix to riders. What backs it is 52 unit
+tests, a clean analyze, a verified release build, and a migration rehearsed against a
+restore of production — none of which touches the camera, the signature pad, the
+lifecycle callbacks, or a real upload.
+
+**So the first jobs of the next session are verification, not new work:**
+1. Run BUG-2's acceptance matrix on a handset (the list is in its section). Record the
+   results there.
+2. Rescue `9001-ETBIC-TST/2026` through the new BUG-3 row — the cheapest live test of
+   that item, and it clears OPS-1 as a side effect.
+3. Walk one repeat collection end to end on a phone.
+
+If a rider reports lost or duplicated work before that happens, suspect BUG-2's resume
+first and see the hazard note in its section.
 
 **Status at 2026-10-06.** One new item: **FEAT-1** (Part 6) — a second collection trip
 on the same ETBIC serial. Ruled with the owner and **built end to end, API and app,
@@ -345,11 +360,26 @@ age; starting a different patient with a draft open prompts before overwriting i
 across `draft_store_test.dart` and `sample_saver_resume_test.dart`), and a debug APK
 builds, which is what confirms the new `path_provider` plugin actually registers.
 
-**None of the nine acceptance tests above have been run.** Every one of them needs
-`adb shell am force-stop` against a phone, and that has not happened. The risk note
-above has not been retired by anything done here: what is proven is that the draft
-*serialises and resumes correctly*, not that Android delivers `paused` in time on a
-given handset. **This must not ship until that matrix is executed on hardware.**
+**SHIPPED IN 1.0.9 ON 2026-10-07 WITHOUT THE ACCEPTANCE MATRIX.** The owner's call,
+made knowingly and twice. Read this before trusting anything above:
+
+- **None of the nine acceptance tests have ever been run.** Not before the release and
+  not since. What is proven is that drafts *serialise and resume correctly* — 52 unit
+  tests — not that Android delivers `paused` in time to checkpoint on a given handset,
+  which is the only thing that makes the feature work at all.
+- So the list above is no longer a gate; it is a **post-release watch list**, and it is
+  still owed. Run it on a phone and record the result here.
+- `min` was deliberately left at `1.0.7`, so 1.0.9 is an *optional* prompt. A rider
+  who has not tapped Update is on 1.0.8 and unaffected, which is what keeps a rollback
+  cheap — point `MJK-Transport.apk` back at the 1.0.8 copy on the box and revert
+  `version.json`. Android will not downgrade anyone who already updated.
+
+**The failure to watch for** is not a crash. It is a resume that looks like it worked
+and quietly files a duplicate, or loses a photo — because riders will trust the resume
+card once they have seen it work. Finding 1 is the specific hazard: form pages
+accumulate server-side, so the symptom is a sample with six pages instead of four, or
+two samples for one child. Both are visible in the admin panel and neither raises an
+error anywhere.
 
 ---
 
@@ -412,8 +442,9 @@ condition, so it is covered by tests rather than buried in a widget.
 
 **Verified.** `flutter analyze` clean; the condition is covered by four tests in
 `test/sample_rounds_test.dart`, including a *later* round interrupted before its leg
-landed. **Not device-tested**, and the stranded live sample
-(`9001-ETBIC-TST/2026`, OPS-1) has not been rescued — that needs a phone.
+landed. **Shipped in 1.0.9 on 2026-10-07, never device-tested.** The stranded live
+sample (`9001-ETBIC-TST/2026`, OPS-1) has **not** been rescued — doing so is now the
+cheapest real test of this item, and it is still outstanding.
 
 ---
 
@@ -842,9 +873,10 @@ unused stock left null, every sample `currentRound` 1.
 - Admin shows which round brought which tube.
 - A sheet whose six tubes are all claimed offers no further collection.
 
-**App side verified 2026-10-06.** `flutter analyze` clean; 29 tests pass, 11 of them
-new and aimed at the two traps above. **Not verified on hardware, and no APK built** —
-that is a device test plus the release process, and it has not happened.
+**App side verified 2026-10-06, shipped in 1.0.9 on 2026-10-07.** `flutter analyze`
+clean and the round logic is covered by tests. **The repeat-collection flow has never
+been exercised on a phone** — no scan, no camera, no signature upload against the live
+server. The first real run of it will be a rider's.
 
 **Rollout — API before APK**, as the ETBIC series did it. An APK that posts a second
 round to an un-migrated server would be refused at the unique index, in the field.
@@ -862,21 +894,22 @@ in `docs/qr-label-series.md` — Mumbai's 850 serials and who issues the next bl
 ## Suggested order
 
 1. ~~BUG-1~~ **done** (`4691d84`)
-2. ~~BUG-3~~ **built** 2026-10-06 — needs a device test
-3. ~~BUG-2~~ **built** 2026-10-06 — needs the full `force-stop` matrix on hardware
-4. **Ship the FEAT-1 API + migration** (safe without a device; must precede any APK)
-5. **One device-test session** covering FEAT-1's repeat flow, BUG-2's nine cases and
-   BUG-3's rescue, then **one** APK release for all three — one forced-update cycle
-   for the couriers instead of three
-6. BUG-4 (failures become visible — makes everything else debuggable)
-7. BUG-7 (riders may be blocked at the lab today)
-8. BUG-6 (session expiry window is already open)
-9. SEC-1 (check IAM scope first — may already be mitigated)
-10. SEC-2, SEC-3, SEC-4, SEC-5
-11. OPS-1 … OPS-4 (OPS-1's stranded `9001-ETBIC-TST/2026` can now be *rescued* in the
-    app instead of deleted — decide which once BUG-3 is on a phone)
+2. ~~FEAT-1, BUG-2, BUG-3~~ **shipped** in 1.0.9 (`45e23c9`) — **but never
+   device-tested**
+3. **The device-test matrix for what is already live.** Ahead of all new work: these
+   three changed the write path six couriers use daily, and nothing has confirmed they
+   behave on a handset. See the status block above for the three jobs.
+4. BUG-4 (failures become visible — makes everything else debuggable). Worth pulling
+   forward: with 1.0.9 live and untested, invisible upload failures are exactly what
+   would make a rider's report impossible to diagnose.
+5. BUG-7 (riders may be blocked at the lab today)
+6. BUG-6 (session expiry window is already open)
+7. SEC-1 (check IAM scope first — may already be mitigated)
+8. SEC-2, SEC-3, SEC-4, SEC-5
+9. OPS-1 … OPS-4 (OPS-1's stranded `9001-ETBIC-TST/2026` should now be *rescued*
+   through BUG-3's new row rather than deleted — that is job 2 above)
 
-6–8 are individually small and could ship as one release. **Steps 2 and 3 are built
-but unproven**: BUG-2 in particular must not ship without the `adb force-stop` matrix
-above actually executed on hardware, because a half-working resume that silently loses
-data is worse than no resume.
+4–6 are individually small and could ship as one release. **Step 3 is not optional
+work.** BUG-2 in particular is live and unproven, and a half-working resume that
+silently loses data is worse than no resume — riders trust a resume card once they
+have seen it work once.
