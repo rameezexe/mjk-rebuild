@@ -8,6 +8,22 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-10-07.** **BUG-2 and BUG-3 are built** (2026-10-06), on top of
+FEAT-1. Everything is **uncommitted and undeployed**, and **nothing has been run on a
+phone** — BUG-2's nine `force-stop` acceptance tests and FEAT-1's repeat-collection
+flow are all still ahead. The API half of FEAT-1 is the only part that is safe to ship
+without a device, and is the next thing to go out.
+
+**Status at 2026-10-06.** One new item: **FEAT-1** (Part 6) — a second collection trip
+on the same ETBIC serial. Ruled with the owner and **built end to end, API and app,
+all of it uncommitted and none of it deployed.** The API half was verified against a
+database seeded to production's shape and then migrated; the app half passes `analyze`
+and 29 tests but **has never run on a phone.** Next step is a device test, not a
+release. The migration is additive and the API accepts first collections exactly as
+before, so it is safe to deploy ahead of the APK — and must be, or an APK would post
+rounds the server cannot store. FEAT-1 does **not** depend on BUG-3; that earlier
+claim is corrected in the item itself.
+
 **Status at 2026-10-04.** BUG-1 is done (`4691d84`). **BUG-2 is designed and ruled
 but not built** — the owner's four decisions are recorded in its section, along with
 three correctness findings from re-reading the code, and the line numbers in its edit
@@ -115,7 +131,7 @@ close it. A process death still loses everything, which is BUG-2.
 
 ---
 
-### BUG-2 — In-progress collection is never persisted
+### BUG-2 — In-progress collection is never persisted — **BUILT 2026-10-06, NOT device-tested**
 
 | | |
 |---|---|
@@ -274,7 +290,70 @@ Do not ship this on the tail end of another day's work.
 
 ---
 
-### BUG-3 — A sample with no collect leg is a permanent dead end
+**[as built 2026-10-06] Built to the plan above. All three findings held.**
+
+`core/draft_store.dart` is new: `DraftStore` (a singleton over
+`<appDocs>/collect-draft/`), `CollectionDraftSnapshot`, and `FormDraft`. Photos are
+written **once at capture** and only referenced afterwards; checkpoints rewrite
+`meta.json` alone, through a temp file and a rename, because rename is atomic and a
+kill halfway through a direct write leaves truncated JSON — a draft that cannot be
+parsed is a draft that is gone. An unparseable or wrong-version draft is cleared and
+reported as "no draft" rather than thrown.
+
+Each finding was confirmed in the code before building to it, and each is now covered
+by a test:
+
+1. **`uploaded` is on disk.** `api/src/transport/samples.service.ts:1359` does push
+   form pages and refuse a sixth, exactly as the finding said. `SaverProgress`
+   (`sampleId`, `legDone`, `roundOpened`, `uploaded`) is persisted, and
+   `SampleSaver.resume(from:)` picks up from it. `onProgress` fires after the create,
+   after the leg and after **each** upload, so the draft never lags the server by more
+   than one step. `test/sample_saver_resume_test.dart` asserts that a resume after
+   2-of-4 pages sends exactly 2 more.
+2. **The geography is persisted whole.** `ProgrammeCity.toJson` /
+   `ProgrammeTbDistrict.toJson` were added, and the restore seeds `_cities` from the
+   draft so the dropdown has an item for its value with no network at all.
+   **One trap the plan did not mention:** `_restore` and `_loadGeography` both write
+   that list and either can land first, so seeding unconditionally would discard a
+   list that had just arrived and leave the rider one city. The restore prefers the
+   fetched list when it is already there; the fetch re-matches the restored selection
+   **by id**, because a restored object is a different instance and the dropdown
+   compares by identity.
+3. **The signature is persisted as stroke points.** `[{x, y, p, t}]` over
+   `Point(Offset, PointType, pressure)` — confirmed against `signature-6.4.0`. It
+   restores into a live pad the rider can still correct, and nothing is rasterised
+   until save.
+
+**Write triggers**, all three as specified: at each photo capture and the step-one →
+step-two transition; a 2 s debounce on every text controller **and on the signature
+controller** (it is a `ValueNotifier` over its points, so watching it is free, and the
+signature is the most tedious thing to redo); and
+`didChangeAppLifecycleState` on `paused`/`inactive`, which is the one that catches the
+OS kill.
+
+**Not persisted deliberately:** a rescue (BUG-3) or a later collection (FEAT-1). Both
+record against a sample that already exists, and the draft is here to protect the
+*creation* of one — persisting them would put a resume card on the home screen for a
+sample already in the system. `_draftable` is the single switch.
+
+**Rulings, all implemented.** 401 sign-out leaves the draft alone (`core/auth.dart`
+untouched); explicit sign-out asks first, and signs out either way; `schemaVersion`
+mismatch discards; past 48 h the resume card leads with **Discard** and states the
+age; starting a different patient with a draft open prompts before overwriting it.
+
+**Verified — and the limits of that.** `flutter analyze` clean, 52 tests pass (19 new
+across `draft_store_test.dart` and `sample_saver_resume_test.dart`), and a debug APK
+builds, which is what confirms the new `path_provider` plugin actually registers.
+
+**None of the nine acceptance tests above have been run.** Every one of them needs
+`adb shell am force-stop` against a phone, and that has not happened. The risk note
+above has not been retired by anything done here: what is proven is that the draft
+*serialises and resumes correctly*, not that Android delivers `paused` in time on a
+given handset. **This must not ship until that matrix is executed on hardware.**
+
+---
+
+### BUG-3 — A sample with no collect leg is a permanent dead end — **BUILT 2026-10-06, not device-tested**
 
 | | |
 |---|---|
@@ -317,6 +396,24 @@ chain-of-custody. Not worth it.
 **Note.** BUG-2's persisted `_sampleId`/`_legDone` prevents *future* orphans. BUG-3
 is still needed: it rescues the ones already stranded, and cases where the draft was
 discarded.
+
+**[as built] Built on FEAT-1's machinery, and much smaller than estimated.** The
+150–200 line extraction above did not happen and is not needed: FEAT-1 had already
+parameterised `CollectScreen` for a sample that exists, and `RepeatCollectScreen`
+already captures a leg and nothing else. BUG-3 is the same path with `rescue: true`
+and no tubes to claim — `SampleSaver.saveRound` skips opening a round when the draft
+carries no labels, because there is nothing to claim and the round already exists.
+
+**[as built] Only the collection row is tappable, not every unrecorded stage.** The
+plan said "the next stage"; handing over at the lab is a batch flow — check in, line
+list, one acknowledgement for a whole delivery — and a single-sample shortcut would
+skip the lab choice that flow exists to make. `Sample.needsCollectionRecorded` is the
+condition, so it is covered by tests rather than buried in a widget.
+
+**Verified.** `flutter analyze` clean; the condition is covered by four tests in
+`test/sample_rounds_test.dart`, including a *later* round interrupted before its leg
+landed. **Not device-tested**, and the stranded live sample
+(`9001-ETBIC-TST/2026`, OPS-1) has not been rescued — that needs a phone.
 
 ---
 
@@ -561,19 +658,225 @@ correctly across app restarts.
 
 ---
 
+## Part 6 — Feature: a second collection on the same serial
+
+### FEAT-1 — One patient, several collection trips
+
+Ruled with the owner on 2026-10-06. **Built and verified the same day, API and app.
+Nothing is deployed and no APK is built.** Several things changed in the building and
+are marked **[as built]** below. Line numbers were taken that day.
+
+| | |
+|---|---|
+| **Need** | A patient gives stool on day 1. Days later the programme needs another specimen from the same six-tube sheet — a swab, never a repeat of a tube already collected. That second tube is a separate trip, and it must land on the **same patient record**, extending the list. |
+| **Today** | Impossible, at three layers. The rider cannot do it and the schema cannot hold it. |
+
+**Why it fails now.**
+
+- `create()` rejects the second submission outright: the serial already has a
+  `Sample`, so `samples.service.ts:889` throws *"That QR code is already in use"*
+  (and the `@unique` on `Sample.qrCode` would refuse the insert regardless).
+- The app never reaches that error. `_openOrCollect` finds the existing sample by
+  serial and pushes `SampleDetailScreen` (`scan_screen.dart:215-224`), whose
+  progress rows are display-only — the same dead end BUG-3 describes.
+- `pool()` flags a serial `used` when **any one** of its six tubes is claimed
+  (`label-series.service.ts:140`, consumed by `label_pool.dart:41`). Offline, the
+  rider is told the label belongs to another sample.
+- Even past all that, there is nowhere to put the trip: `SampleLeg` has
+  `@@unique([sampleId, stage])` (`schema.prisma:358`), re-checked in code at
+  `samples.service.ts:1017`. A second `COLLECT_FROM_POINT` is refused by the
+  database, not merely by a guard.
+
+The inventory itself is already correct and needs no change in principle: on day 5
+`TS1` has `sampleId IS NULL`, so claiming it is legitimate and cannot collide with
+day 1's `ST`. The `sampleId IS NULL` guard at `samples.service.ts:968` stays exactly
+as it is — re-scanning a tube that was already collected must keep failing loudly.
+
+**The model: rounds.** One `Sample` per serial remains the patient's record, with the
+tube list growing over time. The journey gains a round number.
+
+- `SampleLeg.round Int @default(1)`; the unique becomes
+  `@@unique([sampleId, stage, round])`. Existing legs backfill to 1 — additive, and
+  no historical row shifts.
+- `SampleLabel.round Int?`, set at claim time, so admin can show *which trip* brought
+  each tube rather than a flat list of six kinds.
+
+**Owner's rulings.**
+
+1. **Any rider can collect the later tube.** Not necessarily the one who did day 1.
+2. **The sample reopens.** Day 1 ended `COMPLETED`; day 5 moves it back to
+   `COLLECTED` and forward again.
+
+**What ruling 1 costs.** `Sample.courierId` is the *only* thing scoping a rider's
+access — their list (`samples.service.ts:236`, `:271`, `:319`), `findOne` (`:347`)
+and `findByQr` (`:371`). Rider B would not see the patient at all. Do **not** reassign
+`Sample.courierId`: that hands the record to B and erases A from the day-1 trip.
+Widen the scope instead, to "any round I am on":
+
+```ts
+{ OR: [{ courierId: actor.id }, { legs: { some: { courierId: actor.id } } }] }
+```
+
+`SampleLeg.courierId` already exists per leg (`schema.prisma:320`), so round 2 records
+B, round 1 keeps A, and both riders see the patient. `assertOwnership` becomes the
+same test. Round 2's `SUBMIT_TO_LAB` is gated to whoever opened round 2 — that tube is
+in that rider's hands.
+
+**[as built] Possession, not prior involvement, is what authorises a later trip.**
+The widened `OR` above is necessary but was not sufficient, and the rehearsal caught
+it: a rider who has never met this patient has no leg on the sample either, so the
+widened check refused the very rider the trip was assigned to. Two additions:
+
+- `openRound` does **not** call the access check at all. What authorises the rider is
+  the sheet in their hand — the labels must be unclaimed tubes of this patient's
+  serial, which the resolver and the claim guard both enforce. A rider cannot open a
+  patient they are not holding a fresh tube for, so this is possession, not an open
+  door. `findByQr` applies the same rule, so the rider can reach the patient to begin
+  with; an already-claimed tube proves nothing and still falls through to the normal
+  check.
+- **`SampleLabel.claimedById`**, set at the claim. Claiming happens before the collect
+  leg exists, so without it a rider whose app died in that window had opened a trip
+  they could never return to — a fresh instance of the BUG-3 orphan. Access counts a
+  claimed tube as being on the sample. Backfilled from `Sample.courierId`, which is
+  who claimed every existing tube by definition.
+
+**What ruling 2 costs.** Nothing new: round N+1's collect leg sets `COLLECTED` through
+the existing `STATUS_AFTER` map (`samples.service.ts:35`). No second state machine.
+Admin and the lab view read the latest round's status and must render it as
+"round 2 — in transit", not as the whole patient regressing. Rounds 1..N stay visibly
+complete in the leg history.
+
+**Edits.**
+
+| File | Line | Change |
+|---|---|---|
+| `api/prisma/schema.prisma` | 358 | `round` on `SampleLeg`; unique → `[sampleId, stage, round]` |
+| `api/prisma/schema.prisma` | 544 | `round Int?` **and `claimedById`** on `SampleLabel` |
+| `api/src/transport/samples.service.ts` | `openRound` | **[as built]** a dedicated `POST samples/:id/rounds`, *not* an append inside `create()`. The patient's details were captured on the first visit and are not asked for again, so there is no `CreateSampleDto` to send; overloading creation would have meant the server choosing which of forty submitted fields to ignore. `create()` is untouched apart from stamping `round: 1` on the first claim. |
+| `api/src/transport/samples.service.ts` | 942, 968 | union the new kind into `specimenKinds`; stamp `round` on the claimed label. Keep the `sampleId IS NULL` guard and the count check untouched |
+| `api/src/transport/samples.service.ts` | 1017, 1021 | scope "already recorded" and "collect first" to the current round |
+| `api/src/transport/samples.service.ts` | 236, 271, 319, 347, 371 | widen courier scope to the `OR` above |
+| `api/src/transport/label-series.service.ts` | 124-142 | `pool()` returns per-tube availability, not a serial-level `used` |
+| `transport-app/lib/core/models.dart` | — | `round` on `SampleLeg`; new `SampleTube`; `currentRound`, `tubes`, the family contacts, and the round-aware getters below |
+| `transport-app/lib/core/collect_draft.dart` | — | `sampleId` — null on a first collection, set on a later trip |
+| `transport-app/lib/core/sample_saver.dart` | — | `saveRound()`: open round → leg → box photo + signature, resumable like `save()` |
+| `transport-app/lib/screens/collect_screen.dart` | — | takes an existing sample; hides consent and the form pages; banner naming patient and tube |
+| `transport-app/lib/screens/repeat_collect_screen.dart` | **new** | step two of a repeat: signer and signature, nothing else |
+| `transport-app/lib/screens/scan_screen.dart` | — | `repeatFor:` mode; offers "Collect it" when a fresh tube is scanned on a known patient |
+| `transport-app/lib/screens/sample_detail_screen.dart` | — | progress scoped to the trip; "Tubes collected" with trip and rider; "Collect another tube" |
+| `transport-app/lib/screens/submit_line_list_screen.dart` | — | the lab list ticks only the tubes on this trip |
+| `transport-app/test/sample_rounds_test.dart` | **new** | 11 tests over the round logic |
+
+**[as built] BUG-3 is NOT a prerequisite — the dependency runs the other way.** An
+earlier draft of this item claimed FEAT-1 needed BUG-3's leg-capture extraction first.
+Reading the app said otherwise, and the correction matters because it changes the
+order of work:
+
+- `CollectScreen` already captures exactly the collect-leg evidence — place, fix, box
+  photo, temperature, consent, form pages — and holds nothing about the patient; its
+  own header says so (`collect_screen.dart:21`). It needs an optional existing-sample
+  id, not a rewrite.
+- `SampleSaver` is already a resumable create → leg → photos orchestrator
+  (`sample_saver.dart:83`). Only its first step is patient-specific, so FEAT-1 swaps
+  `_createSample` for `POST /rounds` and leaves the rest alone.
+- What stands in for the 853-line `SampleFormScreen` is a short ack-and-signature
+  step: the patient's details already exist, and the signer is one of the contacts
+  already on the sample.
+
+FEAT-1's "Collect another tube" row on the detail screen **is** BUG-3's missing entry
+point, so building FEAT-1 delivers most of BUG-3 rather than depending on it.
+
+**Note.** BUG-2 also touches `SampleSaver` and `CollectDraft`, so expect overlap there.
+
+**[as built] Two app-side traps the model getters exist to close.** Both would have
+shown the rider something wrong rather than failing visibly, which is why they are
+covered by tests:
+
+- **`hasStage` counted every round.** Round 1 submitted to the lab a fortnight ago, so
+  today's swab looked as though it had already been handed over and the rider would
+  never have been asked to take it. `Sample.currentLegs` scopes the journey to the
+  trip in progress, and `hasStage`/`nextStage` read through it.
+- **The lab line list asked about the whole record.** `specimenKinds` is everything the
+  patient has ever given, so on a second trip the rider was asked to tick off a stool
+  tube that went to the lab with somebody else a fortnight earlier.
+  `currentSpecimenKinds` is what is in the bag now, falling back to the full list for
+  legacy MJK samples that have no tube rows.
+
+**[as built] The scanner, not a checkbox, decides what a repeat trip records.** Two
+ways in, both ending in a scan: the detail screen's "Collect another tube" row, and
+scanning a fresh tube from a sheet already on file — which asks "are you collecting
+Swab 1 now?" rather than assuming, since a rider may equally be looking the record up.
+The tube in the rider's hand is the only thing that can say which specimen this trip
+is, so a checkbox list here would let the record disagree with the label.
+
+**[ruled 2026-10-06] The first visit's paperwork covers the whole episode.**
+`formPhotoKeys` and `annexurePhotoKey` stay **sample-level, not per-round**: a repeat
+collection files no new referral form or annexure. This is why FEAT-1 needs no second
+migration, and why the round-2 screen asks for no documents. If the NGO ever changes
+this, it becomes a per-round photo table — not a widening of these columns, which
+would lose which visit each page belonged to.
+
+**Not billing.** The invoice endpoints are still mounted
+(`transport.controller.ts:199-220`, admin-only) and `Sample.invoicedAt` still marks a
+record billed once, but riders went fixed-salary in Aug 2026 and nothing in the rider
+flow feeds invoicing. Owner confirmed 2026-10-06: **no billing work in this feature.**
+`gpsDistanceM` keeps summing every ping on the sample (`samples.service.ts:1109`), so
+it becomes a per-patient total across trips rather than one trip's distance. Harmless
+while nothing bills on it; if a per-round figure is ever wanted, it is a `round` filter
+on the ping query, not a remodelling.
+
+**Acceptance — API side verified 2026-10-06.** Exercised against a real Postgres on
+two throwaway databases (both dropped afterwards; the local `mjk` was never touched),
+driving the actual service methods rather than mocks. 21 checks on a clean schema and
+9 on a database seeded to today's production shape and then migrated — the second set
+is the one that matters, because it proves a sample that already finished its journey
+can take a second trip. Both green. The migration backfill was inspected by hand:
+existing legs → round 1, claimed tubes → round 1 with the creating rider as claimer,
+unused stock left null, every sample `currentRound` 1.
+- Day 1 stool, day 5 swab 1 → **one** sample, `specimenKinds` `[STOOL, SWAB_1]`, two
+  rounds each with their own collect and submit legs, temperature, GPS and ack.
+- Re-scanning `ST` on day 5 still fails with "already used for another sample".
+- Mixing serials still rejected; city mismatch still rejected.
+- A rider who collected only round 2 can open the patient and complete round 2, and
+  cannot touch round 1.
+- Admin shows which round brought which tube.
+- A sheet whose six tubes are all claimed offers no further collection.
+
+**App side verified 2026-10-06.** `flutter analyze` clean; 29 tests pass, 11 of them
+new and aimed at the two traps above. **Not verified on hardware, and no APK built** —
+that is a device test plus the release process, and it has not happened.
+
+**Rollout — API before APK**, as the ETBIC series did it. An APK that posts a second
+round to an un-migrated server would be refused at the unique index, in the field.
+1. Migration deploys (inert — nothing writes `round` yet).
+2. API accepts append + rounds; `pool()` goes per-tube. Old APKs unaffected: a
+   first-collection submit is unchanged.
+3. **Then** the APK, with `version.json` last.
+
+**Open.** Six tubes is the hard ceiling per patient. Repeat collections consume the
+sheet faster than one-visit-per-patient did, which pulls forward exhaustion question 3
+in `docs/qr-label-series.md` — Mumbai's 850 serials and who issues the next block.
+
+---
+
 ## Suggested order
 
 1. ~~BUG-1~~ **done** (`4691d84`)
-2. BUG-4 (failures become visible — makes everything else debuggable)
-3. BUG-7 (riders may be blocked at the lab today)
-4. BUG-6 (session expiry window is already open)
-5. BUG-3 (rescues stranded samples, including 9001)
-6. BUG-2 (largest; dedicated session with on-device testing)
-7. SEC-1 (check IAM scope first — may already be mitigated)
-8. SEC-2, SEC-3, SEC-4, SEC-5
-9. OPS-1 … OPS-4
+2. ~~BUG-3~~ **built** 2026-10-06 — needs a device test
+3. ~~BUG-2~~ **built** 2026-10-06 — needs the full `force-stop` matrix on hardware
+4. **Ship the FEAT-1 API + migration** (safe without a device; must precede any APK)
+5. **One device-test session** covering FEAT-1's repeat flow, BUG-2's nine cases and
+   BUG-3's rescue, then **one** APK release for all three — one forced-update cycle
+   for the couriers instead of three
+6. BUG-4 (failures become visible — makes everything else debuggable)
+7. BUG-7 (riders may be blocked at the lab today)
+8. BUG-6 (session expiry window is already open)
+9. SEC-1 (check IAM scope first — may already be mitigated)
+10. SEC-2, SEC-3, SEC-4, SEC-5
+11. OPS-1 … OPS-4 (OPS-1's stranded `9001-ETBIC-TST/2026` can now be *rescued* in the
+    app instead of deleted — decide which once BUG-3 is on a phone)
 
-2–4 are individually small and could ship as one release, together with the
-scanner and group-mark work already sitting unreleased on `main`. **5 and 6
-should not be rushed**, and 6 in particular must not ship without the
-`adb force-stop` matrix above actually executed on hardware.
+6–8 are individually small and could ship as one release. **Steps 2 and 3 are built
+but unproven**: BUG-2 in particular must not ship without the `adb force-stop` matrix
+above actually executed on hardware, because a half-working resume that silently loses
+data is worse than no resume.
