@@ -1,0 +1,344 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+import 'package:signature/signature.dart';
+
+import '../core/api_client.dart';
+import '../core/collect_draft.dart';
+import '../core/models.dart';
+import '../core/sample_saver.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'sample_detail_screen.dart';
+
+/// Step two of a **repeat** collection: who handed the tube over, and their
+/// signature.
+///
+/// Stands in for the 850-line patient form, which has nothing left to ask. The
+/// child's details, the referral form and the annexure were all recorded on the
+/// first visit and cover the whole episode — so this screen's entire job is the
+/// acknowledgement, which belongs to *this* trip and cannot be inherited from
+/// the last one.
+class RepeatCollectScreen extends StatefulWidget {
+  const RepeatCollectScreen({
+    super.key,
+    required this.draft,
+    required this.sampleId,
+    this.patientName,
+    this.tubeNames = const [],
+    this.rescue = false,
+  });
+
+  final CollectDraft draft;
+  final String sampleId;
+  final String? patientName;
+  final List<String> tubeNames;
+
+  /// Recording a collection that was never saved rather than a new one. Changes
+  /// only the wording — the evidence captured is identical, deliberately, so a
+  /// rescued leg is indistinguishable from one recorded on the day.
+  final bool rescue;
+
+  @override
+  State<RepeatCollectScreen> createState() => _RepeatCollectScreenState();
+}
+
+class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
+  /// The relation of whoever signed. The name comes with it from the contacts
+  /// already on the record, so there is nothing to mistype.
+  String? _ackRelation;
+
+  final _signature = SignatureController(
+    penStrokeWidth: 2.8,
+    penColor: Colors.white,
+    exportBackgroundColor: Colors.black,
+    exportPenColor: Colors.white,
+  );
+
+  Timer? _clock;
+  DateTime _now = DateTime.now();
+
+  Map<String, String> _signerOptions = const {};
+  bool _loadingSigners = true;
+
+  bool _saving = false;
+  late final SampleSaver _saver;
+
+  @override
+  void initState() {
+    super.initState();
+    _saver = SampleSaver(api: context.read<ApiClient>(), draft: widget.draft);
+    _loadSigners();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    _signature.dispose();
+    super.dispose();
+  }
+
+  /// The family contacts recorded on the first visit, fetched rather than
+  /// re-typed.
+  ///
+  /// A failure here is not fatal: the rider can still save, because the tube
+  /// matters more than the dropdown. Falling back to "Guardian" keeps the leg
+  /// recordable where refusing would strand the rider in front of the family.
+  Future<void> _loadSigners() async {
+    try {
+      final json = await context
+          .read<ApiClient>()
+          .get('/transport/samples/${widget.sampleId}') as Map<String, dynamic>;
+      if (!mounted) return;
+      final s = Sample.fromJson(json);
+      setState(() {
+        _signerOptions = s.signerOptions;
+        _loadingSigners = false;
+      });
+    } on ApiException {
+      if (!mounted) return;
+      setState(() {
+        _signerOptions = const {'Guardian': 'Guardian'};
+        _loadingSigners = false;
+      });
+    }
+  }
+
+  String? get _blocker {
+    if (_ackRelation == null) return 'Choose who handed the tube over.';
+    if (_signature.isEmpty) return 'Take their signature.';
+    return null;
+  }
+
+  Future<void> _save() async {
+    final blocker = _blocker;
+    if (blocker != null) {
+      await showErrorDialog(context, blocker);
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final sampleId = await _saver.saveRound(
+        ackName: _signerOptions[_ackRelation] ?? _ackRelation!,
+        ackRelation: _ackRelation!,
+        signatureBytes: await _signature.toPngBytes(),
+      );
+
+      if (!mounted) return;
+      // The same confirmation a first collection gets, for the same reason: the
+      // rider is standing in front of a family and "it saved" is the one thing
+      // they need to be certain of before the screen changes.
+      await showThankYouDialog(
+        context,
+        widget.rescue
+            ? 'The collection has been recorded. This sample is no longer stuck.'
+            : 'The collection has been added to this patient and the run has started.',
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+            builder: (_) => SampleDetailScreen(sampleId: sampleId)),
+      );
+    } on ApiException catch (e) {
+      if (mounted) await showErrorDialog(context, e.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Refused outright mid-save, confirmed otherwise.
+  ///
+  /// Leaving while saving is what strands work here: opening the round claims
+  /// the tubes, and the saver's place between that and the leg lives only in
+  /// memory. Walking out in between leaves tubes claimed against a round with
+  /// no journey — the same shape as the orphan BUG-3 exists to rescue.
+  Future<void> _confirmLeave(bool didPop) async {
+    if (didPop) return;
+    if (_saving) {
+      await showMessage(context, 'Saving — please wait.');
+      return;
+    }
+    final leave = await showDiscardDialog(
+      context,
+      title: 'Go back to step one?',
+      message: 'The signature taken here will be lost. The scan, box photo '
+          'and location are kept.',
+      discardLabel: 'Go back',
+    );
+    if (leave && mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_saving && _ackRelation == null && _signature.isEmpty,
+        onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
+        child: _scaffold(),
+      );
+
+  Widget _scaffold() {
+    // Never hand the dropdown a value it has no item for — that trips an
+    // assertion if the contacts arrive after a choice was somehow made.
+    final signer = _signerOptions.containsKey(_ackRelation) ? _ackRelation : null;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Acknowledgement')),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: _saving
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : const Text('Save this collection'),
+          ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.patientName ?? 'This patient',
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.draft.qrCode,
+                    style: const TextStyle(
+                        fontSize: 13, color: AppColors.inkSoft),
+                  ),
+                  if (widget.tubeNames.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final t in widget.tubeNames)
+                          StatusPill(t, tone: ChipTone.accent),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 22),
+          const SectionHeader('Acknowledgement'),
+          // One field, not three: the signer is one of the contacts already on
+          // this patient's record, so picking them carries name and relation
+          // across together.
+          DropdownButtonFormField<String>(
+            initialValue: signer,
+            decoration: InputDecoration(
+              labelText: 'Who handed the tube over? *',
+              helperText: _loadingSigners
+                  ? 'Loading this patient’s contacts…'
+                  : _signerOptions.isEmpty
+                      ? 'No contacts on record for this patient.'
+                      : null,
+              helperMaxLines: 2,
+            ),
+            items: [
+              for (final e in _signerOptions.entries)
+                DropdownMenuItem(
+                  value: e.key,
+                  child: Text('${e.key} — ${e.value}'),
+                ),
+            ],
+            onChanged: (v) => setState(() => _ackRelation = v),
+          ),
+
+          const SizedBox(height: 16),
+          _SignaturePad(
+            controller: _signature,
+            now: _now,
+            onCleared: () => setState(() {}),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A black pad signed in white, stamped with the moment of signing.
+///
+/// A copy of the first-visit form's pad rather than a shared widget: that one is
+/// private to its screen, and lifting it out is BUG-3's extraction, not this
+/// feature's. Kept identical so the two look the same in the rider's hand.
+class _SignaturePad extends StatelessWidget {
+  const _SignaturePad({
+    required this.controller,
+    required this.now,
+    required this.onCleared,
+  });
+
+  final SignatureController controller;
+  final DateTime now;
+  final VoidCallback onCleared;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Signature *',
+              style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              children: [
+                Signature(
+                  controller: controller,
+                  height: 190,
+                  backgroundColor: Colors.black,
+                ),
+                Positioned(
+                  left: 12,
+                  bottom: 10,
+                  child: IgnorePointer(
+                    child: Text(
+                      DateFormat('d MMM yyyy, h:mm:ss a').format(now),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white70,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () {
+                controller.clear();
+                onCleared();
+              },
+              child: const Text('Clear'),
+            ),
+          ),
+        ],
+      );
+}

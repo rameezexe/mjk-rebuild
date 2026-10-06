@@ -1,14 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/collect_draft.dart';
+import '../core/draft_store.dart';
 import '../core/location.dart';
 import '../core/photos.dart';
 import '../core/temperature_ocr.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'photo_edit_screen.dart';
+import 'repeat_collect_screen.dart';
 import 'sample_form_screen.dart';
 
 /// Pages of the paper consent form. The programme's form runs to four or five
@@ -20,11 +24,22 @@ const formPagesMax = 5;
 ///
 /// Deliberately holds nothing about the patient or the sample — those come
 /// next, on their own screen.
+///
+/// Serves a **repeat** collection too — the swab taken a fortnight after the
+/// stool — because the evidence a trip needs is the same whichever visit it is.
+/// What differs is only what comes before and after: [existingSampleId] is set,
+/// the consent block and the form pages are gone (the first visit's paperwork
+/// covers the whole episode), and the next screen asks for a signature instead
+/// of the patient's details all over again.
 class CollectScreen extends StatefulWidget {
   const CollectScreen({
     super.key,
     required this.qrCode,
     this.labelCodes = const [],
+    this.existingSampleId,
+    this.patientName,
+    this.tubeNames = const [],
+    this.rescue = false,
   });
 
   /// The patient-level identity: an NGO serial, or a legacy MJK sticker code.
@@ -33,11 +48,32 @@ class CollectScreen extends StatefulWidget {
   /// The NGO tubes scanned for this patient. Empty for a legacy collection.
   final List<String> labelCodes;
 
+  /// Set when this is a later trip for a patient already on file.
+  final String? existingSampleId;
+
+  /// Shown in the header on a repeat visit, so the rider can see at a glance
+  /// that they are adding to the right child's record.
+  final String? patientName;
+
+  /// "Swab 1", "Sputum" — what is being collected this trip, for the header.
+  final List<String> tubeNames;
+
+  /// Recording a collection that was never saved, rather than a new one.
+  ///
+  /// The sample exists but has no collect leg: creating it and recording the leg
+  /// are two calls, and the rider was interrupted between them. Nothing new is
+  /// claimed and no round is opened — the round is already there and is simply
+  /// missing its evidence.
+  final bool rescue;
+
+  bool get isRepeat => existingSampleId != null;
+
   @override
   State<CollectScreen> createState() => _CollectScreenState();
 }
 
-class _CollectScreenState extends State<CollectScreen> {
+class _CollectScreenState extends State<CollectScreen>
+    with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
 
   Fix? _fix;
@@ -56,19 +92,111 @@ class _CollectScreenState extends State<CollectScreen> {
   String? _consentBy;
   final List<UploadFile> _formPages = [];
 
+  /// When this collection began, kept so a resumed draft can say how old it is.
+  late DateTime _startedAt;
+
+  Timer? _debounce;
+
+  /// A rescue records a leg on a sample that already exists, and the draft is
+  /// here to protect the *creation* of one. Persisting a rescue would offer the
+  /// rider a resume card for a sample that is already in the system.
+  bool get _draftable => !widget.rescue;
+
   @override
   void initState() {
     super.initState();
+    _startedAt = DateTime.now();
+    WidgetsBinding.instance.addObserver(this);
+    _restore();
     // The position comes first: everything about the pickup — which hospital,
     // whether we already know it — hangs off where the rider is standing.
     _locate();
+    // Typing is checkpointed on a debounce rather than per keystroke: only
+    // `meta.json` is rewritten, but doing it on every character would still be
+    // pointless churn.
+    _pickupName.addListener(_checkpointSoon);
+    _temperature.addListener(_checkpointSoon);
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _pickupName.dispose();
     _temperature.dispose();
     super.dispose();
+  }
+
+  /// The trigger that actually catches an OS kill.
+  ///
+  /// Android delivers `paused` before killing a backgrounded app, so this is the
+  /// last chance to write anything. The capture and step checkpoints cover the
+  /// rest; this one covers the rider who switches to WhatsApp for thirty seconds
+  /// on a handset under memory pressure, which is how a collection was lost
+  /// without anybody touching the app.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _checkpoint();
+    }
+  }
+
+  /// Reopens an unfinished collection for this same patient.
+  ///
+  /// Only this patient: a draft for somebody else is left alone for the home
+  /// screen's resume card to offer, because silently loading it here would put
+  /// another child's details on the screen in front of this family.
+  Future<void> _restore() async {
+    if (!_draftable) return;
+    final snap = await DraftStore.instance.load();
+    if (!mounted || snap == null) return;
+    if (snap.draft.qrCode != widget.qrCode) return;
+    final d = snap.draft;
+    setState(() {
+      _startedAt = snap.startedAt;
+      _pickupKind = d.pickupKind;
+      if (d.pickupName != null) _pickupName.text = d.pickupName!;
+      _pickupLocationId = d.pickupLocationId;
+      _boxPhoto = d.boxPhoto;
+      if (d.temperatureC != null) {
+        _temperature.text = d.temperatureC!.toStringAsFixed(1);
+      }
+      _consentBy = d.consentBy;
+      _formPages
+        ..clear()
+        ..addAll(d.formPages);
+    });
+
+    // The rider was already past this screen. Put step two back on top so they
+    // land where they left off rather than having to re-approve step one --
+    // after the frame, because pushing a route from a restore is not something
+    // to do mid-build. Only when step one is actually complete: if the draft is
+    // missing something this screen requires, the rider stays here and fixes it.
+    if (snap.step == 2 && _blocker == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _continue();
+      });
+    }
+  }
+
+  void _checkpointSoon() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(seconds: 2), _checkpoint);
+  }
+
+  /// Rewrites `meta.json`. Photos are already on disk from their capture, so
+  /// this stays a few kilobytes however many pages the rider has taken.
+  Future<void> _checkpoint() async {
+    if (!_draftable) return;
+    // Nothing worth offering a resume for yet, and writing one would put a card
+    // on the home screen for a collection the rider has not started.
+    if (!_hasWork) return;
+    await DraftStore.instance.save(CollectionDraftSnapshot(
+      startedAt: _startedAt,
+      step: 1,
+      draft: _buildDraft(),
+    ));
   }
 
   Future<void> _locate() async {
@@ -139,10 +267,17 @@ class _CollectScreenState extends State<CollectScreen> {
           : null,
     );
     if (shot == null || !mounted) return;
+    // Straight to disk, before anything else: this is the biggest thing in the
+    // draft and the moment it exists in memory is the moment it is at risk.
+    final saved = _draftable
+        ? await DraftStore.instance.writePhoto('box.jpg', shot.file)
+        : shot.file;
+    if (!mounted) return;
     setState(() {
-      _boxPhoto = shot.file;
+      _boxPhoto = saved;
       _readingTemperature = true;
     });
+    await _checkpoint();
 
     // Best effort. Seven-segment displays defeat text recognition often enough
     // that a blank field is the expected outcome, not a failure.
@@ -166,7 +301,15 @@ class _CollectScreenState extends State<CollectScreen> {
       place: _pickupName.text.trim().isEmpty ? null : _pickupName.text.trim(),
     );
     if (shot == null || !mounted) return;
-    setState(() => _formPages.add(shot.file));
+    // Named by position in the list, so a resumed draft keeps the pages in the
+    // order the rider photographed them — which is the order the form reads in.
+    final saved = _draftable
+        ? await DraftStore.instance
+            .writePhoto('form-${_formPages.length}.jpg', shot.file)
+        : shot.file;
+    if (!mounted) return;
+    setState(() => _formPages.add(saved));
+    await _checkpoint();
   }
 
   /// The first thing still missing, in the order the rider works down the
@@ -177,7 +320,11 @@ class _CollectScreenState extends State<CollectScreen> {
       return 'Name the hospital.';
     }
     if (_boxPhoto == null) return 'Photograph the sample box.';
-    if (_consentBy == null) return 'Record who took the consent form.';
+    // Consent and the referral form belong to the episode, not the trip, and
+    // were taken on the first visit. A repeat collection asks for neither.
+    if (!widget.isRepeat && _consentBy == null) {
+      return 'Record who took the consent form.';
+    }
     return null;
   }
 
@@ -198,6 +345,29 @@ class _CollectScreenState extends State<CollectScreen> {
       _pickupLocationId != null ||
       _pickupName.text.trim().isNotEmpty ||
       _temperature.text.trim().isNotEmpty;
+
+  /// The draft as it stands, for both the checkpoint and the handoff to step
+  /// two, so the two can never disagree about what was captured.
+  ///
+  /// `pickupKind` is required downstream but null until the rider chooses, so a
+  /// mid-collection checkpoint falls back to HOUSE. [_blocker] will not let the
+  /// rider past step one without making the choice for real.
+  CollectDraft _buildDraft() => CollectDraft(
+        qrCode: widget.qrCode,
+        sampleId: widget.existingSampleId,
+        labelCodes: widget.labelCodes,
+        pickupKind: _pickupKind ?? 'HOUSE',
+        pickupName:
+            _pickupKind == 'HOSPITAL' ? _pickupName.text.trim() : null,
+        pickupLocationId: _pickupLocationId,
+        fix: _fix,
+        boxPhoto: _boxPhoto,
+        temperatureC: double.tryParse(_temperature.text.trim()),
+        // Consent belongs to the episode and is already on the record; a repeat
+        // trip has no column to write a second answer to.
+        consentBy: _consentBy ?? 'SHARE_INDIA',
+        formPages: List.of(_formPages),
+      );
 
   /// Confirms a back gesture that would discard the collection.
   ///
@@ -226,23 +396,37 @@ class _CollectScreenState extends State<CollectScreen> {
       return;
     }
 
+    final draft = _buildDraft();
+
+    // Step one is done. Checkpoint before leaving so a kill on the next screen
+    // resumes into step two rather than back here.
+    if (_draftable) {
+      DraftStore.instance.save(CollectionDraftSnapshot(
+        startedAt: _startedAt,
+        step: 2,
+        draft: draft,
+      ));
+    }
+
+    if (widget.isRepeat) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => RepeatCollectScreen(
+            draft: draft,
+            sampleId: widget.existingSampleId!,
+            patientName: widget.patientName,
+            tubeNames: widget.tubeNames,
+            rescue: widget.rescue,
+          ),
+        ),
+      );
+      return;
+    }
+
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SampleFormScreen(
-          draft: CollectDraft(
-            qrCode: widget.qrCode,
-            labelCodes: widget.labelCodes,
-            pickupKind: _pickupKind!,
-            pickupName: _pickupKind == 'HOSPITAL'
-                ? _pickupName.text.trim()
-                : null,
-            pickupLocationId: _pickupLocationId,
-            fix: _fix,
-            boxPhoto: _boxPhoto,
-            temperatureC: double.tryParse(_temperature.text.trim()),
-            consentBy: _consentBy!,
-            formPages: List.of(_formPages),
-          ),
+          draft: draft,
         ),
       ),
     );
@@ -293,6 +477,14 @@ class _CollectScreenState extends State<CollectScreen> {
             ),
 
             const SizedBox(height: 20),
+            if (widget.isRepeat) ...[
+              _RepeatBanner(
+                patientName: widget.patientName,
+                tubeNames: widget.tubeNames,
+                rescue: widget.rescue,
+              ),
+              const SizedBox(height: 18),
+            ],
             const SectionHeader('Your location'),
             _FixCard(
               fix: _fix,
@@ -404,6 +596,9 @@ class _CollectScreenState extends State<CollectScreen> {
               },
             ),
 
+            // Consent and the referral form are filed once for the episode, on
+            // the first visit. A repeat trip collects a tube, not paperwork.
+            if (!widget.isRepeat) ...[
             const SizedBox(height: 22),
             const SectionHeader('Consent'),
             _ConsentTile(
@@ -444,16 +639,90 @@ class _CollectScreenState extends State<CollectScreen> {
                   return _PageThumb(
                     page: i + 1,
                     file: _formPages[i],
-                    onRemove: () => setState(() => _formPages.removeAt(i)),
+                    onRemove: () {
+                      setState(() => _formPages.removeAt(i));
+                      // The file stays on disk until the draft is cleared --
+                      // harmless, and `meta.json` no longer points at it. The
+                      // checkpoint is what matters: without it a resume would
+                      // bring back a page the rider deliberately removed.
+                      _checkpoint();
+                    },
                   );
                 },
               ),
             ),
+            ],
           ],
         ),
       ),
     );
   }
+}
+
+/// Names the patient and the tube on a repeat visit.
+///
+/// The rider arrives here holding one tube for a child whose record was opened
+/// weeks ago, possibly by someone else. Saying whose record this is, and which
+/// tube is about to be attached to it, is the cheapest guard there is against
+/// the one mistake that matters — a result filed under the wrong child.
+class _RepeatBanner extends StatelessWidget {
+  const _RepeatBanner({
+    required this.patientName,
+    required this.tubeNames,
+    this.rescue = false,
+  });
+
+  final String? patientName;
+  final List<String> tubeNames;
+  final bool rescue;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.muted,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.accent, width: 1.2),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(rescue ? Icons.history : Icons.replay,
+                size: 18, color: AppColors.accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    rescue
+                        ? 'This collection was never recorded'
+                        : 'Another collection for a patient already on file',
+                    style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkSoft),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    patientName ?? 'This patient',
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  if (tubeNames.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Collecting ${tubeNames.join(', ')}',
+                      style: const TextStyle(
+                          fontSize: 13, color: AppColors.inkSoft),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 /// A nearby facility offered as a name, with how far away it is.

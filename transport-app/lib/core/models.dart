@@ -1,6 +1,8 @@
 /// Response shapes from the transport API.
 library;
 
+import 'qr_label.dart';
+
 class CurrentUser {
   CurrentUser({
     required this.id,
@@ -90,11 +92,45 @@ enum Stage {
       Stage.values.firstWhere((s) => s.wire == v, orElse: () => Stage.collectFromPoint);
 }
 
+/// One pre-printed NGO tube this patient has given, and the trip it came on.
+///
+/// A patient's sheet holds six; they are not all filled on one visit. This is
+/// what lets the app offer the tubes still unused instead of treating a patient
+/// with one tube gone as finished.
+class SampleTube {
+  SampleTube({
+    required this.code,
+    required this.specimenKind,
+    this.round,
+    this.collectedByName,
+  });
+
+  final String code;
+
+  /// STOOL | SWAB_1..SWAB_4 | SPUTUM.
+  final String specimenKind;
+
+  /// The trip that collected it. Null only on a server that predates rounds.
+  final int? round;
+
+  /// Who collected it — not always the rider who created the sample.
+  final String? collectedByName;
+
+  factory SampleTube.fromJson(Map<String, dynamic> json) => SampleTube(
+        code: json['code'] as String,
+        specimenKind: json['specimenKind'] as String,
+        round: json['round'] as int?,
+        collectedByName:
+            (json['claimedBy'] as Map<String, dynamic>?)?['name'] as String?,
+      );
+}
+
 class SampleLeg {
   SampleLeg({
     required this.id,
     required this.stage,
     required this.occurredAt,
+    this.round = 1,
     this.temperatureC,
     this.locationCheck,
     this.distanceM,
@@ -108,6 +144,9 @@ class SampleLeg {
   final String id;
   final Stage stage;
   final DateTime occurredAt;
+  /// Which collection trip this leg belongs to. Defaults to 1 so legs from a
+  /// server that predates rounds still parse.
+  final int round;
   final double? temperatureC;
   final String? locationCheck;
   final int? distanceM;
@@ -122,6 +161,7 @@ class SampleLeg {
   factory SampleLeg.fromJson(Map<String, dynamic> json) => SampleLeg(
         id: json['id'] as String,
         stage: Stage.fromWire(json['stage'] as String),
+        round: json['round'] as int? ?? 1,
         // The API sends UTC. Dart keeps the parsed value in UTC, so formatting
         // it straight would print times 5.5 h behind the phone's clock — the
         // browser's toLocaleString() converts for us, which is why the web
@@ -158,6 +198,11 @@ class Sample {
     this.annexurePhotoKey,
     this.specimenKinds = const [],
     this.specimenOther,
+    this.currentRound = 1,
+    this.tubes = const [],
+    this.fatherName,
+    this.motherName,
+    this.guardianName,
   });
 
   final String id;
@@ -180,17 +225,94 @@ class Sample {
   /// The referral form photographed page by page (4–5 pages). Ordered as taken.
   final List<String> formPhotoKeys;
   /// The patient's signed Annexure — a separate document from the form above.
+  /// Filed once per patient: the first visit's paperwork covers the whole
+  /// episode, so a repeat collection photographs nothing.
   final String? annexurePhotoKey;
 
-  bool hasStage(Stage s) => legs.any((l) => l.stage == s);
+  /// Which collection trip this patient is on. 1 for every sample until a later
+  /// visit claims more tubes from the same sheet.
+  final int currentRound;
 
-  /// The next stage this sample is waiting for, or null when finished.
+  /// The NGO tubes already collected, across every trip.
+  final List<SampleTube> tubes;
+
+  /// The family contacts recorded on the first visit. Carried here so a repeat
+  /// collection can offer the same signers without asking the rider to type a
+  /// name again in front of them.
+  final String? fatherName;
+  final String? motherName;
+  final String? guardianName;
+
+  /// Who may sign for a collection, as relation → name.
+  Map<String, String> get signerOptions => {
+        if (fatherName != null && fatherName!.isNotEmpty) 'Father': fatherName!,
+        if (motherName != null && motherName!.isNotEmpty) 'Mother': motherName!,
+        if (guardianName != null && guardianName!.isNotEmpty)
+          'Guardian': guardianName!,
+      };
+
+  /// The legs of the trip in progress.
+  ///
+  /// Everything the rider's screen asks about the journey is about *this* trip.
+  /// Earlier rounds are finished history: without this filter a patient whose
+  /// stool was collected a fortnight ago would look like their swab had already
+  /// been taken to the lab.
+  List<SampleLeg> get currentLegs =>
+      legs.where((l) => l.round == currentRound).toList();
+
+  bool hasStage(Stage s) => currentLegs.any((l) => l.stage == s);
+
+  /// The next stage this sample is waiting for, or null when this trip is done.
   Stage? get nextStage {
     for (final s in Stage.values) {
       if (!hasStage(s)) return s;
     }
     return null;
   }
+
+  /// True when the trip in progress is finished and the patient is simply on
+  /// file — the state a repeat collection starts from.
+  bool get roundComplete => nextStage == null;
+
+  /// True when this trip has no collection recorded against it.
+  ///
+  /// The dead end: creating a sample and recording its collect leg are two
+  /// calls, so an interruption between them leaves a sample unreachable from
+  /// both ends — re-scanning lands on it, and the lab flow refuses it because
+  /// the server enforces stage order. This is what offers the way back.
+  bool get needsCollectionRecorded => nextStage == Stage.collectFromPoint;
+
+  /// The tubes of this patient's sheet that have not been collected yet.
+  ///
+  /// Derived from the sheet's fixed six rather than from anything the server
+  /// sends per patient: the suffixes are known, so what is left is simply the
+  /// six minus what is claimed.
+  List<String> get remainingSpecimenKinds {
+    const sheet = ['STOOL', 'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM'];
+    final taken = tubes.map((t) => t.specimenKind).toSet();
+    return sheet.where((k) => !taken.contains(k)).toList();
+  }
+
+  /// The specimens actually being carried on the trip in progress.
+  ///
+  /// Not [specimenKinds], which is everything this patient has ever given. On a
+  /// second trip the stool went to the lab a fortnight ago and is not in the
+  /// rider's bag; asking them to tick it off at the lab would be asking about a
+  /// tube they are not holding. Falls back to the full list for samples with no
+  /// tube rows — legacy MJK collections, and anything recorded before rounds.
+  List<String> get currentSpecimenKinds {
+    if (tubes.isEmpty) return specimenKinds;
+    final thisTrip = tubes
+        .where((t) => (t.round ?? 1) == currentRound)
+        .map((t) => t.specimenKind)
+        .toList();
+    return thisTrip.isEmpty ? specimenKinds : thisTrip;
+  }
+
+  /// Only the NGO series has a sheet to come back to; a legacy MJK sticker is
+  /// one tube and nothing was printed alongside it.
+  bool get canCollectAnotherTube =>
+      isEtbicSerial(qrCode) && roundComplete && remainingSpecimenKinds.isNotEmpty;
 
   String get statusLabel => switch (status) {
         'COLLECTED' => 'Collected — take to lab',
@@ -218,6 +340,13 @@ class Sample {
             .map((e) => e as String)
             .toList(),
         specimenOther: json['specimenOther'] as String?,
+        currentRound: json['currentRound'] as int? ?? 1,
+        fatherName: json['fatherName'] as String?,
+        motherName: json['motherName'] as String?,
+        guardianName: json['guardianName'] as String?,
+        tubes: ((json['labels'] as List?) ?? [])
+            .map((t) => SampleTube.fromJson(t as Map<String, dynamic>))
+            .toList(),
         collectionPoint: json['collectionPoint'] == null
             ? null
             : Site.fromJson(json['collectionPoint'] as Map<String, dynamic>),
@@ -388,6 +517,17 @@ class ProgrammeCity {
             .map((l) => IrlLabOption(id: l['id'] as int, name: l['name'] as String))
             .toList(),
       );
+
+  /// Round-trips through a draft. Written in the shape [fromJson] reads, so a
+  /// restored city can seed the dropdown before the network answers — without
+  /// which a resume with no signal hands the dropdown a value it has no item
+  /// for, and that is an assertion failure, not a blank field.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'districts': [for (final d in districts) d.toJson()],
+        'labs': [for (final l in labs) {'id': l.id, 'name': l.name}],
+      };
 }
 
 class ProgrammeTbDistrict {
@@ -404,6 +544,13 @@ class ProgrammeTbDistrict {
             .map((u) => (u as Map<String, dynamic>)['name'] as String)
             .toList(),
       );
+
+  /// Units go back as objects because that is how [fromJson] reads them.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'units': [for (final u in units) {'name': u}],
+      };
 }
 
 class IrlLabOption {

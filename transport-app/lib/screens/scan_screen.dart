@@ -6,9 +6,12 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
+import '../core/draft_store.dart';
 import '../core/label_pool.dart';
 import '../core/models.dart';
 import '../core/qr_label.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
 import 'collect_screen.dart';
 import 'sample_detail_screen.dart';
 
@@ -24,7 +27,18 @@ import 'sample_detail_screen.dart';
 /// Which tubes a patient gives is not known in advance, a scan can misfire, and
 /// a rider who cannot undo one would have to abandon the collection.
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key});
+  const ScanScreen({super.key, this.repeatFor});
+
+  /// Set when the rider came here from a patient already on file, to collect
+  /// another tube from the same sheet — stool on the first visit, a swab now.
+  ///
+  /// With it, the scanner stops asking the server who this patient is: the
+  /// answer is already in hand. It also refuses any tube from another serial
+  /// outright instead of offering to open that patient, because the rider came
+  /// here for *this* child.
+  final Sample? repeatFor;
+
+  bool get isRepeat => repeatFor != null;
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
@@ -185,6 +199,24 @@ class _ScanScreenState extends State<ScanScreen> {
       return;
     }
 
+    // Collecting another tube for a known patient: the identity question is
+    // already answered, so the only thing left to check is that the rider has
+    // not picked up a different child's tube.
+    if (widget.isRepeat) {
+      final patient = widget.repeatFor!;
+      if (tube.serial != patient.qrCode) {
+        _say('That tube belongs to a different patient (${tube.serial}). '
+            'This is ${patient.qrCode}.');
+        return;
+      }
+      if (patient.tubes.any((t) => t.code == tube.code)) {
+        _say('${_tubeName(tube)} was already collected for this patient.');
+        return;
+      }
+      _accept(tube);
+      return;
+    }
+
     if (_scanned.isEmpty) {
       // First tube decides whether this patient is already in the system. Only
       // worth asking once — the rest of the set shares the same serial.
@@ -219,9 +251,34 @@ class _ScanScreenState extends State<ScanScreen> {
               .get('/transport/samples/by-qr/${Uri.encodeComponent(identity)}')
           as Map<String, dynamic>;
       if (!mounted) return;
+      final patient = Sample.fromJson(json);
+
+      // The patient is on file and this tube has not been collected. That is a
+      // repeat collection — stool last time, this tube now — and it is the
+      // likeliest reason a rider is scanning a fresh tube from a sheet we have
+      // seen before. Asked rather than assumed: they may equally have scanned
+      // it to look the record up.
+      final fresh = first.isNotEmpty &&
+          patient.canCollectAnotherTube &&
+          !patient.tubes.any((t) => t.code == first.first.code);
+      if (fresh) {
+        final collect = await _askCollectAnother(patient, first.first);
+        if (!mounted) return;
+        if (collect) {
+          setState(() => _handling = false);
+          await navigator.pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => ScanScreen(repeatFor: patient),
+            ),
+          );
+          return;
+        }
+      }
+
+      if (!mounted) return;
       await navigator.pushReplacement(
         MaterialPageRoute(
-          builder: (_) => SampleDetailScreen(sampleId: Sample.fromJson(json).id),
+          builder: (_) => SampleDetailScreen(sampleId: patient.id),
         ),
       );
     } on ApiException catch (e) {
@@ -261,6 +318,39 @@ class _ScanScreenState extends State<ScanScreen> {
         await _resumeScanning();
       }
     }
+  }
+
+  /// Asks whether a fresh tube on a known patient's sheet is being collected.
+  ///
+  /// Both answers are ordinary: a rider may be holding the tube, or may have
+  /// scanned it to find the record. Defaulting either way would be wrong often
+  /// enough to matter, and the question costs one tap.
+  Future<bool> _askCollectAnother(Sample patient, EtbicLabel tube) async {
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.replay, color: AppColors.accent, size: 30),
+        title: Text(patient.patientName ?? 'Patient already on file'),
+        content: Text(
+          'This patient has already given '
+          '${patient.tubes.length == 1 ? 'one tube' : '${patient.tubes.length} tubes'}. '
+          'Are you collecting ${_tubeName(tube)} now?',
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Just open the record'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Collect it'),
+          ),
+        ],
+      ),
+    );
+    return answer ?? false;
   }
 
   /// Accepts a first tube without the server's verdict, when the cached pool
@@ -331,13 +421,36 @@ class _ScanScreenState extends State<ScanScreen> {
     setState(() => _scanned.remove(label));
   }
 
-  void _continue() {
+  Future<void> _continue() async {
     if (_scanned.isEmpty) return;
+
+    // One draft at a time. Walking into a new collection with an unfinished one
+    // on disk would overwrite it, and the overwritten one is a patient whose
+    // tubes are already claimed -- so the rider is asked rather than told.
+    final existing = await DraftStore.instance.load();
+    if (!mounted) return;
+    if (existing != null && existing.draft.qrCode != _scanned.first.serial) {
+      final discard = await showDiscardDialog(
+        context,
+        title: 'Another collection is unfinished',
+        message: '${existing.draft.qrCode} was started and never saved. '
+            'Starting this one will discard it.',
+        discardLabel: 'Discard it and continue',
+      );
+      if (!mounted || !discard) return;
+      await DraftStore.instance.clear();
+      if (!mounted) return;
+    }
+
+    final patient = widget.repeatFor;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => CollectScreen(
           qrCode: _scanned.first.serial,
           labelCodes: _scanned.map((l) => l.code).toList(),
+          existingSampleId: patient?.id,
+          patientName: patient?.patientName,
+          tubeNames: _scanned.map(_tubeName).toList(),
         ),
       ),
     );

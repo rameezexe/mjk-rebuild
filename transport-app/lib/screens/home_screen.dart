@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/auth.dart';
+import '../core/draft_store.dart';
 import '../core/label_pool.dart';
 import '../core/local_cache.dart';
 import '../core/location.dart';
@@ -13,6 +14,7 @@ import '../core/models.dart';
 import '../core/reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'collect_screen.dart';
 import 'sample_detail_screen.dart';
 import 'samples_screen.dart';
 import 'submit_checkin_screen.dart';
@@ -32,6 +34,78 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _error;
   bool _fromCache = false;
 
+  /// An unfinished collection, if one is on disk. Offered here because this is
+  /// the screen a rider lands on after the app was killed, and the draft is
+  /// worthless if nothing ever mentions it.
+  CollectionDraftSnapshot? _draft;
+
+  Future<void> _loadDraft() async {
+    final snap = await DraftStore.instance.load();
+    if (mounted) setState(() => _draft = snap);
+  }
+
+  /// Reopens the unfinished collection at the step it reached.
+  ///
+  /// Step one if the rider had not got past the box photo, step two if they
+  /// were in the patient form — and step two needs step one underneath it, so
+  /// the collect screen goes on the stack first and rehydrates itself from the
+  /// same draft.
+  Future<void> _resumeDraft(CollectionDraftSnapshot snap) async {
+    final d = snap.draft;
+    final navigator = Navigator.of(context);
+    await navigator.push(
+      MaterialPageRoute(
+        builder: (_) => CollectScreen(
+          qrCode: d.qrCode,
+          labelCodes: d.labelCodes,
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _discardDraft(CollectionDraftSnapshot snap) async {
+    final gone = await showDiscardDialog(
+      context,
+      title: 'Discard this collection?',
+      message: 'The scan, photos and everything typed for '
+          '${snap.draft.qrCode} will be deleted. This cannot be undone.',
+      discardLabel: 'Discard',
+    );
+    if (!gone) return;
+    await DraftStore.instance.clear();
+    if (mounted) setState(() => _draft = null);
+  }
+
+  /// Signing out deliberately, with an unfinished collection on disk.
+  ///
+  /// The draft survives a *401* sign-out untouched — the rider did not choose to
+  /// leave and is mid-collection. Choosing to sign out is different: handsets
+  /// are shared between couriers, so leaving a patient's details on the device
+  /// for the next person is not something to do silently. Discarding them is the
+  /// rider's call, never a side effect, so the question is asked plainly and
+  /// signing out is still possible either way.
+  Future<void> _signOut() async {
+    final draft = await DraftStore.instance.load();
+    if (!mounted) return;
+    if (draft != null) {
+      final discard = await showDiscardDialog(
+        context,
+        title: 'Sign out and discard the collection?',
+        message: '${draft.draft.qrCode} was started and never saved. '
+            'Signing out will delete it from this phone.',
+        discardLabel: 'Sign out and discard',
+      );
+      if (!mounted || !discard) return;
+      await DraftStore.instance.clear();
+      if (!mounted) return;
+    }
+    // Handsets get shared between couriers; the next one should not inherit a
+    // reminder about someone else's samples.
+    unawaited(Reminders.cancelAll());
+    if (mounted) context.read<AuthController>().signOut();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -43,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _load() async {
     setState(() => _error = null);
+    unawaited(_loadDraft());
     try {
       final api = context.read<ApiClient>();
       final json = await api.get('/transport/queue') as Map<String, dynamic>;
@@ -114,12 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _menuItem(
                 icon: Icons.logout,
                 label: 'Sign out',
-                onTap: () {
-                  // Handsets get shared between couriers; the next one should
-                  // not inherit a reminder about someone else's samples.
-                  unawaited(Reminders.cancelAll());
-                  context.read<AuthController>().signOut();
-                },
+                onTap: _signOut,
               ),
             ],
           ),
@@ -167,6 +237,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   const SizedBox(height: 18),
+
+                  // Above the tracking banner: an unfinished collection is the
+                  // most urgent thing on this screen. A rider who does not see
+                  // it starts the patient again and burns a second set of tubes.
+                  if (_draft != null) ...[
+                    _ResumeCard(
+                      snapshot: _draft!,
+                      onResume: () => _resumeDraft(_draft!),
+                      onDiscard: () => _discardDraft(_draft!),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
 
                   if (tracking) ...[
                     Container(
@@ -737,6 +819,110 @@ class _ReLoginSheetState extends State<_ReLoginSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// An unfinished collection, offered back to the rider.
+///
+/// Two buttons, and which one leads depends on age. A draft from this shift is
+/// work to pick up; one from two days ago is usually a rider who moved on, and
+/// leading with Resume there invites them to file today's tube under a visit
+/// from Tuesday. So past [DraftStore.staleAfter] the emphasis flips and the age
+/// is stated outright.
+class _ResumeCard extends StatelessWidget {
+  const _ResumeCard({
+    required this.snapshot,
+    required this.onResume,
+    required this.onDiscard,
+  });
+
+  final CollectionDraftSnapshot snapshot;
+  final VoidCallback onResume;
+  final VoidCallback onDiscard;
+
+  String get _age {
+    final d = DateTime.now().difference(snapshot.startedAt);
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+    if (d.inHours < 24) return '${d.inHours} h ago';
+    return '${d.inDays} days ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stale = snapshot.isStale;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: stale ? AppColors.muted : AppColors.accentSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: stale ? AppColors.line : AppColors.accent,
+          width: 1.2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(stale ? Icons.history_toggle_off : Icons.edit_note,
+                  size: 18,
+                  color: stale ? AppColors.inkSoft : AppColors.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  stale
+                      ? 'Unfinished collection from $_age'
+                      : 'Unfinished collection',
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${snapshot.draft.qrCode} · started ${DateFormat('d MMM, HH:mm').format(snapshot.startedAt)}',
+            style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: stale
+                ? [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: onDiscard,
+                        child: const Text('Discard'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: onResume,
+                        child: const Text('Resume anyway'),
+                      ),
+                    ),
+                  ]
+                : [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: onResume,
+                        child: const Text('Resume'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: onDiscard,
+                        child: const Text('Discard'),
+                      ),
+                    ),
+                  ],
+          ),
+        ],
       ),
     );
   }

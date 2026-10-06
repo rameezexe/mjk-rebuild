@@ -8,6 +8,8 @@ import '../core/models.dart';
 import '../core/photos.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'collect_screen.dart';
+import 'scan_screen.dart';
 
 /// One run: what has been done, and the next stage to record.
 class SampleDetailScreen extends StatefulWidget {
@@ -145,6 +147,52 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
     }
   }
 
+  /// Sends the rider to the scanner for another tube from this patient's sheet.
+  ///
+  /// Through the scanner rather than straight into the collection: the tube in
+  /// the rider's hand is what decides which specimen this trip records, and
+  /// scanning it is the only thing that can say so. A list of checkboxes here
+  /// would let the record disagree with the label on the tube.
+  Future<void> _collectAnotherTube(Sample s) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ScanScreen(repeatFor: s)),
+    );
+    // The trip may have been recorded while we were away.
+    if (mounted) await _load();
+  }
+
+  /// Records the collection for a sample that never got one.
+  ///
+  /// Creating a sample and recording its collect leg are two calls, and until
+  /// BUG-2 persists the saver's place between them, anything that interrupts a
+  /// rider in that window leaves a sample that cannot be reached from either
+  /// end: re-scanning finds it and lands here, and the submit flow refuses it
+  /// because the server enforces stage order. This is the way back.
+  ///
+  /// Deliberately the same capture screens as a normal collection, so a rescued
+  /// leg carries the same evidence — position, box photo, temperature, who
+  /// handed it over, their signature. A quicker dialog with less than that would
+  /// unstick the sample while quietly weakening the chain of custody this
+  /// programme exists to produce.
+  Future<void> _recordMissingCollection(Sample s) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CollectScreen(
+          qrCode: s.qrCode,
+          existingSampleId: s.id,
+          patientName: s.patientName,
+          rescue: true,
+          // Nothing to claim: the tubes were claimed when the sample was
+          // created. Passing any here would open a second round.
+          tubeNames: s.currentSpecimenKinds
+              .map((k) => _specimenLabels[k] ?? k)
+              .toList(),
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   static const _specimenLabels = <String, String>{
     'STOOL': 'Stool',
     'SWAB_1': 'Swab 1',
@@ -246,6 +294,45 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                         ),
                       ),
 
+                      // What this patient has given, and on which trip. The
+                      // flat specimen list above says what; this says when, and
+                      // it is what tells the rider which tubes are left.
+                      if (s.tubes.isNotEmpty) ...[
+                        const SizedBox(height: 22),
+                        const SectionHeader('Tubes collected'),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < s.tubes.length; i++) ...[
+                                  if (i > 0) const Divider(height: 18),
+                                  _row(
+                                    _specimenLabels[s.tubes[i].specimenKind] ??
+                                        s.tubes[i].specimenKind,
+                                    [
+                                      'Trip ${s.tubes[i].round ?? 1}',
+                                      if (s.tubes[i].collectedByName != null)
+                                        s.tubes[i].collectedByName!,
+                                    ].join(' · '),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+
+                      if (s.canCollectAnotherTube) ...[
+                        const SizedBox(height: 14),
+                        _AnotherTubeCard(
+                          remaining: s.remainingSpecimenKinds
+                              .map((k) => _specimenLabels[k] ?? k)
+                              .toList(),
+                          onTap: () => _collectAnotherTube(s),
+                        ),
+                      ],
+
                       const SizedBox(height: 22),
                       const SectionHeader('Documents'),
                       _DocumentTile(
@@ -310,17 +397,46 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                         ),
 
                       const SizedBox(height: 22),
-                      const SectionHeader('Progress'),
+                      SectionHeader(
+                        s.currentRound > 1
+                            ? 'Progress — trip ${s.currentRound}'
+                            : 'Progress',
+                        trailing: s.currentRound > 1
+                            ? Text(
+                                '${s.currentRound} collections',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.inkFaint,
+                                ),
+                              )
+                            : null,
+                      ),
+                      // The trip in progress only. An earlier round's legs are
+                      // finished history; showing them here would make a patient
+                      // whose stool went to the lab a fortnight ago look as
+                      // though today's swab had already been handed over.
                       ...Stage.values.map((stage) {
-                        final leg = s.legs
+                        final leg = s.currentLegs
                             .where((l) => l.stage == stage)
                             .firstOrNull;
                         final done = leg != null;
                         final isNext = stage == next;
+                        // Only the collection is recoverable from here. Handing
+                        // over at the lab is a batch flow -- check in, line
+                        // list, one acknowledgement for the whole delivery --
+                        // and a single-sample shortcut would skip the lab
+                        // choice that flow exists to make.
+                        final recoverable = isNext &&
+                            stage == Stage.collectFromPoint &&
+                            s.needsCollectionRecorded;
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Card(
                             child: ListTile(
+                              onTap: recoverable
+                                  ? () => _recordMissingCollection(s)
+                                  : null,
                               leading: Icon(
                                 done
                                     ? Icons.check_circle
@@ -368,16 +484,33 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                         ],
                                       ),
                                     ),
-                              trailing: leg == null
-                                  ? null
-                                  : StatusPill(
+                              trailing: leg != null
+                                  ? StatusPill(
                                       leg.geofenceOverridden
                                           ? 'Unverified'
                                           : 'Verified',
                                       tone: leg.geofenceOverridden
                                           ? ChipTone.warn
                                           : ChipTone.ok,
-                                    ),
+                                    )
+                                  : recoverable
+                                      ? const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              'Record now',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.accent,
+                                              ),
+                                            ),
+                                            Icon(Icons.chevron_right,
+                                                color: AppColors.accent,
+                                                size: 20),
+                                          ],
+                                        )
+                                      : null,
                             ),
                           ),
                         );
@@ -404,6 +537,55 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                     fontSize: 14)),
           ),
         ],
+      );
+}
+
+/// Offers the next collection from a patient's sheet.
+///
+/// Only shown when this trip is finished and tubes are left: a patient mid-trip
+/// has a tube in a bag somewhere, and starting another collection before it
+/// reaches the lab would leave two rounds both waiting on a handover.
+class _AnotherTubeCard extends StatelessWidget {
+  const _AnotherTubeCard({required this.remaining, required this.onTap});
+
+  final List<String> remaining;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(Icons.add_circle_outline,
+                    color: AppColors.accent, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Collect another tube',
+                        style: TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Still on the sheet: ${remaining.join(', ')}',
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.inkSoft),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: AppColors.inkFaint),
+              ],
+            ),
+          ),
+        ),
       );
 }
 

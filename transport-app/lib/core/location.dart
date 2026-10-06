@@ -33,6 +33,19 @@ class Fix {
         if (speedMps != null) 'speedMps': speedMps,
       };
 
+  /// Restores a fix saved into a draft. Tolerant on purpose: a draft written by
+  /// an older build may be missing a field, and losing the rider's position is
+  /// better than refusing to reopen their work.
+  factory Fix.fromJson(Map<String, dynamic> j) => Fix(
+        latitude: (j['latitude'] as num).toDouble(),
+        longitude: (j['longitude'] as num).toDouble(),
+        accuracyM: (j['accuracyM'] as num?)?.toDouble() ?? 0,
+        capturedAt:
+            DateTime.tryParse('${j['capturedAt']}')?.toLocal() ?? DateTime.now(),
+        isMocked: j['isMocked'] as bool? ?? false,
+        speedMps: (j['speedMps'] as num?)?.toDouble(),
+      );
+
   factory Fix.from(Position p) => Fix(
         latitude: p.latitude,
         longitude: p.longitude,

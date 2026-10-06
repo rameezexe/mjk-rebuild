@@ -60,6 +60,42 @@ class SampleFormData {
   final Uint8List? signatureBytes;
 }
 
+/// How far a save got, so an interrupted one can carry on instead of starting
+/// over and creating a second sample.
+class SaverProgress {
+  const SaverProgress({
+    this.sampleId,
+    this.legDone = false,
+    this.roundOpened = false,
+    this.uploaded = const {},
+  });
+
+  final String? sampleId;
+  final bool legDone;
+  final bool roundOpened;
+
+  /// The upload tags already accepted by the server — `annexure`, `box`,
+  /// `signature`, `form-0`… Form pages are the ones that must be here:
+  /// re-sending a page adds a duplicate rather than replacing it.
+  final Set<String> uploaded;
+
+  Map<String, dynamic> toJson() => {
+        'sampleId': sampleId,
+        'legDone': legDone,
+        'roundOpened': roundOpened,
+        'uploaded': uploaded.toList(),
+      };
+
+  factory SaverProgress.fromJson(Map<String, dynamic> j) => SaverProgress(
+        sampleId: j['sampleId'] as String?,
+        legDone: j['legDone'] as bool? ?? false,
+        roundOpened: j['roundOpened'] as bool? ?? false,
+        uploaded: {
+          for (final t in (j['uploaded'] as List? ?? const [])) t as String,
+        },
+      );
+}
+
 /// Handles the server-side steps of recording a collection: creating the
 /// sample row, recording the collection leg, and uploading every photo.
 ///
@@ -67,21 +103,138 @@ class SampleFormData {
 /// up from where it left off instead of starting over. The three resumable
 /// fields are the only mutable state here — the screen owns everything else.
 class SampleSaver {
-  SampleSaver({required this.api, required this.draft});
+  SampleSaver({required this.api, required this.draft, this.onProgress});
+
+  /// Picks up a save that was interrupted, rather than starting a new one.
+  ///
+  /// Without this a resumed draft would create a *second* sample for the same
+  /// patient, or re-upload form pages that are already on the server — and
+  /// because form pages accumulate server-side and cap at five
+  /// (`api/src/transport/samples.service.ts:1359`), the second attempt would
+  /// either duplicate the pages or fail outright with a message about page
+  /// counts that has nothing to do with anything the rider did.
+  SampleSaver.resume({
+    required this.api,
+    required this.draft,
+    required SaverProgress from,
+    this.onProgress,
+  })  : _sampleId = from.sampleId,
+        _legDone = from.legDone,
+        _roundOpened = from.roundOpened {
+    _uploaded.addAll(from.uploaded);
+  }
 
   final ApiClient api;
   final CollectDraft draft;
 
+  /// Fired after every server step that cannot be undone — the sample is
+  /// created, the leg is in, each photo lands — so the draft on disk is never
+  /// more than one step behind the server. Without it a kill between two steps
+  /// resumes from the wrong place.
+  final void Function(SaverProgress)? onProgress;
+
   String? _sampleId;
   bool _legDone = false;
+  bool _roundOpened = false;
   final Set<String> _uploaded = {};
+
+  SaverProgress get progress => SaverProgress(
+        sampleId: _sampleId,
+        legDone: _legDone,
+        roundOpened: _roundOpened,
+        uploaded: Set.of(_uploaded),
+      );
+
+  void _checkpoint() => onProgress?.call(progress);
+
+  /// Records a collection against a sample that already exists.
+  ///
+  /// Two callers, told apart by whether the draft carries any tubes:
+  ///
+  /// - **A later collection** (tubes scanned) — the swab taken a fortnight after
+  ///   the stool. Opens a new round, which is what claims those tubes.
+  /// - **A rescue** (no tubes) — a sample whose collect leg was never recorded,
+  ///   because creating the sample and recording its leg are two calls and the
+  ///   rider was interrupted between them. There is nothing to claim and no new
+  ///   round to open: the round already exists and is simply missing its leg.
+  ///
+  /// Either way the remaining steps are the same, and neither asks for an
+  /// annexure or form pages — the first visit's paperwork covers the episode.
+  /// Resumable like [save], which matters more here: a repeat's tubes are
+  /// claimed by step one, so a rider who retries must not be told the labels are
+  /// already used.
+  Future<String> saveRound({
+    required String ackName,
+    required String ackRelation,
+    Uint8List? signatureBytes,
+  }) async {
+    final sampleId = draft.sampleId!;
+
+    // No tubes means there is no round to open -- see the doc comment above.
+    if (!_roundOpened && draft.labelCodes.isNotEmpty) {
+      try {
+        await api.post(
+          '/transport/samples/$sampleId/rounds',
+          body: {'labelCodes': draft.labelCodes},
+        );
+      } on ApiException catch (e) {
+        // 409 on a retry means this rider's own earlier attempt already claimed
+        // the tubes and fell over later. Pressing Save again must carry on from
+        // the leg, not stop at "already collected for this patient" -- which is
+        // the correct answer to a genuine re-scan and the wrong one here.
+        if (e.statusCode != 409) rethrow;
+      }
+      _roundOpened = true;
+      _checkpoint();
+    }
+
+    if (!_legDone) {
+      final d = draft;
+      await api.post('/transport/samples/$sampleId/legs', body: {
+        'stage': 'COLLECT_FROM_POINT',
+        if (d.temperatureC != null) 'temperatureC': d.temperatureC,
+        if (d.fix != null) ...{
+          'latitude': d.fix!.latitude,
+          'longitude': d.fix!.longitude,
+          'accuracyM': d.fix!.accuracyM,
+          'capturedAt': d.fix!.capturedAt.toUtc().toIso8601String(),
+          'isMocked': d.fix!.isMocked,
+        },
+        'ackName': ackName,
+        'ackDesignation': ackRelation,
+        // Same as a first collection: a house has no facility to geofence
+        // against, so the leg is explicitly unverified rather than silently so.
+        'geofenceOverridden': true,
+      });
+      _legDone = true;
+      _checkpoint();
+    }
+
+    if (draft.boxPhoto != null) {
+      await _put('box', 'box', draft.boxPhoto!, sampleId, staged: true);
+    }
+    if (signatureBytes != null && !_uploaded.contains('signature')) {
+      await _put(
+        'signature',
+        'signature',
+        UploadFile('signature.jpg', signatureBytes),
+        sampleId,
+        staged: true,
+      );
+    }
+
+    return sampleId;
+  }
 
   /// Writes the sample, records the collection stage, and uploads all photos.
   /// Returns the sample ID that the screen can navigate to.
   ///
   /// Safe to call again after a failure — already-completed steps are skipped.
   Future<String> save(SampleFormData data) async {
-    _sampleId ??= await _createSample(data);
+    if (_sampleId == null) {
+      _sampleId = await _createSample(data);
+      _checkpoint();
+    }
     final sampleId = _sampleId!;
 
     if (!_legDone) {
@@ -113,6 +266,7 @@ class SampleSaver {
         'geofenceOverridden': true,
       });
       _legDone = true;
+      _checkpoint();
     }
 
     // Photos last: the sample and its stage exist by now, so a failed upload
@@ -153,6 +307,7 @@ class SampleSaver {
       files: [file],
     );
     _uploaded.add(tag);
+    _checkpoint();
   }
 
   /// Creates the sample row, or adopts the one a previous attempt already made.
