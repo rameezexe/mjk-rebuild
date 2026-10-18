@@ -21,6 +21,7 @@ import type {
   SampleLeg,
   TransportSample,
 } from "@/lib/types";
+import { SampleReport } from "./sample-report";
 
 const STAGE_LABELS: Record<string, string> = {
   COLLECT_FROM_POINT: "Collect from point",
@@ -175,6 +176,8 @@ function TransportContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<TransportSample | null>(null);
+  const [printing, setPrinting] = useState<TransportSample | null>(null);
+  const donePrinting = useCallback(() => setPrinting(null), []);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(() => {
@@ -338,11 +341,24 @@ function TransportContent() {
       >
         {selected && (
           <div className="space-y-6">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge tone={selected.status === "COMPLETED" ? "ok" : "accent"}>
                 {STATUS_LABELS[selected.status] ?? selected.status}
               </Badge>
               {selected.invoicedAt && <Badge tone="neutral">Invoiced</Badge>}
+              {/* Only a finished record. A later trip reopens the sample to
+                  COLLECTED, and the button returns once that trip is at the lab. */}
+              {selected.status === "COMPLETED" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="ml-auto"
+                  loading={!!printing}
+                  onClick={() => setPrinting(selected)}
+                >
+                  Download PDF
+                </Button>
+              )}
             </div>
 
             <section>
@@ -446,6 +462,8 @@ function TransportContent() {
           </div>
         )}
       </SlideOver>
+
+      {printing && <SampleReport sample={printing} onDone={donePrinting} />}
     </>
   );
 }

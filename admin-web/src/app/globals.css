@@ -122,3 +122,10 @@
     }
   }
 }
+
+/* While a sample report is printing, it is the only thing on the page. */
+@media print {
+  body:has(> .sample-report) > :not(.sample-report) {
+    display: none !important;
+  }
+}
