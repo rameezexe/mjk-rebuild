@@ -8,6 +8,23 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-10-18.** Two changes outside this backlog, both deployed and live; no
+app release, nothing else on this list moved:
+
+- `0847362` — admin: a **Download PDF** button on a Completed sample's detail panel
+  (`admin-web/src/app/transport/sample-report.tsx`). It lays out the whole record —
+  run details, tubes with trip and rider, every stage grouped by trip with its photos
+  and signature, then the annexure and referral form pages — and hands it to the
+  browser's print dialog, which saves it as `MJK-<serial>.pdf`. The button hides while
+  a later trip has the sample reopened. No API change: the admin endpoints already
+  returned leg rounds and tubes. Typechecked and built, but **not opened in a browser
+  before it shipped** — check one PDF's photos the first time it is used. It reads
+  photos through `photo-url`, so SEC-1 applies to it as to every other admin photo.
+- `4f26424` — both lock files regenerated with `npm install --package-lock-only`. npm
+  11 on the owner's laptop refused `npm ci` over missing optional `@emnapi/*` peers,
+  which stopped `deploy.sh` at step 1 before anything reached the box. Lock-file only;
+  no existing package changed version.
+
 **Status at 2026-10-07. FEAT-1, BUG-2 and BUG-3 are all shipped and live** — API
 deployed and `1.0.9+10` published (`45e23c9`), `min` left at `1.0.7` so the update is
 an optional prompt.
