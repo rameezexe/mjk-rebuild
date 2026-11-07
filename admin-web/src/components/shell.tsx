@@ -156,10 +156,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      {/* Desktop sidebar */}
+      {/* Desktop sidebar. Neither it nor the header belongs on paper, on any
+          page — printed content brings its own margin (.print-pad). */}
       <aside
         className={cn(
-          "hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] md:flex",
+          "hidden shrink-0 flex-col border-r border-line bg-surface transition-[width] md:flex print:hidden",
           collapsed ? "w-16" : "w-60",
         )}
       >
@@ -215,7 +216,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface px-4">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 print:hidden">
           <button
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"
@@ -250,7 +251,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 px-4 py-5 md:px-6 md:py-6">
+        <main className="min-w-0 flex-1 px-4 py-5 md:px-6 md:py-6 print:p-0">
           {children}
         </main>
       </div>

@@ -224,7 +224,7 @@ export function SampleReport({
         </div>
       </div>
 
-      <div className="sample-report hidden bg-white text-gray-900 print:block">
+      <div className="sample-report print-pad hidden bg-white text-gray-900 print:block">
         <header className="mb-4 border-b border-gray-300 pb-3">
           <p className="text-[10px] tracking-wider text-gray-500 uppercase">
             MJK sample transport record

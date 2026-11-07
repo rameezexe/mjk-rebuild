@@ -128,4 +128,25 @@
   body:has(> .sample-report) > :not(.sample-report) {
     display: none !important;
   }
+
+  /*
+   * No page margin, so Chrome and Edge have nowhere to draw their own header
+   * and footer (date, title, URL, "1/8") and drop them — the admin no longer
+   * has to untick "Headers and footers" for every printout. The margin the
+   * content needs is put back by .print-pad instead.
+   */
+  @page {
+    margin: 0;
+  }
+
+  /*
+   * The printed content's own margin. `clone` repeats the padding on every
+   * page a box is split across, so page 2 onwards keeps its margin too; where
+   * a browser does not support that, those pages print to the paper's edge.
+   */
+  .print-pad {
+    padding: 12mm;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
 }

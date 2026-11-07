@@ -29,6 +29,12 @@ import type { LabelPool, LabelStock } from "@/lib/types";
  * Each sticker also carries a group band, because six of them differing in one
  * character of a 22-character code is how a rider picks up the wrong tube. See
  * [GROUPS] for what the bands mean and why they are shapes and not colours.
+ *
+ * Under the QR each sticker names its patient by participant ID, in bold, so
+ * a tube can be matched to the NGO's ID sheet without reading the full code.
+ *
+ * The sheet prints landscape as one continuous grid, nine stickers across. A
+ * patient's tubes simply run on, and may wrap onto the next row.
  */
 
 /**
@@ -144,13 +150,24 @@ function codeFor(serial: string, suffix: string) {
   return `${serial.slice(0, cut)}/${suffix}/${serial.slice(cut + 1)}`;
 }
 
+/**
+ * `0001-ETBIC-MUM/2026` -> `0001-ETBIC-MUM`: the participant ID on the NGO's
+ * "Test ID Sheet" is the serial without its year. Not the child's `projectId`,
+ * which is a separate field filled in at collection.
+ */
+const participantId = (serial: string) =>
+  serial.slice(0, serial.lastIndexOf("/"));
+
 /** The leading serial number, for "start at" to mean what it looks like. */
 const serialNumber = (serial: string) => parseInt(serial.slice(0, 4), 10);
 
-interface Sheet {
-  serial: string;
+interface Sticker {
+  participant: string;
   used: boolean;
-  tubes: { name: string; code: string; png: string; group: GroupKey }[];
+  name: string;
+  code: string;
+  png: string;
+  group: GroupKey;
 }
 
 export function SeriesPrint() {
@@ -160,7 +177,7 @@ export function SeriesPrint() {
   const [start, setStart] = useState("1");
   const [count, setCount] = useState("10");
   const [skipUsed, setSkipUsed] = useState(true);
-  const [sheets, setSheets] = useState<Sheet[] | null>(null);
+  const [sheets, setSheets] = useState<Sticker[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -224,23 +241,21 @@ export function SeriesPrint() {
     try {
       setSheets(
         await Promise.all(
-          selection.map(async (s) => ({
-            serial: s.serial,
-            used: s.used,
-            tubes: await Promise.all(
-              TUBES.map(async (t) => {
-                const code = codeFor(s.serial, t.suffix);
-                return {
-                  name: t.name,
-                  code,
-                  group: t.group,
-                  // The payload is the code and nothing else — exactly what the
-                  // rider's scanner compares against its cached pool.
-                  png: await toDataURL(code, { width: 256, margin: 1 }),
-                };
-              }),
-            ),
-          })),
+          selection.flatMap((s) =>
+            TUBES.map(async (t) => {
+              const code = codeFor(s.serial, t.suffix);
+              return {
+                participant: participantId(s.serial),
+                used: s.used,
+                name: t.name,
+                code,
+                group: t.group,
+                // The payload is the code and nothing else — exactly what the
+                // rider's scanner compares against its cached pool.
+                png: await toDataURL(code, { width: 256, margin: 1 }),
+              };
+            }),
+          ),
         ),
       );
     } catch (e) {
@@ -254,6 +269,9 @@ export function SeriesPrint() {
 
   return (
     <div className="space-y-4">
+      {/* Landscape for this sheet only. A <style> that exists while the page
+          is mounted keeps every other printout portrait. */}
+      <style>{"@media print { @page { size: landscape; } }"}</style>
       {error && <ErrorNote message={error} />}
 
       <Card className="p-4 print:hidden">
@@ -361,39 +379,36 @@ export function SeriesPrint() {
           <Spinner className="size-6 text-accent" />
         </div>
       ) : (
-        sheets?.map((sheet) => (
-          <div
-            key={sheet.serial}
-            className="rounded-xl border border-line bg-surface p-3 print:break-inside-avoid print:rounded-none print:border-0 print:p-1"
-          >
-            <p className="mb-2 font-mono text-xs font-semibold text-ink">
-              {sheet.serial}
-              {sheet.used && (
-                <span className="ml-2 font-sans text-red-600">
-                  already used
-                </span>
-              )}
-            </p>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 print:grid-cols-6">
-              {sheet.tubes.map((t) => (
-                <div
-                  key={t.code}
-                  className="rounded-lg border border-line bg-white p-2 text-center print:break-inside-avoid print:rounded-none"
-                >
-                  <GroupBand group={t.group} />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={t.png} alt={t.code} className="mt-1 w-full" />
-                  <p className="mt-1 text-[10px] leading-tight text-neutral-600">
-                    {t.name}
+        sheets && (
+          <div className="print-pad grid grid-cols-3 gap-2 rounded-xl border border-line bg-surface p-3 sm:grid-cols-6 xl:grid-cols-9 print:grid-cols-9 print:rounded-none print:border-0 print:bg-white">
+            {sheets.map((t) => (
+              <div
+                key={t.code}
+                className="rounded-lg border border-line bg-white p-2 text-center print:break-inside-avoid print:rounded-none"
+              >
+                <GroupBand group={t.group} />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={t.png} alt={t.code} className="mt-1 w-full" />
+                <p className="mt-1 font-mono text-[11px] leading-tight font-bold text-black">
+                  {t.participant}
+                </p>
+                <p className="mt-0.5 text-[10px] leading-tight text-neutral-600">
+                  {t.name}
+                </p>
+                <p className="font-mono text-[9px] leading-tight break-all text-black">
+                  {t.code}
+                </p>
+                {/* Screen only: a reprinted sticker must not carry "used"
+                    onto the tube it is stuck to. */}
+                {t.used && (
+                  <p className="mt-0.5 text-[10px] font-medium text-red-600 print:hidden">
+                    already used
                   </p>
-                  <p className="font-mono text-[9px] leading-tight break-all text-black">
-                    {t.code}
-                  </p>
-                </div>
-              ))}
-            </div>
+                )}
+              </div>
+            ))}
           </div>
-        ))
+        )
       )}
     </div>
   );
