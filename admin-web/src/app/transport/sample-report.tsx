@@ -61,13 +61,29 @@ function documentPhotos(s: TransportSample): Photo[] {
   return out;
 }
 
+/** Where the sample was picked up. A hospital's name is typed (or matched) by
+ *  the rider; a house is never named, so the place cannot be put on record. */
+export function pickupPlace(s: TransportSample): string | null {
+  return (
+    s.pickupName ??
+    s.collectionPoint?.name ??
+    (s.pickupKind === "HOUSE" ? "Patient's house" : null)
+  );
+}
+
+/** The lab the sample went to. The app records the IRL; `lab` is the facility
+ *  field that samples from before Aug 2026 carry instead. */
+export function labName(s: TransportSample): string | null {
+  return s.irlLab?.name ?? s.lab?.name ?? null;
+}
+
+export const route = (s: TransportSample) =>
+  `${pickupPlace(s) ?? "—"} → ${labName(s) ?? "—"}`;
+
 /** Where a stage happened: the pickup place for a collection, the lab for a
- *  submission. A typed pickup name wins over the facility, since a house has
- *  no facility and a hospital off the list is typed in. */
+ *  submission. */
 export function siteName(s: TransportSample, leg: SampleLeg): string | null {
-  if (leg.stage === "SUBMIT_TO_LAB")
-    return s.irlLab?.name ?? s.lab?.name ?? null;
-  return s.pickupName ?? s.collectionPoint?.name ?? null;
+  return leg.stage === "SUBMIT_TO_LAB" ? labName(s) : pickupPlace(s);
 }
 
 const when = (iso: string | null | undefined) =>
@@ -231,9 +247,7 @@ export function SampleReport({
             <div className="col-span-3">
               <Row
                 label="Route"
-                value={`${sample.collectionPoint?.name ?? "—"} → ${
-                  sample.lab?.name ?? "—"
-                }`}
+                value={route(sample)}
               />
             </div>
             <Row label="Courier" value={sample.courier?.name} />
