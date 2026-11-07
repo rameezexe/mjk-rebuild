@@ -11,9 +11,10 @@ of these files move around.
 **Status at 2026-11-07, latest.** CHG-3 + CHG-2 are **done**: merged in PR #3
 (`c9e7d88`), deployed, and checked by the owner in Chrome's print preview on the
 live site. The sticker sheet prints landscape, nine across, with no sidebar and no
-browser header or footer, and page 2 keeps its top margin. Follow-up, not urgent:
-at 11 px the bold participant ID wraps at its last hyphen (`0001-ETBIC-` / `CHN`).
-A smaller size or `whitespace-nowrap` would keep it on one line. A multi-page
+browser header or footer, and page 2 keeps its top margin. The bold participant ID
+wrapped at its last hyphen (`0001-ETBIC-` / `CHN`) at 11 px; it is now 10 px,
+tight-tracked and `whitespace-nowrap` (branch `sticker-id-nowrap`, not yet checked in
+print preview). A multi-page
 *sample PDF* has not been checked separately; the sticker sheet suggests its margin
 repeats too. **Next in the batch: CHG-4.**
 
