@@ -1086,7 +1086,16 @@ Original plan:
   draft must persist the list), the repeat-collect flow, and the admin panel and PDF,
   which must show every page grouped by trip.
 
-### CHG-5 — Drop Specimen / Test / Distance / Trip; rename "Kind" — admin part BUILT `7bf5aca`, not deployed; app part waits
+### CHG-5 — Drop Specimen / Test / Distance / Trip; rename "Kind" — admin DONE `7bf5aca`; app part BUILT on branch
+
+**App part built 2026-11-07** on `chg-5-app-wording`, on top of CHG-4. In
+`sample_detail_screen.dart`: the "Distance travelled" row is gone; each tube shows only
+who took it ("—" if no one is recorded), without "Trip N"; the repeat-visit heading reads
+**"Progress"** (owner's ruling 2026-11-07), not "Progress — trip N". The "N collections"
+count beside it stays. No user-visible "trip" text is left in the app. Not changed:
+the lab check-in's geofence distances, the pickup suggestions' "N m" and the home
+screen's KM stat. None of these is a trip label or a "distance travelled" figure.
+Ships in the CHG-4 APK. Display only: `gpsDistanceM` and `round` are still parsed.
 
 **Built 2026-11-07 (admin only).** In the PDF: the Specimen, Test and Distance rows are
 gone, the tubes table has no Trip column and "Kind" reads "Specimen", and the stages
@@ -1108,8 +1117,9 @@ Original plan:
   sample detail screen (`sample_detail_screen.dart`: distance, and "Trip N" per tube).
 - Display only. The data (`round`, `gpsDistanceM`, `specimenId`, `testTypeId`) stays,
   since FEAT-1's logic depends on `round`.
-- **Open:** whether the app's repeat-collection wording ("Progress — trip N" and so on)
-  also loses "trip", or only the per-tube display. Ask before editing.
+- ~~**Open:** whether the app's repeat-collection wording ("Progress — trip N" and so on)
+  also loses "trip", or only the per-tube display.~~ Ruled 2026-11-07: it loses it too;
+  the heading is "Progress".
 
 ### CHG-6 — "From site" shows the pickup place — BUILT `7bf5aca`, not deployed
 
