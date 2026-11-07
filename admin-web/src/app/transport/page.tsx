@@ -21,7 +21,7 @@ import type {
   SampleLeg,
   TransportSample,
 } from "@/lib/types";
-import { SampleReport, siteName } from "./sample-report";
+import { route, SampleReport, siteName } from "./sample-report";
 
 const STAGE_LABELS: Record<string, string> = {
   COLLECT_FROM_POINT: "Collect from point",
@@ -291,7 +291,7 @@ function TransportContent() {
                       {flagged(s) && <Badge tone="warn">Check</Badge>}
                     </div>
                     <p className="mt-0.5 truncate text-xs text-ink-soft">
-                      {s.collectionPoint?.name ?? "—"} → {s.lab?.name ?? "—"}
+                      {route(s)}
                       {s.courier && ` · ${s.courier.name}`}
                     </p>
                   </div>
@@ -373,8 +373,7 @@ function TransportContent() {
                 <div className="col-span-2">
                   <dt className="text-xs text-ink-faint">Route</dt>
                   <dd className="text-ink">
-                    {selected.collectionPoint?.name ?? "—"} →{" "}
-                    {selected.lab?.name ?? "—"}
+                    {route(selected)}
                   </dd>
                 </div>
                 <div>

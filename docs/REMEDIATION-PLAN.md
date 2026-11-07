@@ -8,9 +8,10 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-11-07, later.** CHG-5 (admin part) and CHG-6 are **built in `7bf5aca`,
-not deployed**. The change is admin-only and display-only, with no migration and no
-APK. After deploying, download one completed sample's PDF and check it. CHG-5's
+**Status at 2026-11-07, later.** CHG-5 (admin part) and CHG-6 are **deployed**
+(`7bf5aca`, merged in PR #1). The owner checked one PDF: the layout was right, but
+Route and "From site" were empty for a house pickup. The fix is `chg-6-route-house`,
+**not yet deployed**; see CHG-6. CHG-5's
 courier-app part waits for the CHG-4 APK. Next in the batch: CHG-3 + CHG-2.
 
 **Status at 2026-11-07.** A new batch of six owner-requested changes, **CHG-1..6**,
@@ -1023,6 +1024,16 @@ its own row; before, the distance was tucked into the time line.
   to choose between them. Only the displayed number is gone.
 - `pickupName` and `irlLab` were already in the API's response. The admin
   `TransportSample` type now declares them.
+- **Correction, found on the first live PDF:** a house pickup has **no name at all**.
+  The app sends `pickupName` only for `HOSPITAL` (`collect_screen.dart:360`), and the
+  API never remembers houses, by design. The plan below assumed a typed house name,
+  which was wrong. A house now reads **"Patient's house"** (owner's ruling
+  2026-11-07), from `pickupKind`.
+- **Route** was also blank. It read `collectionPoint → lab`, the facility fields from
+  before Aug 2026, which the current app does not fill for a house. Route now reads
+  pickup place → IRL lab (falling back to `lab`) in the PDF, the list rows and the
+  detail panel, through the same helpers as "From site" (`pickupPlace`, `labName`,
+  `route` in `sample-report.tsx`).
 - Not changed: the Transport page heading "Stages & verification (N/2)" reads 4/2 on
   a sample with a repeat visit. That predates this batch.
 
