@@ -389,7 +389,9 @@ export function SeriesPrint() {
                 <GroupBand group={t.group} />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={t.png} alt={t.code} className="mt-1 w-full" />
-                <p className="mt-1 font-mono text-[11px] leading-tight font-bold text-black">
+                {/* One line: a printed sticker's text is ~24 mm (~90 px) wide,
+                    and at 11 px the ID broke at its last hyphen. */}
+                <p className="mt-1 font-mono text-[10px] leading-tight font-bold tracking-tight whitespace-nowrap text-black">
                   {t.participant}
                 </p>
                 <p className="mt-0.5 text-[10px] leading-tight text-neutral-600">
