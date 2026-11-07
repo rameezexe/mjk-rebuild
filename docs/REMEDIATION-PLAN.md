@@ -10,9 +10,12 @@ of these files move around.
 
 **Status at 2026-11-07, later.** CHG-5 (admin part) and CHG-6 are **deployed**
 (`7bf5aca`, merged in PR #1). The owner checked one PDF: the layout was right, but
-Route and "From site" were empty for a house pickup. The fix is `chg-6-route-house`,
-**not yet deployed**; see CHG-6. CHG-5's
-courier-app part waits for the CHG-4 APK. Next in the batch: CHG-3 + CHG-2.
+Route and "From site" were empty for a house pickup. The fix (`5c927e0`, PR #2) is
+**deployed and checked by the owner on the live site**: the PDF for `0007-ETBIC-MUM/2026`
+reads "Patient's house → Demo Lab-Bandra Office", and the list rows show real routes.
+CHG-5 (admin) and CHG-6 are **done**. CHG-5's courier-app part waits for the CHG-4
+APK. **Next in the batch: CHG-3 + CHG-2.** Read CHG-3's note about the browser's
+print header and footer.
 
 **Status at 2026-11-07.** A new batch of six owner-requested changes, **CHG-1..6**,
 is planned and ruled in **Part 7**, and none of it is built. CHG-3, -4, -5 and -6 are
@@ -968,6 +971,14 @@ tube name and full code, as today.
   `admin-web/src/components/shell.tsx`.
 - With CHG-1, a patient becomes nine stickers, which a nine-across grid happens to fit
   exactly.
+- **Also raise when planning (found 2026-11-07 on the live PDF):** Chrome prints its own
+  header and footer on every page: the date, the document title, the URL
+  `52-66-64-79.nip.io/transport/`, and "1/8". Today the admin has to untick *More
+  settings → Headers and footers* each time. A global print rule such as
+  `@page { margin: … }`, in the same place as the sidebar rule, removes them for every
+  printout. Chrome drops them when the page margin leaves no room. Any margin the
+  content needs then goes on the printed content itself. Check that the sticker sheet's
+  own layout is not disturbed. Owner has not ruled on this yet.
 
 ### CHG-4 — Several annexure photos, on every trip — ready, needs migration + APK
 
