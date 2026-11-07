@@ -8,6 +8,11 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-07, later.** CHG-5 (admin part) and CHG-6 are **built in `7bf5aca`,
+not deployed**. The change is admin-only and display-only, with no migration and no
+APK. After deploying, download one completed sample's PDF and check it. CHG-5's
+courier-app part waits for the CHG-4 APK. Next in the batch: CHG-3 + CHG-2.
+
 **Status at 2026-11-07.** A new batch of six owner-requested changes, **CHG-1..6**,
 is planned and ruled in **Part 7**, and none of it is built. CHG-3, -4, -5 and -6 are
 ready to build, and so is CHG-2: the participant ID turned out to be the serial
@@ -977,7 +982,18 @@ tube name and full code, as today.
   draft must persist the list), the repeat-collect flow, and the admin panel and PDF,
   which must show every page grouped by trip.
 
-### CHG-5 — Drop Specimen / Test / Distance / Trip; rename "Kind" — ready
+### CHG-5 — Drop Specimen / Test / Distance / Trip; rename "Kind" — admin part BUILT `7bf5aca`, not deployed; app part waits
+
+**Built 2026-11-07 (admin only).** In the PDF: the Specimen, Test and Distance rows are
+gone, the tubes table has no Trip column and "Kind" reads "Specimen", and the stages
+are one list in time order (the API already orders legs by `occurredAt`). On the
+Transport page: the list rows lose their km figure, and the detail panel loses
+Specimen, Test and Distance. The detail panel had no tubes table and no "Trip"
+wording, so there was nothing else to remove there. Typechecked and built. **Not opened
+in a browser.** The app part (`sample_detail_screen.dart`) is not started. It ships in
+the CHG-4 APK, and the open point below still applies to it.
+
+Original plan:
 
 - **Remove** the Specimen, Test and Distance travelled rows, and **every** mention of
   Trip: the tubes table's Trip column **and** the "Trip N" headings that group the
@@ -991,16 +1007,36 @@ tube name and full code, as today.
 - **Open:** whether the app's repeat-collection wording ("Progress — trip N" and so on)
   also loses "trip", or only the per-tube display. Ask before editing.
 
-### CHG-6 — "From site" shows the pickup place — ready
+### CHG-6 — "From site" shows the pickup place — BUILT `7bf5aca`, not deployed
+
+**Built 2026-11-07.** One helper, `siteName()` in `sample-report.tsx`, is used by both
+the PDF and the stage card on the Transport page. The stage card shows "From site" as
+its own row; before, the distance was tucked into the time line.
+
+- **Ruled 2026-11-07:** the `SUBMIT_TO_LAB` stage shows the **lab**: `irlLab.name`,
+  falling back to the facility `lab.name`. A collect stage shows `pickupName` if the
+  rider typed one, otherwise `collectionPoint.name`.
+- **Ruled 2026-11-07:** the GPS **accuracy** figure stays. On the stage card it is
+  still "· ±N m accuracy". In the PDF it moved from "From site" to the end of
+  "Recorded at". Only the metres-from-site figure went.
+- The "Recorded anyway" / "No site geofence" badges still use `distanceM` internally
+  to choose between them. Only the displayed number is gone.
+- `pickupName` and `irlLab` were already in the API's response. The admin
+  `TransportSample` type now declares them.
+- Not changed: the Transport page heading "Stages & verification (N/2)" reads 4/2 on
+  a sample with a repeat visit. That predates this batch.
+
+Original plan:
 
 - On each stage, "From site" shows the **pickup place name** (the facility name, or
   the `pickupName` the rider typed for a house) instead of metres from the geofence.
 - **Where:** the PDF (`sample-report.tsx`) and the stage cards on the admin Transport
   page ("N m from site").
-- **Open:** for the `SUBMIT_TO_LAB` stage the place is the lab, not the pickup point.
-  Confirm before building.
+- ~~**Open:** for the `SUBMIT_TO_LAB` stage the place is the lab, not the pickup
+  point. Confirm before building.~~ Ruled: the lab, see above.
 
-**Order for this batch:** CHG-5 + CHG-6 (admin only; CHG-5's app part waits) → CHG-3
+**Order for this batch:** ~~CHG-5 + CHG-6 (admin only; CHG-5's app part waits)~~
+built `7bf5aca`, awaiting deploy → CHG-3
 + CHG-2 (both on the sticker page) → CHG-4, released in one APK together with CHG-5's
 app part → CHG-1. CHG-1 also changes CHG-3's sticker
 groups.
