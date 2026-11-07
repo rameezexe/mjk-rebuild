@@ -224,6 +224,8 @@ export type LocationCheck =
 export interface SampleLeg {
   id: string;
   stage: SampleStage;
+  /** Which collection trip this leg belongs to; legacy legs are all 1. */
+  round: number;
   occurredAt: string;
   temperatureC: string | number | null;
   latitude: number | null;
@@ -262,10 +264,24 @@ export interface TransportSample {
     district: string | null;
   } | null;
   lab: { hfid: number; name: string; district: string | null } | null;
+  /** The place typed by the rider (a house, or a hospital not on the list). */
+  pickupName: string | null;
+  /** The IRL the sample was submitted to. */
+  irlLab: { id: number; name: string } | null;
   specimen: { id: number; name: string } | null;
   testType: { id: number; name: string } | null;
   courier: { id: string; name: string } | null;
   legs: SampleLeg[];
+  /** The tubes of this patient's sheet collected so far, and on which trip. */
+  labels: SampleTube[];
+}
+
+export interface SampleTube {
+  code: string;
+  specimenKind: string;
+  round: number | null;
+  claimedAt: string | null;
+  claimedBy: { id: string; name: string } | null;
 }
 
 export interface InvoicePreview {

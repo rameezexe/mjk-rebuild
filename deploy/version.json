@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.7",
+  "latest": "1.0.9",
   "url": "/app/MJK-Transport.apk",
-  "notes": "Fixes a collection failing to save at a pickup spot someone had named before. Scanning the NGO's pre-printed tube labels is unchanged: one scan per tube, all on one screen, checked against the issued series even with no signal.",
+  "notes": "A patient can now give another tube on a later visit — scan the tube and the app adds it to the same patient instead of refusing it. A collection that never finished saving can be recorded from the sample screen rather than being stuck. And your work is now saved as you go, so closing the app or running out of memory no longer loses a collection you have started.",
   "min": "1.0.7"
 }

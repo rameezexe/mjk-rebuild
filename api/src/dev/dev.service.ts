@@ -220,7 +220,7 @@ export class DevService {
   ) {
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
-      select: { id: true, courierId: true },
+      select: { id: true, courierId: true, currentRound: true },
     });
     if (!sample) throw new NotFoundException('Sample not found');
 
@@ -242,10 +242,20 @@ export class DevService {
     assign('ackMobile');
 
     const leg = await this.prisma.sampleLeg.upsert({
-      where: { sampleId_stage: { sampleId, stage } },
+      // Legs are per round now. The console acts on the trip the sample is
+      // currently on; a finished earlier round is history and is left alone.
+      where: {
+        sampleId_stage_round: { sampleId, stage, round: sample.currentRound },
+      },
       update: data,
       // A new leg needs a courier; inherit the sample's unless one was given.
-      create: { sampleId, stage, courierId: sample.courierId, ...data },
+      create: {
+        sampleId,
+        stage,
+        round: sample.currentRound,
+        courierId: sample.courierId,
+        ...data,
+      },
     });
     await this.audit(actorId, 'dev.leg.upsert', 'sampleLeg', leg.id, {
       sampleId,
@@ -267,7 +277,13 @@ export class DevService {
   ) {
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
-      select: { id: true, courierId: true, formPhotoKeys: true, annexurePhotoKey: true },
+      select: {
+        id: true,
+        courierId: true,
+        currentRound: true,
+        formPhotoKeys: true,
+        annexurePhotoKey: true,
+      },
     });
     if (!sample) throw new NotFoundException('Sample not found');
     if (!file) throw new BadRequestException('No file uploaded');
@@ -297,9 +313,16 @@ export class DevService {
       // Create the leg on the fly so a photo can be added even before the stage
       // was ever recorded — the whole point of the dev override.
       const leg = await this.prisma.sampleLeg.upsert({
-        where: { sampleId_stage: { sampleId, stage } },
+        where: {
+          sampleId_stage_round: { sampleId, stage, round: sample.currentRound },
+        },
         update: {},
-        create: { sampleId, stage, courierId: sample.courierId },
+        create: {
+          sampleId,
+          stage,
+          round: sample.currentRound,
+          courierId: sample.courierId,
+        },
       });
       replaced =
         slot === 'box'

@@ -8,6 +8,7 @@ import 'package:signature/signature.dart';
 
 import '../core/api_client.dart';
 import '../core/collect_draft.dart';
+import '../core/draft_store.dart';
 import '../core/models.dart';
 import '../core/photos.dart';
 import '../core/qr_label.dart';
@@ -41,7 +42,8 @@ class SampleFormScreen extends StatefulWidget {
   State<SampleFormScreen> createState() => _SampleFormScreenState();
 }
 
-class _SampleFormScreenState extends State<SampleFormScreen> {
+class _SampleFormScreenState extends State<SampleFormScreen>
+    with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
 
   /// True for an NGO collection, where the scanned tubes already say what was
@@ -107,24 +109,191 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
 
   bool _saving = false;
 
-  late final SampleSaver _saver;
+  late SampleSaver _saver;
+
+  /// When the collection began, carried through from step one so the resume card
+  /// shows the age of the whole collection and not of this screen.
+  late DateTime _startedAt;
+
+  /// How far a save got, so an interrupted one is completed rather than started
+  /// again. Rehydrated from the draft and kept current by the saver.
+  SaverProgress _progress = const SaverProgress();
+
+  Timer? _debounce;
+
+  /// A rescue or a repeat records against a sample that already exists; the
+  /// draft protects the creation of one. See `CollectScreen._draftable`.
+  bool get _draftable => widget.draft.sampleId == null;
+
+  /// Every text field, so one listener covers them all.
+  List<TextEditingController> get _fields => [
+        _name,
+        _ageYears,
+        _ageMonths,
+        _nikshayId,
+        _projectId,
+        _fatherName,
+        _fatherMobile,
+        _motherName,
+        _motherMobile,
+        _guardianName,
+        _guardianMobile,
+        _specimenOther,
+      ];
 
   @override
   void initState() {
     super.initState();
+    _startedAt = DateTime.now();
+    WidgetsBinding.instance.addObserver(this);
     _saver = SampleSaver(
       api: context.read<ApiClient>(),
       draft: widget.draft,
+      onProgress: _onSaverProgress,
     );
+    _restore();
     _loadGeography();
+    for (final c in _fields) {
+      c.addListener(_checkpointSoon);
+    }
+    // The signature is the most tedious thing to redo, and the controller is a
+    // ValueNotifier over its points, so watching it costs nothing.
+    _signature.addListener(_checkpointSoon);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
   }
 
+  /// Android delivers `paused` before killing a backgrounded app, so this is the
+  /// last chance to write. See `CollectScreen.didChangeAppLifecycleState`.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _checkpoint();
+    }
+  }
+
+  /// Fires after each irreversible server step, so the draft never lags the
+  /// server by more than one. Written straight through rather than debounced:
+  /// the whole point is that a kill right after a step resumes past it.
+  void _onSaverProgress(SaverProgress p) {
+    _progress = p;
+    if (_draftable) _checkpoint();
+  }
+
+  /// Reopens an unfinished form for this same patient.
+  ///
+  /// The city and district are seeded into [_cities] from the draft itself
+  /// *before* the network is asked. `_loadGeography` swallows its failure, so
+  /// offline `_cities` stays empty — and handing `DropdownButtonFormField` a
+  /// value it has no item for is an assertion failure. Restoring the subtree is
+  /// what makes a resume with no signal open the form rather than crash it.
+  Future<void> _restore() async {
+    if (!_draftable) return;
+    final snap = await DraftStore.instance.load();
+    if (!mounted || snap == null) return;
+    if (snap.draft.qrCode != widget.draft.qrCode) return;
+    final f = snap.form;
+    setState(() {
+      _startedAt = snap.startedAt;
+      _progress = snap.progress;
+      _saver = SampleSaver.resume(
+        api: context.read<ApiClient>(),
+        draft: widget.draft,
+        from: snap.progress,
+        onProgress: _onSaverProgress,
+      );
+      if (f == null) return;
+      _annexure = f.annexure;
+      _name.text = f.name ?? '';
+      _sex = f.sex;
+      _ageYears.text = f.ageYears ?? '';
+      _ageMonths.text = f.ageMonths ?? '';
+      _nikshayId.text = f.nikshayId ?? '';
+      _projectId.text = f.projectId ?? '';
+      if (f.city != null) {
+        // Both this and `_loadGeography` write the city list, and either can
+        // land first. So: prefer the fetched list when it is already here, and
+        // otherwise seed from the draft so the dropdown has an item for this
+        // value with no network at all. Seeding unconditionally would throw
+        // away a list that had just arrived and leave the rider one city.
+        final fetched = _cities.where((c) => c.id == f.city!.id).firstOrNull;
+        final city = fetched ?? f.city!;
+        if (fetched == null) _cities = [city];
+        _city = city;
+        _district = f.tbDistrict == null
+            ? null
+            : city.districts
+                .where((d) => d.id == f.tbDistrict!.id)
+                .firstOrNull;
+      }
+      _treatmentUnit = f.treatmentUnit;
+      _fatherName.text = f.fatherName ?? '';
+      _fatherMobile.text = f.fatherMobile ?? '';
+      _motherName.text = f.motherName ?? '';
+      _motherMobile.text = f.motherMobile ?? '';
+      _guardianName.text = f.guardianName ?? '';
+      _guardianMobile.text = f.guardianMobile ?? '';
+      _specimens
+        ..clear()
+        ..addAll(f.specimens);
+      _specimenOther.text = f.specimenOther ?? '';
+      _patientType = f.patientType ?? 'PUBLIC';
+      _irlLabId = f.irlLabId;
+      _ackRelation = f.ackRelation;
+      if (f.signaturePoints.isNotEmpty) {
+        // Strokes, not a bitmap: the pad comes back live and the rider can
+        // still correct it.
+        _signature.points = f.signaturePoints;
+      }
+    });
+  }
+
+  void _checkpointSoon() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(seconds: 2), _checkpoint);
+  }
+
+  Future<void> _checkpoint() async {
+    if (!_draftable) return;
+    await DraftStore.instance.save(CollectionDraftSnapshot(
+      startedAt: _startedAt,
+      step: 2,
+      draft: widget.draft,
+      progress: _progress,
+      form: FormDraft(
+        annexure: _annexure,
+        name: _name.text,
+        sex: _sex,
+        ageYears: _ageYears.text,
+        ageMonths: _ageMonths.text,
+        nikshayId: _nikshayId.text,
+        projectId: _projectId.text,
+        city: _city,
+        tbDistrict: _district,
+        treatmentUnit: _treatmentUnit,
+        fatherName: _fatherName.text,
+        fatherMobile: _fatherMobile.text,
+        motherName: _motherName.text,
+        motherMobile: _motherMobile.text,
+        guardianName: _guardianName.text,
+        guardianMobile: _guardianMobile.text,
+        specimens: Set.of(_specimens),
+        specimenOther: _specimenOther.text,
+        patientType: _patientType,
+        irlLabId: _irlLabId,
+        ackRelation: _ackRelation,
+        signaturePoints: List.of(_signature.points),
+      ),
+    ));
+  }
+
   @override
   void dispose() {
     _clock?.cancel();
+    _debounce?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     for (final c in [
       _name,
       _ageYears,
@@ -150,9 +319,34 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
       final api = context.read<ApiClient>();
       final list = await api.get('/transport/programme-geography') as List;
       if (!mounted) return;
-      setState(() => _cities = list
+      final cities = list
           .map((c) => ProgrammeCity.fromJson(c as Map<String, dynamic>))
-          .toList());
+          .toList();
+      setState(() {
+        _cities = cities;
+        // A restored selection is a *different object* with the same id -- it
+        // came out of the draft, not out of this list -- and the dropdown
+        // compares by identity. Re-matching here is what keeps the restored
+        // city selected once the real list arrives instead of silently
+        // clearing it.
+        final city = _city;
+        if (city != null) {
+          final match = cities.where((c) => c.id == city.id).firstOrNull;
+          if (match != null) {
+            _city = match;
+            final district = _district;
+            _district = district == null
+                ? null
+                : match.districts
+                    .where((d) => d.id == district.id)
+                    .firstOrNull;
+            if (_treatmentUnit != null &&
+                !(_district?.units.contains(_treatmentUnit) ?? false)) {
+              _treatmentUnit = null;
+            }
+          }
+        }
+      });
     } on ApiException {
       // The rider can still record everything else; a missing city list is not
       // worth blocking a collection over.
@@ -170,7 +364,14 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
       edit: (bytes) async =>
           mounted ? PhotoEditScreen.open(context, bytes, 'Annexure photo') : null,
     );
-    if (shot != null && mounted) setState(() => _annexure = shot.file);
+    if (shot == null || !mounted) return;
+    // To disk before anything else — see CollectScreen._captureBox.
+    final saved = _draftable
+        ? await DraftStore.instance.writePhoto('annexure.jpg', shot.file)
+        : shot.file;
+    if (!mounted) return;
+    setState(() => _annexure = saved);
+    await _checkpoint();
   }
 
   /// One contact must be reachable. Which one is up to the family — plenty of
@@ -265,6 +466,11 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
         signatureBytes: signatureBytes,
       ));
 
+      // Saved. The draft has done its job and must go, or the home screen
+      // offers a resume for a collection that is already in the system.
+      _debounce?.cancel();
+      if (_draftable) await DraftStore.instance.clear();
+
       if (!mounted) return;
       // Confirm before moving on. The courier is standing in front of a family
       // holding a specimen; "it saved" is the one thing they need to be sure of
@@ -292,8 +498,72 @@ class _SampleFormScreenState extends State<SampleFormScreen> {
     return _signature.toPngBytes();
   }
 
+  /// Whether anything has been entered on *this* screen.
+  ///
+  /// Step one is still on the stack behind this one, so going back returns to
+  /// it with the scan, box photo, temperature and form pages intact. Only what
+  /// is typed here is at stake, which is why this does not look at the draft.
+  ///
+  /// [_patientType] defaults to PUBLIC and the city and district are filled in
+  /// by [_loadGeography], so none of the three means the rider did anything.
+  bool get _hasWork =>
+      _annexure != null ||
+      _sex != null ||
+      _treatmentUnit != null ||
+      _irlLabId != null ||
+      _ackRelation != null ||
+      _specimens.isNotEmpty ||
+      _signature.isNotEmpty ||
+      [
+        _name,
+        _ageYears,
+        _ageMonths,
+        _nikshayId,
+        _projectId,
+        _fatherName,
+        _fatherMobile,
+        _motherName,
+        _motherMobile,
+        _guardianName,
+        _guardianMobile,
+        _specimenOther,
+      ].any((c) => c.text.trim().isNotEmpty);
+
+  /// Confirms a back gesture, and refuses one outright mid-save.
+  ///
+  /// Leaving while [_saving] is what strands a sample with no collect leg:
+  /// creating the sample and recording its leg are two calls, and the saver's
+  /// place between them lives only in memory. That is how
+  /// `9001-ETBIC-TST/2026` became unreachable from both ends, so the gesture is
+  /// refused rather than confirmed — but it says so, because a back swipe that
+  /// silently does nothing reads as a frozen app.
+  Future<void> _confirmLeave(bool didPop) async {
+    if (didPop) return;
+    if (_saving) {
+      await showMessage(context, 'Saving — please wait.');
+      return;
+    }
+    final leave = await showDiscardDialog(
+      context,
+      title: 'Go back to step one?',
+      message: 'The details entered here will be lost. The scan, box photo '
+          'and form pages are kept.',
+      discardLabel: 'Go back',
+    );
+    if (leave && mounted) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving && !_hasWork,
+      onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
+      child: _scaffold(context),
+    );
+  }
+
+  /// Split out so [build] can wrap it without re-indenting the whole screen.
+  Widget _scaffold(BuildContext context) {
     final labs = _city?.labs ?? const <IrlLabOption>[];
     final units = _district?.units ?? const <String>[];
     // Never hand the dropdown a value it has no item for — that trips an

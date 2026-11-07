@@ -118,8 +118,14 @@ export class LabelSeriesService {
    * one until it reaches the server, by which time the rider has left the
    * patient.
    *
-   * Claimed serials are included, flagged. The app warns "already used" on the
-   * spot instead of letting the rider fill in a whole form first.
+   * Claimed tubes are included, flagged. The app warns "already collected" on
+   * the spot instead of letting the rider fill in a whole form first.
+   *
+   * Flagged **per tube**, not per serial. A patient gives stool on one visit and
+   * a swab on another, so a serial with one tube gone is not a used-up serial --
+   * it is a patient with five tubes still to give. Flagging the whole serial, as
+   * this once did, told the rider on the second visit that the sheet belonged to
+   * somebody else.
    */
   async pool(cityCode: string) {
     const city = cityCode?.trim().toUpperCase();
@@ -127,18 +133,40 @@ export class LabelSeriesService {
       throw new BadRequestException('cityCode must be three letters, e.g. MUM');
     }
 
-    const rows = await this.prisma.sampleLabel.groupBy({
-      by: ['serial'],
+    const rows = await this.prisma.sampleLabel.findMany({
       where: { cityCode: city },
-      _count: { sampleId: true },
+      select: { code: true, serial: true, sampleId: true },
+      orderBy: { code: 'asc' },
     });
+
+    const bySerial = new Map<string, string[]>();
+    for (const r of rows) {
+      if (r.sampleId == null) continue;
+      const taken = bySerial.get(r.serial);
+      if (taken) taken.push(r.code);
+      else bySerial.set(r.serial, [r.code]);
+    }
+
+    const serials = [...new Set(rows.map((r) => r.serial))].sort((a, b) =>
+      a.localeCompare(b),
+    );
 
     return {
       cityCode: city,
       updatedAt: new Date().toISOString(),
-      serials: rows
-        .map((r) => ({ serial: r.serial, used: r._count.sampleId > 0 }))
-        .sort((a, b) => a.serial.localeCompare(b.serial)),
+      serials: serials.map((serial) => {
+        const taken = bySerial.get(serial) ?? [];
+        return {
+          serial,
+          /// The tubes of this sheet already collected, by full printed code.
+          takenCodes: taken,
+          /// Retained for APKs that predate per-tube flags: to them a serial
+          /// with any tube gone still reads as unavailable, which is the old
+          /// behaviour and is safe -- it refuses a second collection offline
+          /// rather than mis-filing one.
+          used: taken.length > 0,
+        };
+      }),
     };
   }
 }

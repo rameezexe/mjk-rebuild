@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayNotEmpty,
   IsBoolean,
   IsDateString,
   IsIn,
@@ -148,6 +149,25 @@ export class CreateSampleDto {
  * Recording a leg. Photos are uploaded separately (multipart) and referenced by
  * the keys returned there, so this stays a plain JSON body.
  */
+/**
+ * A later collection trip for a patient already in the system.
+ *
+ * Only the tubes — everything else about the patient was captured on the first
+ * visit and is not re-entered in front of the family. One to five, because at
+ * least one tube of the sheet of six was used on the visit that created the
+ * sample in the first place.
+ */
+export class OpenRoundDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(5)
+  @Matches(ETBIC_PATTERN, {
+    each: true,
+    message: 'Not a label from the NGO series',
+  })
+  labelCodes!: string[];
+}
+
 export class RecordLegDto {
   @IsIn(['COLLECT_FROM_POINT', 'SUBMIT_TO_LAB'])
   stage: 'COLLECT_FROM_POINT' | 'SUBMIT_TO_LAB';

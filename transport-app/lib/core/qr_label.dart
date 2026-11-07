@@ -30,6 +30,48 @@ const _specimenBySuffix = <String, String>{
   'SPUTUM-GA-GL': 'SPUTUM',
 };
 
+/* ──────────────────────────── Handling groups ──────────────────────────── */
+
+/// How the printed sticker marks this tube, so the screen can say the same.
+///
+/// Six stickers that differ in one character of a 22-character code is how a
+/// rider picks up the wrong tube. The sheet the admin panel prints marks each
+/// one with a shape and a word instead; the scan list shows the same mark, so
+/// the rider is matching a shape in their hand to a shape on screen rather than
+/// proof-reading a code.
+///
+/// Both swab pairs share a mark on purpose: the pair is the unit a rider
+/// handles, and which of the two a tube is stays printed on it in words.
+///
+/// Kept in step with `GROUPS` in
+/// `admin-web/src/app/transport/labels/series-print.tsx`. If paper and screen
+/// ever disagree about a shape, this feature is worse than not having it.
+enum TubeGroup {
+  stool('Stool'),
+  swab12('Swab 1-2'),
+  swab34('Swab 3-4'),
+  sputum('Sputum / GA / GL');
+
+  const TubeGroup(this.label);
+
+  /// What the sticker's band says, cased for a screen rather than for print.
+  final String label;
+}
+
+/// The group a specimen kind belongs to.
+///
+/// Null for a kind the NGO prints no label for — `OTHER`, and the legacy MJK
+/// stickers, which identify a whole sample and so have no tube group at all.
+TubeGroup? groupForSpecimen(String specimenKind) => switch (specimenKind) {
+      'STOOL' => TubeGroup.stool,
+      'SWAB_1' || 'SWAB_2' => TubeGroup.swab12,
+      'SWAB_3' || 'SWAB_4' => TubeGroup.swab34,
+      'SPUTUM' => TubeGroup.sputum,
+      _ => null,
+    };
+
+/* ───────────────────────────── Code parsing ────────────────────────────── */
+
 /// `0001-ETBIC-MUM/TS1/2026` — serial number, city, tube, year.
 final _etbicPattern =
     RegExp(r'^(\d{4})-ETBIC-([A-Z]{3})/(ST|TS[1-4]|SPUTUM-GA-GL)/(\d{4})$');

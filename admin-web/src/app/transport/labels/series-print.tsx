@@ -25,6 +25,10 @@ import type { LabelPool, LabelStock } from "@/lib/types";
  * database already holds, so a sticker can only exist for a label the NGO
  * actually issued — which matters because ETBIC codes carry no checksum and
  * inventory membership is the only thing that makes one valid.
+ *
+ * Each sticker also carries a group band, because six of them differing in one
+ * character of a 22-character code is how a rider picks up the wrong tube. See
+ * [GROUPS] for what the bands mean and why they are shapes and not colours.
  */
 
 /**
@@ -34,13 +38,85 @@ import type { LabelPool, LabelStock } from "@/lib/types";
  * rebuilt here — a sixth of the payload.
  */
 const TUBES = [
-  { suffix: "ST", name: "Stool" },
-  { suffix: "TS1", name: "Tongue Swab 1" },
-  { suffix: "TS2", name: "Tongue Swab 2" },
-  { suffix: "TS3", name: "Tongue Swab 3" },
-  { suffix: "TS4", name: "Tongue Swab 4" },
-  { suffix: "SPUTUM-GA-GL", name: "Sputum / GA / GL" },
+  { suffix: "ST", name: "Stool", group: "stool" },
+  { suffix: "TS1", name: "Tongue Swab 1", group: "swab12" },
+  { suffix: "TS2", name: "Tongue Swab 2", group: "swab12" },
+  { suffix: "TS3", name: "Tongue Swab 3", group: "swab34" },
+  { suffix: "TS4", name: "Tongue Swab 4", group: "swab34" },
+  { suffix: "SPUTUM-GA-GL", name: "Sputum / GA / GL", group: "sputum" },
 ] as const;
+
+/**
+ * The four handling groups, and the mark that separates them on paper.
+ *
+ * Six stickers that differ in one character of a 22-character code get picked
+ * wrong, in front of a family, by someone working one-handed. Colour would
+ * separate them instantly but colour printing is not affordable at this
+ * volume, so the mark is a *shape* — and a shape paired with a word, because a
+ * smudged thermal label can lose either one on its own.
+ *
+ * Both swab pairs share a mark deliberately: the pair is the unit a rider
+ * handles, and which of the two a tube is stays printed underneath in words.
+ *
+ * Kept in step with `TubeGroup` in `transport-app/lib/core/qr_label.dart` — the
+ * rider matches the shape on screen to the shape in their hand, so if these two
+ * tables ever disagree the feature is worse than absent.
+ */
+const GROUPS = {
+  stool: { shape: "circle", band: "STOOL", covers: "Stool" },
+  swab12: { shape: "triangle", band: "SWAB 1-2", covers: "Tongue Swab 1 and 2" },
+  swab34: { shape: "square", band: "SWAB 3-4", covers: "Tongue Swab 3 and 4" },
+  sputum: { shape: "diamond", band: "SPUTUM", covers: "Sputum / GA / GL" },
+} as const;
+
+type GroupKey = keyof typeof GROUPS;
+
+/**
+ * One sticker's group band, drawn as SVG rather than a styled `div`.
+ *
+ * A CSS background would not survive printing. Chrome leaves "Background
+ * graphics" off unless the operator ticks it, so a black bar with white text
+ * would reach the paper as white on white and the mark would simply disappear —
+ * silently, and only on the printed copy nobody checks. An SVG `rect` is
+ * content rather than background, so it prints either way.
+ *
+ * It also makes the shapes real geometry instead of `●▲■◆`, which would
+ * otherwise depend on whichever font the print host happens to have.
+ */
+function GroupBand({ group }: { group: GroupKey }) {
+  const { shape, band } = GROUPS[group];
+  return (
+    <svg
+      viewBox="0 0 100 16"
+      className="block w-full"
+      role="img"
+      aria-label={band}
+    >
+      <rect width="100" height="16" fill="#000" />
+      {shape === "circle" && <circle cx="9" cy="8" r="5" fill="#fff" />}
+      {shape === "triangle" && (
+        <polygon points="9,2.6 14.6,13 3.4,13" fill="#fff" />
+      )}
+      {shape === "square" && (
+        <rect x="4" y="3" width="10" height="10" fill="#fff" />
+      )}
+      {shape === "diamond" && (
+        <polygon points="9,1.8 15.2,8 9,14.2 2.8,8" fill="#fff" />
+      )}
+      <text
+        x="20"
+        y="11.9"
+        fill="#fff"
+        fontSize="8.5"
+        fontWeight="700"
+        letterSpacing="0.4"
+        fontFamily="Helvetica, Arial, sans-serif"
+      >
+        {band}
+      </text>
+    </svg>
+  );
+}
 
 /**
  * Patients per sheet. Six QR bitmaps each, so this is 300 encodes — about a
@@ -74,7 +150,7 @@ const serialNumber = (serial: string) => parseInt(serial.slice(0, 4), 10);
 interface Sheet {
   serial: string;
   used: boolean;
-  tubes: { name: string; code: string; png: string }[];
+  tubes: { name: string; code: string; png: string; group: GroupKey }[];
 }
 
 export function SeriesPrint() {
@@ -157,6 +233,7 @@ export function SeriesPrint() {
                 return {
                   name: t.name,
                   code,
+                  group: t.group,
                   // The payload is the code and nothing else — exactly what the
                   // rider's scanner compares against its cached pool.
                   png: await toDataURL(code, { width: 256, margin: 1 }),
@@ -184,8 +261,20 @@ export function SeriesPrint() {
         <p className="mt-0.5 mb-3 text-xs text-ink-soft">
           The NGO&apos;s printed labels carry the code as text only. These are
           the same codes as a QR, so a rider can scan the tube instead of typing
-          22 characters at the patient&apos;s side.
+          22 characters at the patient&apos;s side. Each one carries a group
+          band so the six tubes can be told apart at a glance.
         </p>
+
+        <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+          {(Object.keys(GROUPS) as GroupKey[]).map((g) => (
+            <span key={g} className="flex items-center gap-2">
+              <span className="w-[76px]">
+                <GroupBand group={g} />
+              </span>
+              <span className="text-xs text-ink-soft">{GROUPS[g].covers}</span>
+            </span>
+          ))}
+        </div>
 
         <div className="flex flex-wrap items-end gap-3">
           <Field label="City">
@@ -289,14 +378,15 @@ export function SeriesPrint() {
               {sheet.tubes.map((t) => (
                 <div
                   key={t.code}
-                  className="rounded-lg border border-line p-2 text-center print:break-inside-avoid print:rounded-none"
+                  className="rounded-lg border border-line bg-white p-2 text-center print:break-inside-avoid print:rounded-none"
                 >
+                  <GroupBand group={t.group} />
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={t.png} alt={t.code} className="w-full" />
-                  <p className="mt-1 text-[10px] leading-tight text-ink-soft">
+                  <img src={t.png} alt={t.code} className="mt-1 w-full" />
+                  <p className="mt-1 text-[10px] leading-tight text-neutral-600">
                     {t.name}
                   </p>
-                  <p className="font-mono text-[9px] leading-tight break-all text-ink">
+                  <p className="font-mono text-[9px] leading-tight break-all text-black">
                     {t.code}
                   </p>
                 </div>

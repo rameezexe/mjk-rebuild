@@ -45,7 +45,9 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
           .map((s) => Sample.fromJson(s as Map<String, dynamic>))
           // Only samples that went through the collection stage can be
           // submitted — the server enforces stage order and will reject any
-          // that don't have COLLECT_FROM_POINT recorded first.
+          // that don't have COLLECT_FROM_POINT recorded first. `hasStage` asks
+          // about the trip in progress, so a patient on their second collection
+          // is judged on that trip's legs and not the finished one's.
           .where((s) => s.hasStage(Stage.collectFromPoint))
           .toList();
       setState(() {
@@ -64,8 +66,8 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
 
   bool _isSampleDone(Sample s) {
     final t = _ticked[s.id] ?? {};
-    if (s.specimenKinds.isEmpty) return t.contains('__none__');
-    return t.containsAll(s.specimenKinds);
+    if (s.currentSpecimenKinds.isEmpty) return t.contains('__none__');
+    return t.containsAll(s.currentSpecimenKinds);
   }
 
   int get _fullyTickedCount => _samples.where(_isSampleDone).length;
@@ -73,9 +75,9 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
   void _markAll() {
     setState(() {
       for (final s in _samples) {
-        _ticked[s.id] = s.specimenKinds.isEmpty
+        _ticked[s.id] = s.currentSpecimenKinds.isEmpty
             ? {'__none__'}
-            : Set.of(s.specimenKinds);
+            : Set.of(s.currentSpecimenKinds);
       }
     });
   }
@@ -180,9 +182,9 @@ class _SampleCheckCard extends StatelessWidget {
     'OTHER': 'Other',
   };
 
-  bool get _allDone => sample.specimenKinds.isEmpty
+  bool get _allDone => sample.currentSpecimenKinds.isEmpty
       ? ticked.contains('__none__')
-      : ticked.containsAll(sample.specimenKinds);
+      : ticked.containsAll(sample.currentSpecimenKinds);
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +209,7 @@ class _SampleCheckCard extends StatelessWidget {
                     fontFamily: 'monospace',
                     color: AppColors.inkSoft)),
           ),
-          if (sample.specimenKinds.isEmpty)
+          if (sample.currentSpecimenKinds.isEmpty)
             CheckboxListTile(
               dense: true,
               value: ticked.contains('__none__'),
@@ -216,7 +218,7 @@ class _SampleCheckCard extends StatelessWidget {
                   style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
             )
           else
-            for (final key in sample.specimenKinds)
+            for (final key in sample.currentSpecimenKinds)
               CheckboxListTile(
                 dense: true,
                 title: Text(

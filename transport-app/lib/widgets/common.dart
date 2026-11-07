@@ -193,6 +193,44 @@ Future<void> showThankYouDialog(BuildContext context, String message) {
   );
 }
 
+/// Stands between a half-finished collection and the way out of it.
+///
+/// Returns true if the rider meant to leave. Dismissing the dialog by tapping
+/// outside it returns false, because the safe answer to an ambiguous tap here
+/// is to stay on the screen.
+///
+/// "Keep editing" is the filled button and leaving is the plain one, inverting
+/// the usual emphasis on purpose: the two outcomes are not symmetric. Staying
+/// costs a tap, while leaving costs a re-collection from a child.
+Future<bool> showDiscardDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String discardLabel,
+}) async {
+  final leave = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.warning_amber_rounded,
+          color: AppColors.warn, size: 32),
+      title: Text(title),
+      content: Text(message, textAlign: TextAlign.center),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(discardLabel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Keep editing'),
+        ),
+      ],
+    ),
+  );
+  return leave ?? false;
+}
+
 class ErrorNote extends StatelessWidget {
   const ErrorNote(this.message, {super.key, this.onRetry});
 

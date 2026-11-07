@@ -1,6 +1,9 @@
 # NGO QR label series (ETBIC) — design
 
-Status: **approved in outline, not yet built.** Written 22 Sep 2026.
+Status: **shipped and live.** Designed 22 Sep 2026; built and deployed by
+29 Sep 2026. All 11,100 labels are imported to production. The design below is
+what was built — two things changed in the building and are marked **[as built]**
+where they differ. Two questions remain open with the NGO (bottom of this file).
 
 ## What the NGO gave us
 
@@ -154,15 +157,31 @@ both succeed and one patient's results would attach to the other's record.
 
 ## Admin panel
 
-`/transport/labels` gains a second tab:
+**[as built]** There are no tabs. The legacy MJK minting page was deleted
+(`f0041b8`), so `/transport/labels` is the ETBIC series and nothing else. Three
+pieces, one page:
 
-- **Import** — paste or upload the NGO table. Browser parses the six columns,
-  POSTs in batches. Idempotent on `code`: re-importing reports
-  "11,100 seen, 0 new" instead of erroring. You will run it twice.
-- **Stock** — per city: `Mumbai — 850 serials · 238 used · 612 left`.
-- MJK minting stays on the first tab, labelled legacy.
+- **Import** (`series-import.tsx`) — pick files or paste. **Reads the NGO's
+  `.xlsx` workbook natively**, which the original design did not anticipate: the
+  cells hold formulas like `=TEXT(ROW(E11),"0000")&"-ETBIC-MUM/TS4/2026"`, so the
+  printed code exists only in the cached `<v>` value. The reader treats the
+  workbook as the ZIP it is and inflates the sheets with the browser's
+  `DecompressionStream("deflate-raw")` — no SheetJS, because npm `xlsx` is pinned
+  at 0.18.5 with open advisories. `.csv`, `.tsv`, `.md` and `.txt` also work.
+  POSTs in batches of 2,000, idempotent on `code`: the real import reported
+  `11100 seen · 11100 added`, and a re-import reports them as already present
+  rather than erroring. You will run it twice.
+- **Stock** — per city: `Mumbai — 850 serials · 0 used · 850 left`.
+- **Print** (`series-print.tsx`) — **[as built]** not in the original design.
+  Renders real QR codes from `GET /transport/labels/pool?city=MUM`: pick a city,
+  a starting serial and a patient count (capped at 50 = 300 stickers), then
+  print. Six tubes per patient, each labelled with its specimen name. The page
+  header and the import box are `print:hidden` so only the stickers reach paper.
 
-## Rollout order
+## Rollout order — complete
+
+All five steps shipped by 29 Sep 2026. Kept for the record, because the same
+order applies to the next city block.
 
 **API + admin first, APK second.** If the app shipped first it would scan codes
 the server has never heard of. Specifically:
@@ -176,7 +195,10 @@ the server has never heard of. Specifically:
 Old APKs keep working throughout, because MJK codes stay valid. That's what makes
 this shippable without a flag day.
 
-## Open with the NGO — before importing
+## Open with the NGO
+
+The first two were resolved before the import. **3 and 4 are still open** and
+will bite on a schedule, not at random — 3 when Mumbai runs dry, 4 in January.
 
 1. ~~**Districts.**~~ **RESOLVED 22 Sep: city-level only.** The earlier mention
    of districts was a misunderstanding — the series is separated by city and

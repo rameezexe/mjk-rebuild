@@ -11,9 +11,18 @@ import 'package:http/http.dart' as http;
 /// so the same code runs on a phone and in a browser — there is no filesystem
 /// on web, and the demo build runs there.
 class UploadFile {
-  UploadFile(this.filename, this.bytes);
+  UploadFile(this.filename, this.bytes, {this.path});
   final String filename;
   final Uint8List bytes;
+
+  /// Where these bytes already sit on disk, when the file came from — or was
+  /// checkpointed into — the collection draft.
+  ///
+  /// Photos are the bulk of a draft and the reason an in-memory one dies, so
+  /// each is written once at capture and only referenced afterwards. A non-null
+  /// path tells the draft store the file is already there and that a checkpoint
+  /// need rewrite nothing but `meta.json`.
+  final String? path;
 }
 
 class ApiException implements Exception {

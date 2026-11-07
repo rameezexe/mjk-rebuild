@@ -21,6 +21,7 @@ import type {
   SampleLeg,
   TransportSample,
 } from "@/lib/types";
+import { SampleReport, siteName } from "./sample-report";
 
 const STAGE_LABELS: Record<string, string> = {
   COLLECT_FROM_POINT: "Collect from point",
@@ -79,7 +80,13 @@ function PhotoThumb({ photoKey, label }: { photoKey: string; label: string }) {
   );
 }
 
-function LegCard({ leg }: { leg: SampleLeg }) {
+function LegCard({
+  sample,
+  leg,
+}: {
+  sample: TransportSample;
+  leg: SampleLeg;
+}) {
   const check = CHECK[leg.locationCheck] ?? CHECK.NO_LOCATION;
   const photos = [
     leg.boxPhotoKey && { key: leg.boxPhotoKey, label: "Sample box" },
@@ -112,7 +119,6 @@ function LegCard({ leg }: { leg: SampleLeg }) {
 
       <p className="text-xs text-ink-soft">
         {new Date(leg.occurredAt).toLocaleString()}
-        {leg.distanceM != null && ` · ${leg.distanceM} m from site`}
         {leg.accuracyM != null && ` · ±${Math.round(leg.accuracyM)} m accuracy`}
       </p>
 
@@ -122,6 +128,10 @@ function LegCard({ leg }: { leg: SampleLeg }) {
           <dd className="text-ink">
             {leg.temperatureC != null ? `${leg.temperatureC} °C` : "—"}
           </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-ink-faint">From site</dt>
+          <dd className="text-ink">{siteName(sample, leg) ?? "—"}</dd>
         </div>
         {leg.ackName && (
           <div className="col-span-2">
@@ -175,6 +185,8 @@ function TransportContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<TransportSample | null>(null);
+  const [printing, setPrinting] = useState<TransportSample | null>(null);
+  const donePrinting = useCallback(() => setPrinting(null), []);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(() => {
@@ -283,11 +295,6 @@ function TransportContent() {
                       {s.courier && ` · ${s.courier.name}`}
                     </p>
                   </div>
-                  {s.gpsDistanceM != null && (
-                    <span className="hidden text-xs text-ink-faint sm:block">
-                      {(s.gpsDistanceM / 1000).toFixed(1)} km
-                    </span>
-                  )}
                   <Badge tone={s.status === "COMPLETED" ? "ok" : "accent"}>
                     {STATUS_LABELS[s.status] ?? s.status}
                   </Badge>
@@ -338,11 +345,24 @@ function TransportContent() {
       >
         {selected && (
           <div className="space-y-6">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge tone={selected.status === "COMPLETED" ? "ok" : "accent"}>
                 {STATUS_LABELS[selected.status] ?? selected.status}
               </Badge>
               {selected.invoicedAt && <Badge tone="neutral">Invoiced</Badge>}
+              {/* Only a finished record. A later trip reopens the sample to
+                  COLLECTED, and the button returns once that trip is at the lab. */}
+              {selected.status === "COMPLETED" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="ml-auto"
+                  loading={!!printing}
+                  onClick={() => setPrinting(selected)}
+                >
+                  Download PDF
+                </Button>
+              )}
             </div>
 
             <section>
@@ -364,25 +384,6 @@ function TransportContent() {
                 <div>
                   <dt className="text-xs text-ink-faint">Nikshay ID</dt>
                   <dd className="text-ink">{selected.nikshayId ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-ink-faint">Specimen</dt>
-                  <dd className="text-ink">
-                    {selected.specimen?.name ?? "—"}
-                    {selected.sampleCount > 1 && ` ×${selected.sampleCount}`}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-ink-faint">Test</dt>
-                  <dd className="text-ink">{selected.testType?.name ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-ink-faint">Distance travelled</dt>
-                  <dd className="text-ink">
-                    {selected.gpsDistanceM != null
-                      ? `${(selected.gpsDistanceM / 1000).toFixed(2)} km`
-                      : "No track"}
-                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-ink-faint">Patient type</dt>
@@ -434,7 +435,7 @@ function TransportContent() {
               </h3>
               <div className="space-y-3">
                 {selected.legs.map((leg) => (
-                  <LegCard key={leg.id} leg={leg} />
+                  <LegCard key={leg.id} sample={selected} leg={leg} />
                 ))}
                 {selected.legs.length === 0 && (
                   <p className="text-sm text-ink-faint">
@@ -446,6 +447,8 @@ function TransportContent() {
           </div>
         )}
       </SlideOver>
+
+      {printing && <SampleReport sample={printing} onDone={donePrinting} />}
     </>
   );
 }

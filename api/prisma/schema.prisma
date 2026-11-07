@@ -38,6 +38,9 @@ model User {
   pickupLocations    PickupLocation[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
+  /// Tubes this courier claimed, which is not the same set as the samples
+  /// they created -- a later trip for someone else's patient still claims tubes.
+  claimedLabels      SampleLabel[]
 }
 
 model Region {
@@ -287,6 +290,11 @@ model Sample {
   /// bills; the odometer is kept only as a cross-check.
   gpsDistanceM     Int?
   courierId        String
+  /// Which collection trip the sample is on. Starts at 1 and is bumped when a
+  /// later trip claims more tubes from the same sheet. Held explicitly rather
+  /// than derived from the legs so that recording a leg never has to guess
+  /// which trip it belongs to.
+  currentRound     Int       @default(1)
   /// Set when billed on a sample invoice, so it is never billed twice.
   invoicedAt       DateTime?
   createdAt        DateTime  @default(now())
@@ -348,6 +356,12 @@ model SampleLeg {
   ackMobile          String?
   ackSignatureKey    String?
   occurredAt         DateTime      @default(now())
+  /// Which collection trip this leg belongs to. A patient's six tubes are not
+  /// all collected at once: stool today, a swab next week. Each trip is its own
+  /// round with its own two legs, so the cold-chain reading, geofence verdict
+  /// and lab signature belong to the trip that actually happened rather than
+  /// being overwritten by the next one.
+  round              Int           @default(1)
   /// Set when these kilometres are billed on a kilometre invoice.
   invoicedAt         DateTime?
 
@@ -355,7 +369,7 @@ model SampleLeg {
   facility Facility? @relation(fields: [facilityId], references: [hfid])
   courier  User      @relation(fields: [courierId], references: [id])
 
-  @@unique([sampleId, stage])
+  @@unique([sampleId, stage, round])
   @@index([courierId])
 }
 
@@ -559,9 +573,19 @@ model SampleLabel {
   /// record.
   sampleId     String?
   claimedAt    DateTime?
+  /// The collection trip that claimed this tube. Null while the label is unused
+  /// stock. This is what tells stool-on-the-1st from swab-on-the-5th apart; the
+  /// sample's flat `specimenKinds` cannot.
+  round        Int?
+  /// Who claimed it. A patient's later tubes are collected by whoever is on
+  /// shift, so this is not always the rider on `Sample.courierId`. Recorded at
+  /// the claim rather than inferred from the leg, so a rider who opens a trip
+  /// and then loses the app can still get back to it before any leg exists.
+  claimedById  String?
   importedAt   DateTime  @default(now())
 
-  sample Sample? @relation(fields: [sampleId], references: [id])
+  sample    Sample? @relation(fields: [sampleId], references: [id])
+  claimedBy User?   @relation(fields: [claimedById], references: [id])
 
   @@index([serial])
   /// Answers "how many labels are left in Mumbai" without a scan.
