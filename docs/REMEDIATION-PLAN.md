@@ -8,6 +8,11 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-07.** A new batch of six owner-requested changes, **CHG-1..6**,
+is planned and ruled in **Part 7**, and none of it is built. CHG-3, -4, -5 and -6 are
+ready to build, and so is CHG-2: the participant ID turned out to be the serial
+without its year. CHG-1's codes are `ST-1`..`ST-4`. Everything else on this list is unchanged.
+
 **Status at 2026-10-18.** Two changes outside this backlog, both deployed and live; no
 app release, nothing else on this list moved:
 
@@ -908,6 +913,100 @@ in `docs/qr-label-series.md` — Mumbai's 850 serials and who issues the next bl
 
 ---
 
+## Part 7 — Owner's change batch (planned 2026-11-07)
+
+Six changes the owner asked for, planned in one session and to be built **one per
+session**. Nothing below is built. The rulings are the owner's answers to the
+questions asked at planning time. Anything still open is marked **Open**.
+
+### CHG-1 — Four stool tubes per patient — ready (one point to confirm)
+
+Each serial gets four stool labels instead of one, so a patient has **nine** tubes
+(4 stool, 4 tongue swab, 1 sputum) rather than six. This lifts FEAT-1's "six tubes is
+the hard ceiling".
+
+- **Ruled 2026-11-07:** four **distinct** stool codes, each a separate tube the app
+  tracks. The suffixes are **`ST-1`, `ST-2`, `ST-3`, `ST-4`**, written with a hyphen,
+  unlike `TS1`. Full code: `0001-ETBIC-MUM/ST-1/2026`.
+- The shape regex in `docs/qr-label-series.md` must accept `ST-[1-4]`. The
+  `specimenKinds` vocabulary needs four stool values to match `SWAB_1..4`.
+- **To confirm when building:** what happens to the single `ST` label each of the
+  1,850 serials already carries, especially those already claimed by a sample.
+- **Touches:** `SampleLabel` rows (a production DB change, so back up first), the
+  shape regex, the `specimenKinds` vocabulary, `TUBES` / `GROUPS` in
+  `admin-web/src/app/transport/labels/series-print.tsx`, and `TubeGroup` in
+  `transport-app/lib/core/qr_label.dart`. The last two must stay in step. Needs an
+  app release.
+
+### CHG-2 — Participant ID in bold under each QR sticker — ready
+
+Each printed sticker shows the participant ID in bold under the QR, and below it the
+tube name and full code, as today.
+
+- **Format (from the owner's sheet "Test ID Sheet of End TB in Indian Children
+  Project", checked 2026-11-07):** the participant ID is the serial with the year
+  removed. Serial `0001-ETBIC-MUM/2026` gives participant ID `0001-ETBIC-MUM`. The
+  sheet's 1,850 IDs × 6 tube codes are exactly the series already imported, so
+  **there is nothing to import**. `series-print.tsx` derives the ID from the serial it
+  already has (everything before the last `/`).
+- This is not the child's `projectId` from the form, which is a separate field filled
+  in at collection.
+
+### CHG-3 — Sticker sheet: landscape, nine across; no sidebar on printouts — ready
+
+- `series-print.tsx`: print in **landscape**, as a **continuous nine-across grid**. A
+  patient's tubes may wrap onto the next row. Today each patient gets their own row of
+  six.
+- Hide the site sidebar and header on **every** printed page, not just the sticker
+  sheet. Today they have no print rule and end up in the PDF. One change in
+  `admin-web/src/components/shell.tsx`.
+- With CHG-1, a patient becomes nine stickers, which a nine-across grid happens to fit
+  exactly.
+
+### CHG-4 — Several annexure photos, on every trip — ready, needs migration + APK
+
+- **1 to 5 photos**, at least one required, like the referral form's pages.
+- **Per trip:** each collection round records its own annexure. Today it is a single
+  `Sample.annexurePhotoKey` that a later trip would overwrite.
+- Needs a schema change, an API change and an app release. The API must keep
+  accepting the single `annexurePhotoKey` that APKs ≤ 1.0.9 send, and existing samples
+  must still show the annexure they have. Deploy order as FEAT-1: an additive
+  migration, then the API, then the APK, with `version.json` last.
+- **Touches:** `sample_form_screen.dart` (`_annexure`), the after-the-fact attach slot
+  in `sample_detail_screen.dart`, `draft_store.dart` / `sample_saver.dart` (the BUG-2
+  draft must persist the list), the repeat-collect flow, and the admin panel and PDF,
+  which must show every page grouped by trip.
+
+### CHG-5 — Drop Specimen / Test / Distance / Trip; rename "Kind" — ready
+
+- **Remove** the Specimen, Test and Distance travelled rows, and **every** mention of
+  Trip: the tubes table's Trip column **and** the "Trip N" headings that group the
+  stages. Stages from repeat visits are then listed in time order.
+- **Rename** the tubes table's "Kind" column to "Specimen".
+- **Where:** the sample-record PDF (`admin-web/src/app/transport/sample-report.tsx`),
+  the admin Transport page (`page.tsx`, list and detail panel), and the courier app's
+  sample detail screen (`sample_detail_screen.dart`: distance, and "Trip N" per tube).
+- Display only. The data (`round`, `gpsDistanceM`, `specimenId`, `testTypeId`) stays,
+  since FEAT-1's logic depends on `round`.
+- **Open:** whether the app's repeat-collection wording ("Progress — trip N" and so on)
+  also loses "trip", or only the per-tube display. Ask before editing.
+
+### CHG-6 — "From site" shows the pickup place — ready
+
+- On each stage, "From site" shows the **pickup place name** (the facility name, or
+  the `pickupName` the rider typed for a house) instead of metres from the geofence.
+- **Where:** the PDF (`sample-report.tsx`) and the stage cards on the admin Transport
+  page ("N m from site").
+- **Open:** for the `SUBMIT_TO_LAB` stage the place is the lab, not the pickup point.
+  Confirm before building.
+
+**Order for this batch:** CHG-5 + CHG-6 (admin only; CHG-5's app part waits) → CHG-3
++ CHG-2 (both on the sticker page) → CHG-4, released in one APK together with CHG-5's
+app part → CHG-1. CHG-1 also changes CHG-3's sticker
+groups.
+
+---
+
 ## Suggested order
 
 1. ~~BUG-1~~ **done** (`4691d84`)
@@ -925,6 +1024,8 @@ in `docs/qr-label-series.md` — Mumbai's 850 serials and who issues the next bl
 8. SEC-2, SEC-3, SEC-4, SEC-5
 9. OPS-1 … OPS-4 (OPS-1's stranded `9001-ETBIC-TST/2026` should now be *rescued*
    through BUG-3's new row rather than deleted — that is job 2 above)
+10. CHG-1 … CHG-6, the owner's change batch. Part 7 has its own internal order. The
+    owner sequences this against the items above.
 
 4–6 are individually small and could ship as one release. **Step 3 is not optional
 work.** BUG-2 in particular is live and unproven, and a half-working resume that
