@@ -139,6 +139,7 @@ class SampleLeg {
     this.boxPhotoKey,
     this.samplePhotoKey,
     this.ackSignatureKey,
+    this.annexurePhotoKeys = const [],
   });
 
   final String id;
@@ -155,6 +156,10 @@ class SampleLeg {
   final String? boxPhotoKey;
   final String? samplePhotoKey;
   final String? ackSignatureKey;
+
+  /// The patient's Annexure signed on this visit, page by page. Only a
+  /// collection leg carries any.
+  final List<String> annexurePhotoKeys;
 
   bool get verified => locationCheck == 'VERIFIED';
 
@@ -177,6 +182,10 @@ class SampleLeg {
         boxPhotoKey: json['boxPhotoKey'] as String?,
         samplePhotoKey: json['samplePhotoKey'] as String?,
         ackSignatureKey: json['ackSignatureKey'] as String?,
+        annexurePhotoKeys: [
+          for (final k in (json['annexurePhotoKeys'] as List? ?? const []))
+            k as String,
+        ],
       );
 }
 
@@ -225,8 +234,8 @@ class Sample {
   /// The referral form photographed page by page (4–5 pages). Ordered as taken.
   final List<String> formPhotoKeys;
   /// The patient's signed Annexure — a separate document from the form above.
-  /// Filed once per patient: the first visit's paperwork covers the whole
-  /// episode, so a repeat collection photographs nothing.
+  /// LEGACY — the single page of a sample from before Nov 2026. Every visit
+  /// now records its own, on its collection leg; see [latestAnnexureKeys].
   final String? annexurePhotoKey;
 
   /// Which collection trip this patient is on. 1 for every sample until a later
@@ -261,6 +270,18 @@ class Sample {
       legs.where((l) => l.round == currentRound).toList();
 
   bool hasStage(Stage s) => currentLegs.any((l) => l.stage == s);
+
+  /// The annexure pages of the most recent collection — the leg a new page is
+  /// added to, chosen the way the server chooses it. Empty when no collection
+  /// has been recorded yet.
+  List<String> get latestAnnexureKeys {
+    SampleLeg? latest;
+    for (final l in legs) {
+      if (l.stage != Stage.collectFromPoint) continue;
+      if (latest == null || l.round > latest.round) latest = l;
+    }
+    return latest?.annexurePhotoKeys ?? const [];
+  }
 
   /// The next stage this sample is waiting for, or null when this trip is done.
   Stage? get nextStage {

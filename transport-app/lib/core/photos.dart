@@ -10,8 +10,9 @@ import 'photo_stamp.dart';
 
 /// Every photo the app can take, and where the API files it.
 ///
-/// `form` and `annexure` belong to the sample as a whole; the rest belong to
-/// one stage of the journey and are posted with a `stage` query parameter.
+/// `form` belongs to the sample as a whole and `annexure` to the latest
+/// collection, which the server finds itself; the rest belong to one stage of
+/// the journey and are posted with a `stage` query parameter.
 enum PhotoSlot {
   box('box', 'Sample box', stageScoped: true, editable: true),
   sample('sample', 'Sample', stageScoped: true),

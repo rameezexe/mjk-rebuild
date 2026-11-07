@@ -6,6 +6,7 @@ import '../core/api_client.dart';
 import '../core/local_cache.dart';
 import '../core/models.dart';
 import '../core/photos.dart';
+import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'collect_screen.dart';
@@ -123,9 +124,10 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
     }
   }
 
-  /// Photograph a document and file it against the sample. These belong to the
-  /// run as a whole rather than a stage, so they can be added at any point —
-  /// the annexure is often signed after the courier has already left.
+  /// Photograph a document and file it. These can be added at any point — the
+  /// annexure is often signed after the courier has already left. An annexure
+  /// page goes to the most recent collection, and is added to its pages rather
+  /// than replacing them.
   Future<void> _attach(PhotoSlot slot) async {
     final file = await Photos.capture(slot);
     if (file == null || !mounted) return;
@@ -335,14 +337,17 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
 
                       const SizedBox(height: 22),
                       const SectionHeader('Documents'),
-                      _DocumentTile(
-                        slot: PhotoSlot.annexure,
-                        attached: s.annexurePhotoKey != null,
+                      _AnnexureCard(
+                        pages: s.latestAnnexureKeys,
+                        legacyKey: s.annexurePhotoKey,
+                        // The server files a page on the latest collection;
+                        // with none recorded there is nowhere for it to go.
+                        canAdd: s.legs
+                                .any((l) => l.stage == Stage.collectFromPoint) &&
+                            s.latestAnnexureKeys.length < annexurePagesMax,
                         busy: _uploading == PhotoSlot.annexure,
-                        onTap: () => _attach(PhotoSlot.annexure),
-                        onView: s.annexurePhotoKey != null
-                            ? () => _viewPhoto(s.annexurePhotoKey!)
-                            : null,
+                        onAdd: () => _attach(PhotoSlot.annexure),
+                        onView: _viewPhoto,
                       ),
                       const SizedBox(height: 8),
                       // The referral form, photographed page by page during
@@ -639,7 +644,96 @@ class _DocumentTile extends StatelessWidget {
   }
 }
 
-/// A tappable "Page N" chip that opens the referral-form page full-screen.
+/// The patient's Annexure for the most recent collection, page by page, with a
+/// way to add a page signed after the rider left. A sample from before Nov 2026
+/// shows its single annexure instead.
+class _AnnexureCard extends StatelessWidget {
+  const _AnnexureCard({
+    required this.pages,
+    required this.legacyKey,
+    required this.canAdd,
+    required this.busy,
+    required this.onAdd,
+    required this.onView,
+  });
+
+  final List<String> pages;
+  final String? legacyKey;
+  final bool canAdd;
+  final bool busy;
+  final VoidCallback onAdd;
+  final void Function(String key) onView;
+
+  @override
+  Widget build(BuildContext context) {
+    final attached = pages.isNotEmpty || legacyKey != null;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  attached ? Icons.check_circle : Icons.photo_camera_outlined,
+                  color: attached ? AppColors.ok : AppColors.inkFaint,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    pages.isEmpty
+                        ? PhotoSlot.annexure.label
+                        : '${PhotoSlot.annexure.label} — '
+                            '${pages.length} of $annexurePagesMax pages',
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                ),
+              ],
+            ),
+            if (!attached) ...[
+              const SizedBox(height: 4),
+              const Text('Not attached',
+                  style: TextStyle(fontSize: 12, color: AppColors.inkFaint)),
+            ],
+            if (pages.isNotEmpty || legacyKey != null || canAdd) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (legacyKey != null && pages.isEmpty)
+                    _PagePill(page: 1, onTap: () => onView(legacyKey!)),
+                  for (var i = 0; i < pages.length; i++)
+                    _PagePill(page: i + 1, onTap: () => onView(pages[i])),
+                  if (canAdd)
+                    busy
+                        ? const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        : TextButton.icon(
+                            onPressed: onAdd,
+                            icon: const Icon(Icons.add_a_photo_outlined,
+                                size: 18),
+                            label: const Text('Add a page'),
+                          ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A tappable "Page N" chip that opens a document page full-screen.
 class _PagePill extends StatelessWidget {
   const _PagePill({required this.page, required this.onTap});
   final int page;

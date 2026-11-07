@@ -217,6 +217,7 @@ function EditRow({
 interface DevLeg {
   id: string;
   stage: string;
+  round: number;
   occurredAt: string;
   temperatureC: string | number | null;
   address: string | null;
@@ -230,10 +231,13 @@ interface DevLeg {
   boxPhotoUrl: string | null;
   samplePhotoUrl: string | null;
   ackSignatureUrl: string | null;
+  /** This visit's annexure pages; only a collect leg has any. */
+  annexurePhotos: { key: string; url: string | null }[];
 }
 interface DevLegsResponse {
   legs: DevLeg[];
   formPhotos: { key: string; url: string | null }[];
+  /** LEGACY — the single annexure of a sample from before Nov 2026. */
   annexure: { key: string; url: string | null } | null;
 }
 
@@ -492,6 +496,13 @@ function LegsPanel({
     }
   }
 
+  // The API adds annexure pages to the current trip's collect leg, so that is
+  // the one shown here.
+  const annexure =
+    (data?.legs ?? [])
+      .filter((l) => l.stage === "COLLECT_FROM_POINT")
+      .sort((a, b) => b.round - a.round)[0]?.annexurePhotos ?? [];
+
   if (loading) {
     return (
       <div className="flex justify-center py-6">
@@ -537,9 +548,35 @@ function LegsPanel({
             url={null}
             onPick={(file) => uploadSample("form", file)}
           />
+          {data?.annexure && (
+            <div className="flex flex-col items-center gap-1">
+              <span className="text-xs text-ink-soft">Annexure (old)</span>
+              {data.annexure.url && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={data.annexure.url}
+                  alt="Annexure (old)"
+                  className="size-20 rounded-lg border border-line object-cover"
+                />
+              )}
+            </div>
+          )}
+          {annexure.map((p, i) => (
+            <div key={p.key} className="flex flex-col items-center gap-1">
+              <span className="text-xs text-ink-soft">Annexure {i + 1}</span>
+              {p.url && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={p.url}
+                  alt={`Annexure ${i + 1}`}
+                  className="size-20 rounded-lg border border-line object-cover"
+                />
+              )}
+            </div>
+          ))}
           <PhotoSlot
-            label="Annexure"
-            url={data?.annexure?.url ?? null}
+            label="Add annexure page"
+            url={null}
             onPick={(file) => uploadSample("annexure", file)}
           />
         </div>

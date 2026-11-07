@@ -11,6 +11,7 @@ import '../core/photos.dart';
 import '../core/temperature_ocr.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/page_strip.dart';
 import 'photo_edit_screen.dart';
 import 'repeat_collect_screen.dart';
 import 'sample_form_screen.dart';
@@ -625,31 +626,18 @@ class _CollectScreenState extends State<CollectScreen>
                 ),
               ),
             ),
-            SizedBox(
-              height: 92,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount:
-                    _formPages.length + (_formPages.length < formPagesMax ? 1 : 0),
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, i) {
-                  if (i == _formPages.length) {
-                    return _AddPageTile(page: i + 1, onTap: _captureFormPage);
-                  }
-                  return _PageThumb(
-                    page: i + 1,
-                    file: _formPages[i],
-                    onRemove: () {
-                      setState(() => _formPages.removeAt(i));
-                      // The file stays on disk until the draft is cleared --
-                      // harmless, and `meta.json` no longer points at it. The
-                      // checkpoint is what matters: without it a resume would
-                      // bring back a page the rider deliberately removed.
-                      _checkpoint();
-                    },
-                  );
-                },
-              ),
+            PageStrip(
+              pages: _formPages,
+              max: formPagesMax,
+              onAdd: _captureFormPage,
+              onRemove: (i) {
+                setState(() => _formPages.removeAt(i));
+                // The file stays on disk until the draft is cleared --
+                // harmless, and `meta.json` no longer points at it. The
+                // checkpoint is what matters: without it a resume would
+                // bring back a page the rider deliberately removed.
+                _checkpoint();
+              },
             ),
             ],
           ],
@@ -904,162 +892,3 @@ class _ConsentTile extends StatelessWidget {
     );
   }
 }
-
-class _AddPageTile extends StatelessWidget {
-  const _AddPageTile({required this.page, required this.onTap});
-  final int page;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Container(
-        width: 78,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border.all(color: AppColors.line),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.add_a_photo_outlined,
-                color: AppColors.accent, size: 22),
-            const SizedBox(height: 6),
-            Text('Page $page',
-                style: const TextStyle(fontSize: 11, color: AppColors.inkSoft)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PageThumb extends StatelessWidget {
-  const _PageThumb({
-    required this.page,
-    required this.file,
-    required this.onRemove,
-  });
-  final int page;
-  final UploadFile file;
-  final VoidCallback onRemove;
-
-  /// Shows the captured page full-screen so the rider can check it is readable
-  /// before moving on — pinch to zoom, tap the corner to close.
-  void _preview(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (_) => Dialog.fullscreen(
-        backgroundColor: Colors.black,
-        child: Stack(
-          children: [
-            InteractiveViewer(
-              child: Center(child: Image.memory(file.bytes, fit: BoxFit.contain)),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: SafeArea(
-                child: Column(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.white),
-                      style: IconButton.styleFrom(
-                          backgroundColor: Colors.black45),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                    const SizedBox(height: 8),
-                    IconButton(
-                      tooltip: 'Retake this page',
-                      icon: const Icon(Icons.delete_outline, color: Colors.white),
-                      style: IconButton.styleFrom(
-                          backgroundColor: Colors.black45),
-                      onPressed: () {
-                        Navigator.of(context).pop();
-                        onRemove();
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 24,
-              child: Text('Page $page',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () => _preview(context),
-      child: SizedBox(
-        width: 78,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.accent),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Image.memory(
-                  file.bytes,
-                  width: 78,
-                  height: 92,
-                  fit: BoxFit.cover,
-                ),
-              ),
-            ),
-            // Page number badge, bottom-left.
-            Positioned(
-              left: 4,
-              bottom: 4,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text('$page',
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white)),
-              ),
-            ),
-            Positioned(
-              top: -6,
-              right: -6,
-              child: IconButton(
-                tooltip: 'Remove page $page',
-                iconSize: 16,
-                onPressed: onRemove,
-                icon: const Icon(Icons.close, color: AppColors.inkSoft),
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.surface,
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(24, 24),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-

@@ -30,7 +30,7 @@ import 'sample_saver.dart';
 /// ```
 /// meta.json      everything that is not a photo
 /// box.jpg        written once, at capture
-/// annexure.jpg
+/// annexure-<ms>.jpg …   one per page, named by capture time (see sample_form_screen)
 /// form-0.jpg …
 /// ```
 ///
@@ -180,7 +180,7 @@ class CollectionDraftSnapshot {
 /// Step two's fields, as text rather than as the form's live controllers.
 class FormDraft {
   const FormDraft({
-    this.annexure,
+    this.annexure = const [],
     this.name,
     this.sex,
     this.ageYears,
@@ -204,7 +204,8 @@ class FormDraft {
     this.signaturePoints = const [],
   });
 
-  final UploadFile? annexure;
+  /// This visit's annexure pages, in the order taken.
+  final List<UploadFile> annexure;
   final String? name;
   final String? sex;
   final String? ageYears;
@@ -243,7 +244,7 @@ class FormDraft {
   final List<Point> signaturePoints;
 
   Map<String, dynamic> toJson() => {
-        'annexure': annexure?.path,
+        'annexurePages': [for (final f in annexure) f.path],
         'name': name,
         'sex': sex,
         'ageYears': ageYears,
@@ -276,14 +277,20 @@ class FormDraft {
       };
 
   static Future<FormDraft> fromJson(Map<String, dynamic> j) async {
-    UploadFile? annexure;
-    final path = j['annexure'] as String?;
-    if (path != null) {
+    // A draft saved by 1.0.9 holds a single `annexure` path; it becomes the
+    // first page.
+    final paths = [
+      for (final x in (j['annexurePages'] as List? ?? [j['annexure']]))
+        if (x != null) x as String,
+    ];
+    final annexure = <UploadFile>[];
+    for (final path in paths) {
       final f = File(path);
       // A photo whose file has gone is dropped rather than failing the restore:
       // being asked for one photo again beats losing the whole collection.
       if (await f.exists()) {
-        annexure = UploadFile(p.basename(path), await f.readAsBytes(), path: path);
+        annexure.add(
+            UploadFile(p.basename(path), await f.readAsBytes(), path: path));
       }
     }
 

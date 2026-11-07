@@ -240,6 +240,9 @@ export interface SampleLeg {
   boxPhotoKey: string | null;
   samplePhotoKey: string | null;
   ackSignatureKey: string | null;
+  /** The patient's Annexure for this trip, page by page. Only a collect leg
+   *  carries any; legs from before Nov 2026 have none. */
+  annexurePhotoKeys: string[];
 }
 
 export interface TransportSample {
@@ -255,6 +258,8 @@ export interface TransportSample {
   gpsDistanceM: number | null;
   formPhotoKey: string | null;
   formPhotoKeys: string[];
+  /** LEGACY — the single annexure of a sample captured before Nov 2026. Newer
+   *  ones carry theirs per trip, on `SampleLeg.annexurePhotoKeys`. */
   annexurePhotoKey: string | null;
   invoicedAt: string | null;
   createdAt: string;

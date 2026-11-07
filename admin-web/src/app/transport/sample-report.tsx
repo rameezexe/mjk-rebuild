@@ -39,7 +39,7 @@ interface Photo {
   label: string;
 }
 
-function legPhotos(leg: SampleLeg): Photo[] {
+export function legPhotos(leg: SampleLeg): Photo[] {
   return [
     leg.boxPhotoKey && { key: leg.boxPhotoKey, label: "Sample box" },
     leg.samplePhotoKey && { key: leg.samplePhotoKey, label: "Sample" },
@@ -47,8 +47,25 @@ function legPhotos(leg: SampleLeg): Photo[] {
   ].filter(Boolean) as Photo[];
 }
 
+/** The annexure signed on this leg's visit, page by page. Every visit records
+ *  its own, so a sample collected over several visits keeps each page with the
+ *  collection it belongs to. Only collect legs carry any. */
+export function legAnnexure(leg: SampleLeg, withDate = false): Photo[] {
+  const keys = leg.annexurePhotoKeys ?? [];
+  const when = withDate
+    ? ` — ${new Date(leg.occurredAt).toLocaleDateString()}`
+    : "";
+  return keys.map((key, i) => ({
+    key,
+    label: `Annexure${keys.length > 1 ? ` p${i + 1}` : ""}${when}`,
+  }));
+}
+
 function documentPhotos(s: TransportSample): Photo[] {
-  const out: Photo[] = [];
+  // Per visit, in the order the visits happened; dated so pages from two
+  // visits can be told apart.
+  const out: Photo[] = s.legs.flatMap((l) => legAnnexure(l, true));
+  // Samples from before Nov 2026 carry one annexure for the whole sample.
   if (s.annexurePhotoKey)
     out.push({ key: s.annexurePhotoKey, label: "Patient Annexure" });
   // Page-by-page for newer samples, a single image for older ones.

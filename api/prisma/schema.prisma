@@ -285,6 +285,9 @@ model Sample {
   /// Photo of the patient's signed Annexure. A separate document from the
   /// referral form above — the programme files them separately, so one key
   /// cannot stand for both.
+  /// LEGACY — single page, one per sample. Superseded by the per-trip
+  /// `SampleLeg.annexurePhotoKeys`; nothing writes it any more. Kept so
+  /// samples captured before Nov 2026 still show their annexure.
   annexurePhotoKey String?
   /// Distance derived from the GPS track, in metres. This is what invoicing
   /// bills; the odometer is kept only as a cross-check.
@@ -355,6 +358,10 @@ model SampleLeg {
   ackDesignation     String?
   ackMobile          String?
   ackSignatureKey    String?
+  /// The patient's signed Annexure for this trip, page by page: one to five,
+  /// ordered as captured. Only a COLLECT_FROM_POINT leg carries any. Each
+  /// visit has its own, so it lives on the visit's leg rather than the sample.
+  annexurePhotoKeys  String[]      @default([])
   occurredAt         DateTime      @default(now())
   /// Which collection trip this leg belongs to. A patient's six tubes are not
   /// all collected at once: stool today, a swab next week. Each trip is its own

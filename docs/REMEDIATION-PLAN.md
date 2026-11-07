@@ -8,7 +8,14 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-11-07, latest.** CHG-3 + CHG-2 are **done**: merged in PR #3
+**Status at 2026-11-07, CHG-4.** CHG-4 is **built on branch `chg-4-annexure-per-trip`,
+not merged, not deployed, not on a phone.** It needs a migration, the API, the admin
+panel and an APK; see CHG-4 in Part 7 for what changed and the release order. The APK
+is **not built** and `pubspec.yaml` is **not bumped**: CHG-5's app part goes into the
+same APK and is still to be done. Typechecked, admin built, 58 app tests and a clean
+`flutter analyze`. Nothing opened in a browser or on a handset.
+
+**Status at 2026-11-07, earlier.** CHG-3 + CHG-2 are **done**: merged in PR #3
 (`c9e7d88`), deployed, and checked by the owner in Chrome's print preview on the
 live site. The sticker sheet prints landscape, nine across, with no sidebar and no
 browser header or footer, and page 2 keeps its top margin. The bold participant ID
@@ -1025,7 +1032,47 @@ Original plan:
   content needs then goes on the printed content itself. Check that the sticker sheet's
   own layout is not disturbed. Owner has not ruled on this yet.
 
-### CHG-4 — Several annexure photos, on every trip — ready, needs migration + APK
+### CHG-4 — Several annexure photos, on every trip — BUILT on branch, not deployed
+
+**Built 2026-11-07** on `chg-4-annexure-per-trip`.
+
+- **Schema.** `SampleLeg.annexurePhotoKeys String[]`, filled only on a
+  `COLLECT_FROM_POINT` leg. Migration `20261107120000_add_leg_annexure_pages` only
+  adds the column with an empty default. `Sample.annexurePhotoKey` is now LEGACY:
+  nothing writes it, nothing was copied out of it, and samples that have one still
+  show it under Documents.
+- **API.** `POST photos/annexure` adds the page to the **newest round's collect leg**
+  (the same lookup as box photos), with a cap of 5 (`ANNEXURE_PAGES_MAX`), and
+  answers 400 "Record the collection first" if there is no collect leg. The
+  minimum of one is enforced by the app only, as with form pages. 1.0.9 builds keep
+  working: they send no stage and now add a page instead of replacing it. Their
+  detail screen still reads the legacy field, so after an upload it shows
+  "Not attached". The dev console's annexure upload adds to the current round's
+  collect leg too; its endpoint returns `annexurePhotos` per leg.
+- **Admin.** The stage card on the Transport page shows a collect stage's annexure
+  pages next to its box, sample and signature photos. The PDF gives each annexure
+  page **its own full page, dated with its visit**, ahead of the referral form:
+  they are documents and must stay legible. Typechecked and built, **not opened in
+  a browser.**
+- **App.** First visit (`sample_form_screen.dart`) and repeat or rescue
+  (`repeat_collect_screen.dart`): a page strip, 1 to 5 pages, required. Rescue goes
+  through the repeat screen, so it asks too. Uploads are tagged `annexure-0`…, and a
+  1.0.9 draft's `annexure` tag and single photo are read as page 0. Once any page has
+  reached the server, the strip offers no remove button, because tags are positional.
+  Draft files are named by capture time. The detail screen's "Tap to replace" became
+  a card showing the latest collection's pages with "Add a page", up to 5. The strip
+  widgets moved from `collect_screen.dart` to `widgets/page_strip.dart`.
+- **No way to delete a page**, in the app or in the dev console (which cannot delete
+  form pages either). A wrong page stays.
+- **Release order:** deploy (migration + API + admin), then the APK together with
+  CHG-5's app part, then `version.json` last. Recommended: `min` = the new version,
+  because a 1.0.9 phone never asks for an annexure on a repeat visit. Owner to decide.
+- **Found, not fixed (predates CHG-4):** consent-form draft pages are saved as
+  `form-<count>.jpg` (`collect_screen.dart`, `_captureFormPage`). If a rider removes a
+  page and then takes another, the new file overwrites a page still in the list, and
+  a resumed draft shows the new page twice and loses the old one.
+
+Original plan:
 
 - **1 to 5 photos**, at least one required, like the referral form's pages.
 - **Per trip:** each collection round records its own annexure. Today it is a single
@@ -1104,7 +1151,7 @@ Original plan:
 
 **Order for this batch:** ~~CHG-5 + CHG-6 (admin only; CHG-5's app part waits)~~
 built `7bf5aca`, deployed → ~~CHG-3
-+ CHG-2 (both on the sticker page)~~ done `c9e7d88` → CHG-4, released in one APK together with CHG-5's
++ CHG-2 (both on the sticker page)~~ done `c9e7d88` → CHG-4 (built on branch), released in one APK together with CHG-5's
 app part → CHG-1. CHG-1 also changes CHG-3's sticker
 groups.
 
