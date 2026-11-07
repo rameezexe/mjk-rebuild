@@ -8,14 +8,14 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-11-07, latest.** CHG-3 + CHG-2 are **built on branch
-`chg-2-3-stickers`, not deployed** (admin only, no API or app change). Stickers show
-the participant ID in bold and print landscape, nine across. No printout carries
-the sidebar or header any more, and `@page { margin: 0 }` removes Chrome's own
-header and footer. Typechecked and built. **Not opened in a browser.** Before the
-admin relies on it, open Chrome's print preview for one sticker sheet and one
-**multi-page** sample PDF. Details and the per-browser caveats are under CHG-3.
-**Next in the batch: CHG-4.**
+**Status at 2026-11-07, latest.** CHG-3 + CHG-2 are **done**: merged in PR #3
+(`c9e7d88`), deployed, and checked by the owner in Chrome's print preview on the
+live site. The sticker sheet prints landscape, nine across, with no sidebar and no
+browser header or footer, and page 2 keeps its top margin. Follow-up, not urgent:
+at 11 px the bold participant ID wraps at its last hyphen (`0001-ETBIC-` / `CHN`).
+A smaller size or `whitespace-nowrap` would keep it on one line. A multi-page
+*sample PDF* has not been checked separately; the sticker sheet suggests its margin
+repeats too. **Next in the batch: CHG-4.**
 
 **Status at 2026-11-07, later.** CHG-5 (admin part) and CHG-6 are **deployed**
 (`7bf5aca`, merged in PR #1). The owner checked one PDF: the layout was right, but
@@ -956,7 +956,7 @@ the hard ceiling".
   `transport-app/lib/core/qr_label.dart`. The last two must stay in step. Needs an
   app release.
 
-### CHG-2 — Participant ID in bold under each QR sticker — BUILT on `chg-2-3-stickers`, not deployed
+### CHG-2 — Participant ID in bold under each QR sticker — DONE `c9e7d88`, live
 
 **Built 2026-11-07.** `participantId()` in `series-print.tsx` cuts the serial at its
 last `/`. Each sticker reads: group band, QR, participant ID (bold, mono), tube name,
@@ -976,9 +976,9 @@ tube name and full code, as today.
 - This is not the child's `projectId` from the form, which is a separate field filled
   in at collection.
 
-### CHG-3 — Sticker sheet: landscape, nine across; no sidebar on printouts — BUILT on `chg-2-3-stickers`, not deployed
+### CHG-3 — Sticker sheet: landscape, nine across; no sidebar on printouts — DONE `c9e7d88`, live
 
-**Built 2026-11-07.** Typechecked and built. **Not opened in a browser.**
+**Built 2026-11-07, deployed and checked live** in Chrome by the owner (sticker sheet).
 
 - `series-print.tsx`: one continuous grid, 9 across in print and on wide screens
   (3 or 6 on narrow ones). Landscape comes from a `<style>@page { size: landscape }</style>`
@@ -1103,7 +1103,7 @@ Original plan:
 
 **Order for this batch:** ~~CHG-5 + CHG-6 (admin only; CHG-5's app part waits)~~
 built `7bf5aca`, deployed → ~~CHG-3
-+ CHG-2 (both on the sticker page)~~ built on `chg-2-3-stickers` → CHG-4, released in one APK together with CHG-5's
++ CHG-2 (both on the sticker page)~~ done `c9e7d88` → CHG-4, released in one APK together with CHG-5's
 app part → CHG-1. CHG-1 also changes CHG-3's sticker
 groups.
 
