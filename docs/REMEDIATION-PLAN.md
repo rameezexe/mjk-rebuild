@@ -8,6 +8,15 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-07, latest.** CHG-3 + CHG-2 are **built on branch
+`chg-2-3-stickers`, not deployed** (admin only, no API or app change). Stickers show
+the participant ID in bold and print landscape, nine across. No printout carries
+the sidebar or header any more, and `@page { margin: 0 }` removes Chrome's own
+header and footer. Typechecked and built. **Not opened in a browser.** Before the
+admin relies on it, open Chrome's print preview for one sticker sheet and one
+**multi-page** sample PDF. Details and the per-browser caveats are under CHG-3.
+**Next in the batch: CHG-4.**
+
 **Status at 2026-11-07, later.** CHG-5 (admin part) and CHG-6 are **deployed**
 (`7bf5aca`, merged in PR #1). The owner checked one PDF: the layout was right, but
 Route and "From site" were empty for a house pickup. The fix (`5c927e0`, PR #2) is
@@ -947,7 +956,13 @@ the hard ceiling".
   `transport-app/lib/core/qr_label.dart`. The last two must stay in step. Needs an
   app release.
 
-### CHG-2 — Participant ID in bold under each QR sticker — ready
+### CHG-2 — Participant ID in bold under each QR sticker — BUILT on `chg-2-3-stickers`, not deployed
+
+**Built 2026-11-07.** `participantId()` in `series-print.tsx` cuts the serial at its
+last `/`. Each sticker reads: group band, QR, participant ID (bold, mono), tube name,
+full code.
+
+Original plan:
 
 Each printed sticker shows the participant ID in bold under the QR, and below it the
 tube name and full code, as today.
@@ -961,7 +976,36 @@ tube name and full code, as today.
 - This is not the child's `projectId` from the form, which is a separate field filled
   in at collection.
 
-### CHG-3 — Sticker sheet: landscape, nine across; no sidebar on printouts — ready
+### CHG-3 — Sticker sheet: landscape, nine across; no sidebar on printouts — BUILT on `chg-2-3-stickers`, not deployed
+
+**Built 2026-11-07.** Typechecked and built. **Not opened in a browser.**
+
+- `series-print.tsx`: one continuous grid, 9 across in print and on wide screens
+  (3 or 6 on narrow ones). Landscape comes from a `<style>@page { size: landscape }</style>`
+  that exists only while the sticker page is mounted, so other printouts stay portrait.
+  The per-patient row and its printed serial heading are gone. "Already used" is now
+  a red note on each sticker, **on screen only**, so a reprinted sticker never carries
+  "used" onto a tube.
+- `shell.tsx`: `print:hidden` on the desktop sidebar and the top header, and
+  `print:p-0` on `<main>`, for every page.
+- **Owner ruled 2026-11-07: remove the browser's header and footer.** `globals.css`
+  sets `@page { margin: 0 }` for all printouts. A `.print-pad` class (12 mm,
+  `box-decoration-break: clone`) puts the margin back on the printed content: the
+  sample-record PDF wrapper and the sticker grid.
+- **Per browser**, from what is known about each, none of it tested:
+  - *Chrome / Edge* (both Chromium): no margin leaves nowhere to draw the header and
+    footer, so they disappear. `clone` should repeat the 12 mm on page 2 onwards of a
+    long PDF. **Check this on a multi-page sample PDF.** If it fails, those pages print
+    to the paper's edge, and the fix is a small non-zero `@page` margin.
+  - *Firefox*: honours `@page` margins and `clone`. Whether it still draws its own
+    header and footer at zero margin is not confirmed. If it does, untick them in
+    its print dialog.
+  - *Safari*: header and footer are off by default. `clone` may not apply to pages,
+    so page 2 onwards of a long PDF may lose the top margin.
+  - Whatever the browser, the print dialog's *Margins* must stay on *Default*. A
+    custom margin there overrides the page's.
+
+Original plan:
 
 - `series-print.tsx`: print in **landscape**, as a **continuous nine-across grid**. A
   patient's tubes may wrap onto the next row. Today each patient gets their own row of
@@ -1058,8 +1102,8 @@ Original plan:
   point. Confirm before building.~~ Ruled: the lab, see above.
 
 **Order for this batch:** ~~CHG-5 + CHG-6 (admin only; CHG-5's app part waits)~~
-built `7bf5aca`, awaiting deploy → CHG-3
-+ CHG-2 (both on the sticker page) → CHG-4, released in one APK together with CHG-5's
+built `7bf5aca`, deployed → ~~CHG-3
++ CHG-2 (both on the sticker page)~~ built on `chg-2-3-stickers` → CHG-4, released in one APK together with CHG-5's
 app part → CHG-1. CHG-1 also changes CHG-3's sticker
 groups.
 
