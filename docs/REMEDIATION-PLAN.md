@@ -13,8 +13,8 @@ of these files move around.
 live site. The sticker sheet prints landscape, nine across, with no sidebar and no
 browser header or footer, and page 2 keeps its top margin. The bold participant ID
 wrapped at its last hyphen (`0001-ETBIC-` / `CHN`) at 11 px; it is now 10 px,
-tight-tracked and `whitespace-nowrap` (branch `sticker-id-nowrap`, not yet checked in
-print preview). A multi-page
+tight-tracked and `whitespace-nowrap` (`1254ced`, PR #4), deployed, and checked by the
+owner in print preview: every ID sits on one line. A multi-page
 *sample PDF* has not been checked separately; the sticker sheet suggests its margin
 repeats too. **Next in the batch: CHG-4.**
 
