@@ -61,6 +61,15 @@ function documentPhotos(s: TransportSample): Photo[] {
   return out;
 }
 
+/** Where a stage happened: the pickup place for a collection, the lab for a
+ *  submission. A typed pickup name wins over the facility, since a house has
+ *  no facility and a hospital off the list is typed in. */
+export function siteName(s: TransportSample, leg: SampleLeg): string | null {
+  if (leg.stage === "SUBMIT_TO_LAB")
+    return s.irlLab?.name ?? s.lab?.name ?? null;
+  return s.pickupName ?? s.collectionPoint?.name ?? null;
+}
+
 const when = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString() : "—";
 
@@ -188,11 +197,6 @@ export function SampleReport({
     return () => clearTimeout(t);
   }, [urls, ready, sample.qrCode, onDone]);
 
-  const rounds = [...new Set(sample.legs.map((l) => l.round ?? 1))].sort(
-    (a, b) => a - b,
-  );
-  const multiRound = rounds.length > 1;
-
   return (
     <Portal>
       {/* On screen: a small notice while photos load. Never printed. */}
@@ -243,24 +247,6 @@ export function SampleReport({
                 .filter(Boolean)
                 .join(" · ")}
             />
-            <Row
-              label="Specimen"
-              value={
-                sample.specimen &&
-                `${sample.specimen.name}${
-                  sample.sampleCount > 1 ? ` ×${sample.sampleCount}` : ""
-                }`
-              }
-            />
-            <Row label="Test" value={sample.testType?.name} />
-            <Row
-              label="Distance travelled"
-              value={
-                sample.gpsDistanceM != null
-                  ? `${(sample.gpsDistanceM / 1000).toFixed(2)} km`
-                  : "No track"
-              }
-            />
             <Row label="Created" value={when(sample.createdAt)} />
           </dl>
         </section>
@@ -274,8 +260,7 @@ export function SampleReport({
               <thead>
                 <tr className="border-b border-gray-300 text-left text-gray-500">
                   <th className="py-1 pr-2 font-medium">Code</th>
-                  <th className="py-1 pr-2 font-medium">Kind</th>
-                  <th className="py-1 pr-2 font-medium">Trip</th>
+                  <th className="py-1 pr-2 font-medium">Specimen</th>
                   <th className="py-1 pr-2 font-medium">Collected by</th>
                   <th className="py-1 font-medium">When</th>
                 </tr>
@@ -285,7 +270,6 @@ export function SampleReport({
                   <tr key={t.code} className="border-b border-gray-200">
                     <td className="py-1 pr-2 font-mono">{t.code}</td>
                     <td className="py-1 pr-2">{t.specimenKind}</td>
-                    <td className="py-1 pr-2">{t.round ?? "—"}</td>
                     <td className="py-1 pr-2">{t.claimedBy?.name ?? "—"}</td>
                     <td className="py-1">{when(t.claimedAt)}</td>
                   </tr>
@@ -299,85 +283,68 @@ export function SampleReport({
           <h2 className="mb-2 text-xs font-semibold tracking-wider text-gray-600 uppercase">
             Stages &amp; verification
           </h2>
-          {rounds.map((round) => (
-            <div key={round} className="mb-3">
-              {multiRound && (
-                <h3 className="mb-1 text-xs font-semibold">Trip {round}</h3>
-              )}
-              {sample.legs
-                .filter((l) => (l.round ?? 1) === round)
-                .map((leg) => (
-                  <div
-                    key={leg.id}
-                    className="mb-3 break-inside-avoid border border-gray-300 p-3"
-                  >
-                    <p className="text-sm font-medium">
-                      {STAGE_LABELS[leg.stage] ?? leg.stage}
-                      <span className="ml-2 text-xs font-normal text-gray-600">
-                        {CHECK_LABELS[leg.locationCheck] ?? leg.locationCheck}
-                        {leg.geofenceOverridden &&
-                          (leg.distanceM != null
-                            ? " · recorded anyway"
-                            : " · no site geofence")}
-                      </span>
-                    </p>
-                    <dl className="mt-2 grid grid-cols-3 gap-x-4 gap-y-2">
-                      <Row label="Time" value={when(leg.occurredAt)} />
-                      <Row
-                        label="Temperature"
-                        value={
-                          leg.temperatureC != null && `${leg.temperatureC} °C`
-                        }
-                      />
-                      <Row
-                        label="From site"
-                        value={
-                          leg.distanceM != null &&
-                          `${leg.distanceM} m${
-                            leg.accuracyM != null
-                              ? ` (±${Math.round(leg.accuracyM)} m)`
-                              : ""
-                          }`
-                        }
-                      />
-                      {leg.ackName && (
-                        <div className="col-span-3">
-                          <Row
-                            label="Received by"
-                            value={`${leg.ackName}${
-                              leg.ackDesignation
-                                ? ` · ${leg.ackDesignation}`
-                                : ""
-                            }`}
-                          />
-                        </div>
-                      )}
-                      {(leg.latitude != null || leg.address) && (
-                        <div className="col-span-3">
-                          <Row
-                            label="Recorded at"
-                            value={
-                              leg.address ??
-                              `${leg.latitude?.toFixed(5)}, ${leg.longitude?.toFixed(5)}`
-                            }
-                          />
-                        </div>
-                      )}
-                    </dl>
-                    {legPhotos(leg).length > 0 && (
-                      <div className="mt-2 grid grid-cols-3 gap-2">
-                        {legPhotos(leg).map((p) => (
-                          <PhotoFigure
-                            key={p.key}
-                            photo={p}
-                            url={urls?.[p.key]}
-                            onSettled={() => settle(p.key)}
-                          />
-                        ))}
-                      </div>
-                    )}
+          {/* Already in time order from the API; a repeat visit's stages
+              simply follow the first one's. */}
+          {sample.legs.map((leg) => (
+            <div
+              key={leg.id}
+              className="mb-3 break-inside-avoid border border-gray-300 p-3"
+            >
+              <p className="text-sm font-medium">
+                {STAGE_LABELS[leg.stage] ?? leg.stage}
+                <span className="ml-2 text-xs font-normal text-gray-600">
+                  {CHECK_LABELS[leg.locationCheck] ?? leg.locationCheck}
+                  {leg.geofenceOverridden &&
+                    (leg.distanceM != null
+                      ? " · recorded anyway"
+                      : " · no site geofence")}
+                </span>
+              </p>
+              <dl className="mt-2 grid grid-cols-3 gap-x-4 gap-y-2">
+                <Row label="Time" value={when(leg.occurredAt)} />
+                <Row
+                  label="Temperature"
+                  value={leg.temperatureC != null && `${leg.temperatureC} °C`}
+                />
+                <Row label="From site" value={siteName(sample, leg)} />
+                {leg.ackName && (
+                  <div className="col-span-3">
+                    <Row
+                      label="Received by"
+                      value={`${leg.ackName}${
+                        leg.ackDesignation ? ` · ${leg.ackDesignation}` : ""
+                      }`}
+                    />
                   </div>
-                ))}
+                )}
+                {(leg.latitude != null || leg.address) && (
+                  <div className="col-span-3">
+                    <Row
+                      label="Recorded at"
+                      value={`${
+                        leg.address ??
+                        `${leg.latitude?.toFixed(5)}, ${leg.longitude?.toFixed(5)}`
+                      }${
+                        leg.accuracyM != null
+                          ? ` (±${Math.round(leg.accuracyM)} m)`
+                          : ""
+                      }`}
+                    />
+                  </div>
+                )}
+              </dl>
+              {legPhotos(leg).length > 0 && (
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {legPhotos(leg).map((p) => (
+                    <PhotoFigure
+                      key={p.key}
+                      photo={p}
+                      url={urls?.[p.key]}
+                      onSettled={() => settle(p.key)}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </section>

@@ -21,7 +21,7 @@ import type {
   SampleLeg,
   TransportSample,
 } from "@/lib/types";
-import { SampleReport } from "./sample-report";
+import { SampleReport, siteName } from "./sample-report";
 
 const STAGE_LABELS: Record<string, string> = {
   COLLECT_FROM_POINT: "Collect from point",
@@ -80,7 +80,13 @@ function PhotoThumb({ photoKey, label }: { photoKey: string; label: string }) {
   );
 }
 
-function LegCard({ leg }: { leg: SampleLeg }) {
+function LegCard({
+  sample,
+  leg,
+}: {
+  sample: TransportSample;
+  leg: SampleLeg;
+}) {
   const check = CHECK[leg.locationCheck] ?? CHECK.NO_LOCATION;
   const photos = [
     leg.boxPhotoKey && { key: leg.boxPhotoKey, label: "Sample box" },
@@ -113,7 +119,6 @@ function LegCard({ leg }: { leg: SampleLeg }) {
 
       <p className="text-xs text-ink-soft">
         {new Date(leg.occurredAt).toLocaleString()}
-        {leg.distanceM != null && ` · ${leg.distanceM} m from site`}
         {leg.accuracyM != null && ` · ±${Math.round(leg.accuracyM)} m accuracy`}
       </p>
 
@@ -123,6 +128,10 @@ function LegCard({ leg }: { leg: SampleLeg }) {
           <dd className="text-ink">
             {leg.temperatureC != null ? `${leg.temperatureC} °C` : "—"}
           </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-ink-faint">From site</dt>
+          <dd className="text-ink">{siteName(sample, leg) ?? "—"}</dd>
         </div>
         {leg.ackName && (
           <div className="col-span-2">
@@ -286,11 +295,6 @@ function TransportContent() {
                       {s.courier && ` · ${s.courier.name}`}
                     </p>
                   </div>
-                  {s.gpsDistanceM != null && (
-                    <span className="hidden text-xs text-ink-faint sm:block">
-                      {(s.gpsDistanceM / 1000).toFixed(1)} km
-                    </span>
-                  )}
                   <Badge tone={s.status === "COMPLETED" ? "ok" : "accent"}>
                     {STATUS_LABELS[s.status] ?? s.status}
                   </Badge>
@@ -382,25 +386,6 @@ function TransportContent() {
                   <dd className="text-ink">{selected.nikshayId ?? "—"}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-ink-faint">Specimen</dt>
-                  <dd className="text-ink">
-                    {selected.specimen?.name ?? "—"}
-                    {selected.sampleCount > 1 && ` ×${selected.sampleCount}`}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-ink-faint">Test</dt>
-                  <dd className="text-ink">{selected.testType?.name ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-ink-faint">Distance travelled</dt>
-                  <dd className="text-ink">
-                    {selected.gpsDistanceM != null
-                      ? `${(selected.gpsDistanceM / 1000).toFixed(2)} km`
-                      : "No track"}
-                  </dd>
-                </div>
-                <div>
                   <dt className="text-xs text-ink-faint">Patient type</dt>
                   <dd className="text-ink">
                     {selected.patientType?.toLowerCase() ?? "—"}
@@ -450,7 +435,7 @@ function TransportContent() {
               </h3>
               <div className="space-y-3">
                 {selected.legs.map((leg) => (
-                  <LegCard key={leg.id} leg={leg} />
+                  <LegCard key={leg.id} sample={selected} leg={leg} />
                 ))}
                 {selected.legs.length === 0 && (
                   <p className="text-sm text-ink-faint">

@@ -264,6 +264,10 @@ export interface TransportSample {
     district: string | null;
   } | null;
   lab: { hfid: number; name: string; district: string | null } | null;
+  /** The place typed by the rider (a house, or a hospital not on the list). */
+  pickupName: string | null;
+  /** The IRL the sample was submitted to. */
+  irlLab: { id: number; name: string } | null;
   specimen: { id: number; name: string } | null;
   testType: { id: number; name: string } | null;
   courier: { id: string; name: string } | null;
