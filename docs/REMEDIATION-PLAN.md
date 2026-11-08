@@ -8,6 +8,17 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-08, evening. 1.0.11+12 is RELEASED and the update is FORCED**
+(`min` = `1.0.11`). Merged in #8 (`f368f12`) and deployed with `deploy.sh`, so the
+CHG-1 migration has run on the box. The owner installed the APK over 1.0.10 on a
+handset and passed: an ST-1 scan, re-adding a box photo, and the lab geofence override.
+Session expiry was not tried on the phone (covered by the flow tests only). APK sha256
+`6a9c9b51…1edc1cd9`, matching on both ends (`MJK-Transport-1.0.11.apk` and
+`MJK-Transport.apk`); `version.json` published last. Rollback: `MJK-Transport-1.0.10.apk`
+is still on the box and the old `version.json` is at `a1830e8`, but 1.0.10 cannot scan
+the new stool labels. **Still to do:** reprint sticker sheets (old single `ST` stickers
+no longer scan); SEC-1's AWS half.
+
 **Status at 2026-11-08, release 1.0.11 (go-live).** CHG-1, BUG-4..7 and SEC-1 (code
 half)/SEC-4/SEC-5 are merged into branch `release-1.0.11`, and `pubspec.yaml` is bumped
 to `1.0.11+12`. **Not deployed, APK not built, `version.json` untouched.** On the merged
