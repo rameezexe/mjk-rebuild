@@ -8,6 +8,11 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-08, security.** SEC-1 (code half), SEC-4 and SEC-5 are on branch
+`fix-sec-1-4-5`. They ship with `chg-1-four-stool-tubes` and `fix-bug-4-6-7` (BUG-4..7)
+in one API deploy and one forced APK; riders start 2026-11-09. SEC-1 still needs the
+owner's AWS checks; see the item.
+
 **Status at 2026-11-08, bugs.** Riders start on **2026-11-09**, and the owner wants
 everything fixed before that deploy. **BUG-4, BUG-5, BUG-6 and BUG-7 are built on
 branch `fix-bug-4-6-7`** (API + app; see each item; BUG-5 also fixes photo uploads on a
@@ -710,7 +715,15 @@ first time, so it needs a rollout plan, not just a patch.
 
 ## Part 4 — Security (owner has deprioritised; do not lose)
 
-### SEC-1 — `photo-url` signs any S3 key — P0 security
+### SEC-1 — `photo-url` signs any S3 key — P0 security — **code half BUILT on branch `fix-sec-1-4-5`; the AWS half is the owner's**
+
+**As built (part 1 of the three below).** `photoUrl(key, actor)` accepts only
+`samples/<id>/<file>.<ext>`, exactly as `attachPhoto` writes keys, with no `..` and no
+extra segments, and only for a caller who passes `assertAccess` on that sample. A dump
+key such as `backups/predeploy/…` is refused before anything is signed. The older
+`visits/` and `patients/` key shapes belonged to removed modules, and no current screen
+asks for them. **Parts 2 and 3 are still open, and are AWS changes for the owner:**
+check the `mjk-ec2-s3` policy scope, and move the backups to their own bucket.
 
 `transport.controller.ts:178` — `photoUrl(@Query('key') key: string)`. No `@Roles`
 override, so the class-level `@Roles('ADMIN','STAFF','COURIER')` (line 43) applies:
@@ -752,13 +765,23 @@ lock out an attacker**; the only revocation is rotating `JWT_SECRET`, which sign
 everyone out. Fix needs a migration adding `tokenVersion` to `User` and a check in
 the JWT strategy.
 
-### SEC-4 — `recordPing` accepts any sample id — P2
+### SEC-4 — `recordPing` accepts any sample id — P2 — **BUILT on branch `fix-sec-1-4-5`**
+
+**As built.** When a ping names a sample, the caller must pass `assertAccess` on it,
+or it gets 403. The app already drops ping errors silently (`location.dart`).
 
 `samples.service.ts:1204` takes `sampleId` from the body, records a ping against it
 and updates `gpsDistanceM`, with **no `assertOwnership`** — unlike every neighbouring
 method. That field has fed invoicing. One-line fix.
 
-### SEC-5 — `labels/pool` has no `@Roles` — P2
+### SEC-5 — `labels/pool` has no `@Roles` — P2 — **overstated; made explicit on branch `fix-sec-1-4-5`**
+
+**Correction (2026-11-08).** `RolesGuard` uses `getAllAndOverride` over the handler
+*and the class*, so the class-level `@Roles('ADMIN','STAFF','COURIER')` already
+applied. The only role kept out is `DEVELOPER`. Couriers need every city, because
+`LabelPoolStore.syncIssued` caches all of them for offline checks, so nothing narrower
+is possible without breaking the app. The roles are now stated on the handler, with
+no behaviour change.
 
 `transport.controller.ts:94`. Any authenticated user can enumerate a city's entire
 issued series with used/unused flags. No PII, but it is the inventory that defines
