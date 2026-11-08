@@ -48,6 +48,11 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   final Set<String> _legDone = {};
   final Set<String> _submitted = {};
 
+  /// The rider answered "Record anyway" when the server could not confirm
+  /// their location. Held for the rest of this hand-over: every sample in it
+  /// was handed over at the same place, from the same fix.
+  bool _overrideTaken = false;
+
   @override
   void initState() {
     super.initState();
@@ -76,6 +81,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
     setState(() => _saving = true);
 
+    var retry = false;
     try {
       final api = context.read<ApiClient>();
       final d = widget.draft;
@@ -99,7 +105,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
             'isMocked': d.fix.isMocked,
             'ackName': _facultyName.text.trim(),
             'ackDesignation': 'Lab Technician',
-            'geofenceOverridden': d.geofenceOverridden,
+            'geofenceOverridden': d.geofenceOverridden || _overrideTaken,
           });
           _legDone.add(sample.id);
         }
@@ -135,10 +141,48 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       // Back to home so the counter refreshes.
       Navigator.of(context).popUntil((route) => route.isFirst);
     } on ApiException catch (e) {
-      if (mounted) await showErrorDialog(context, e.message);
+      if (!mounted) return;
+      if (e.code == 'LOCATION_UNVERIFIED' && !_overrideTaken) {
+        // The server's own check failed -- a fix too vague, too old, or
+        // jumping -- even though the check-in screen let the rider through.
+        // They are standing at the lab with the box; give them the way on
+        // that the message used to promise and the app never had.
+        retry = await _askRecordAnyway(e.message);
+      } else {
+        await showErrorDialog(context, e.message);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+    if (retry && mounted) {
+      setState(() => _overrideTaken = true);
+      await _submit();
+    }
+  }
+
+  Future<bool> _askRecordAnyway(String reason) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Location not confirmed'),
+        content: Text(
+          '$reason\n\nAre you at ${widget.draft.lab.name} now? If so, you can '
+          'record the hand-over anyway. It will be marked as recorded without '
+          'a location match.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Record anyway'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   @override

@@ -28,6 +28,13 @@ class _SignInScreenState extends State<SignInScreen> {
   bool _obscure = true;
   String? _error;
 
+  @override
+  void initState() {
+    super.initState();
+    // "Your session expired" -- the rider did not ask to be here.
+    _error = context.read<AuthController>().signedOutMessage;
+  }
+
   /// Emails a 6-digit reset code, then opens the code + new-password screen.
   Future<void> _forgotPassword() async {
     final controller = TextEditingController(text: _email.text);

@@ -31,6 +31,13 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
   IrlLab? _nearestLab;
   String? _city;
 
+  /// The rider has said they are at the lab although the fix puts them outside
+  /// the radius. Indoors at a lab is exactly where GPS degrades, so a poor fix
+  /// must not be a dead end; the leg records the override and the admin panel
+  /// shows it. Cleared whenever the fix or the lab changes, because it was a
+  /// statement about one distance to one lab.
+  bool _overrideTaken = false;
+
   final _temperature = TextEditingController();
   UploadFile? _boxPhoto;
   bool _readingTemperature = false;
@@ -53,6 +60,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
       _fixError = null;
       _nearestLab = null;
       _city = null;
+      _overrideTaken = false;
     });
     try {
       final fix = await context.read<LocationService>().currentFix();
@@ -154,7 +162,8 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
     return lab.distanceM! <= submitGeofenceM;
   }
 
-  bool get _geofenceOverridden => _nearestLab?.distanceM == null;
+  bool get _geofenceOverridden =>
+      _nearestLab?.distanceM == null || (_overrideTaken && !_withinGeofence);
 
   String? get _blocker {
     if (_locating) return 'Getting your location…';
@@ -163,11 +172,43 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
       return 'No labs with a set location are available. Ask an admin to add '
           'the lab locations.';
     }
-    if (!_withinGeofence) {
+    if (!_withinGeofence && !_overrideTaken) {
       return 'You are ${formatDistanceM(_nearestLab!.distanceM!)} from '
-          '${_nearestLab!.name}. Move within ${submitGeofenceM.round()} m to submit.';
+          '${_nearestLab!.name}. Move within ${submitGeofenceM.round()} m, or '
+          'tap "I am at the lab" if you are already there.';
     }
     return null;
+  }
+
+  /// Asked rather than a plain toggle: the rider is vouching for their
+  /// location against the GPS, and should see the distance they are vouching
+  /// against.
+  Future<void> _confirmOverride() async {
+    final lab = _nearestLab;
+    if (lab == null || lab.distanceM == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Are you at the lab?'),
+        content: Text(
+          'Your phone places you ${formatDistanceM(lab.distanceM!)} from '
+          '${lab.name}. GPS is often poor inside buildings.\n\n'
+          'Only continue if you are at the lab now. The hand-over will be '
+          'marked as recorded without a location match.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('I am at the lab'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) setState(() => _overrideTaken = true);
   }
 
   void _continue() {
@@ -248,6 +289,27 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                 ),
               ),
             ),
+          if (lab != null && hasCoords && !inside) ...[
+            const SizedBox(height: 8),
+            if (_overrideTaken)
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.check_circle_outline, color: AppColors.warn),
+                  title: Text('Recording as at the lab'),
+                  subtitle: Text(
+                    'Your location could not confirm it, so this hand-over will '
+                    'be marked as overridden.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              )
+            else
+              OutlinedButton.icon(
+                onPressed: _confirmOverride,
+                icon: const Icon(Icons.where_to_vote_outlined),
+                label: const Text('I am at the lab — record anyway'),
+              ),
+          ],
           if (_labs.length > 1) ...[
             const SizedBox(height: 8),
             DropdownButtonFormField<IrlLab>(
@@ -256,7 +318,10 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
               items: _labs
                   .map((l) => DropdownMenuItem(value: l, child: Text(l.name)))
                   .toList(),
-              onChanged: (v) => setState(() => _nearestLab = v),
+              onChanged: (v) => setState(() {
+                _nearestLab = v;
+                _overrideTaken = false;
+              }),
             ),
           ],
 

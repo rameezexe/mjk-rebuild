@@ -47,6 +47,8 @@ class _Root extends StatefulWidget {
 }
 
 class _RootState extends State<_Root> {
+  AuthStatus? _lastStatus;
+
   @override
   void initState() {
     super.initState();
@@ -60,6 +62,18 @@ class _RootState extends State<_Root> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
+
+    // A session that expires mid-collection leaves the rider several screens
+    // deep. Swapping this root for the sign-in screen would happen *under*
+    // those screens, out of sight, so clear them away. The draft is on disk
+    // and is offered back after signing in.
+    if (auth.status == AuthStatus.signedOut &&
+        _lastStatus == AuthStatus.signedIn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+      });
+    }
+    _lastStatus = auth.status;
 
     return switch (auth.status) {
       AuthStatus.unknown => const Scaffold(

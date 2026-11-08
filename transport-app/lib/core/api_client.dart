@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -26,9 +27,15 @@ class UploadFile {
 }
 
 class ApiException implements Exception {
-  ApiException(this.statusCode, this.message);
+  ApiException(this.statusCode, this.message, {this.code});
+
+  /// 0 when the server was never reached — no signal, or no answer in time.
   final int statusCode;
   final String message;
+
+  /// A machine-readable reason the server attached, when it sent one — e.g.
+  /// `LOCATION_UNVERIFIED`, which the app answers with a "record anyway".
+  final String? code;
 
   bool get isUnauthorized => statusCode == 401;
   bool get isPendingApproval => statusCode == 403;
@@ -43,7 +50,14 @@ class ApiException implements Exception {
 /// laptop on the LAN and a release build at the deployed server:
 ///   flutter run --dart-define=API_BASE=http://192.168.1.5:3000/api
 class ApiClient {
-  ApiClient({http.Client? client}) : _client = client ?? http.Client();
+  ApiClient({
+    http.Client? client,
+    this.requestTimeout = const Duration(seconds: 30),
+  }) : _client = client ?? http.Client();
+
+  /// How long an ordinary request may take before the rider is told the
+  /// server is not responding.
+  final Duration requestTimeout;
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE',
@@ -51,6 +65,11 @@ class ApiClient {
   );
 
   final http.Client _client;
+
+  /// Called when the server refuses this device's token: the session has
+  /// expired or been revoked. The auth controller listens, so every screen gets
+  /// the same "sign in again" instead of a bare "Unauthorized".
+  void Function()? onUnauthorized;
 
   // Tokens are credentials for patient data — keychain/keystore, never plain prefs.
   // Keychain on iOS, Keystore-backed storage on Android.
@@ -161,8 +180,10 @@ class ApiClient {
       request.files.add(await http.MultipartFile.fromPath(field, file.path));
     }
 
-    final streamed = await request.send().timeout(const Duration(minutes: 2));
-    return _decode(await http.Response.fromStream(streamed));
+    return _decode(await _send(
+      () async => http.Response.fromStream(await _client.send(request)),
+      timeout: _uploadTimeout,
+    ));
   }
 
   /// Multipart upload from memory. The server decides the file type from the
@@ -183,18 +204,52 @@ class ApiClient {
       );
     }
 
-    final streamed = await request.send().timeout(const Duration(minutes: 2));
-    return _decode(await http.Response.fromStream(streamed));
+    return _decode(await _send(
+      () async => http.Response.fromStream(await _client.send(request)),
+      timeout: _uploadTimeout,
+    ));
   }
 
-  Future<http.Response> _send(Future<http.Response> Function() run) async {
+  /// Photos are large and riders' signal is not, so uploads get longer than
+  /// the 30 s an ordinary request does.
+  static const _uploadTimeout = Duration(minutes: 2);
+
+  /// Every request goes through here, uploads included, so a failure always
+  /// reaches the caller as an [ApiException]. Callers catch only that; anything
+  /// else used to escape, clear the spinner and tell the rider nothing.
+  ///
+  /// A timeout is reported as status 0, the same as no connection: the scan
+  /// screen already reads 0 as "server unreachable" and falls back to the
+  /// cached label pool, and a server that does not answer is unreachable.
+  Future<http.Response> _send(
+    Future<http.Response> Function() run, {
+    Duration? timeout,
+  }) async {
+    // Every request attaches the stored token when there is one, so this says
+    // whether the server was shown a session at all.
+    final hadToken = await token != null;
+    final http.Response res;
     try {
-      return await run().timeout(const Duration(seconds: 30));
+      res = await run().timeout(timeout ?? requestTimeout);
+    } on TimeoutException {
+      throw ApiException(
+          0, 'The server is not responding. Check your signal and try again.');
     } on SocketException {
       throw ApiException(0, 'No connection. Check your network and try again.');
     } on HttpException {
       throw ApiException(0, 'Could not reach the server.');
+    } on http.ClientException {
+      throw ApiException(0, 'No connection. Check your network and try again.');
     }
+
+    // Only a request that carried a token can have a session to expire. A
+    // wrong password at sign-in is also a 401, and must stay just that.
+    if (res.statusCode == 401 &&
+        hadToken &&
+        res.request?.url.path.endsWith('/auth/login') != true) {
+      onUnauthorized?.call();
+    }
+    return res;
   }
 
   dynamic _decode(http.Response res) {
@@ -204,6 +259,7 @@ class ApiClient {
     }
 
     var message = 'Request failed (${res.statusCode})';
+    String? code;
     try {
       final body = jsonDecode(res.body);
       final raw = body is Map ? body['message'] : null;
@@ -212,9 +268,10 @@ class ApiClient {
       } else if (raw is String) {
         message = raw;
       }
+      if (body is Map && body['code'] is String) code = body['code'] as String;
     } catch (_) {
       // Non-JSON error body — keep the generic message.
     }
-    throw ApiException(res.statusCode, message);
+    throw ApiException(res.statusCode, message, code: code);
   }
 }

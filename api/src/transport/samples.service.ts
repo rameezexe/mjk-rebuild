@@ -1251,11 +1251,16 @@ export class SamplesService {
 
     const verdict = await this.location.verify(actor.id, fix, site);
 
-    // A failed check is only allowed through when the courier explicitly says so.
+    // A failed check is only allowed through when the courier explicitly says
+    // so. The code is what the app keys its "Record anyway" on; the message is
+    // for the rider and says what went wrong, not which button to press, since
+    // an APK that predates the button would otherwise point at nothing.
     if (verdict.check !== 'VERIFIED' && !dto.geofenceOverridden) {
-      throw new BadRequestException(
-        `${verdict.message} Tap "Record anyway" if you are certain you are here.`,
-      );
+      throw new BadRequestException({
+        message: verdict.message,
+        code: 'LOCATION_UNVERIFIED',
+        check: verdict.check,
+      });
     }
 
     if (fix) {
@@ -1349,10 +1354,19 @@ export class SamplesService {
   ) {
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
-      select: { id: true, courierId: true, formPhotoKeys: true },
+      select: {
+        id: true,
+        courierId: true,
+        formPhotoKeys: true,
+        legs: { select: { courierId: true } },
+        labels: { select: { claimedById: true } },
+      },
     });
     if (!sample) throw new NotFoundException('Sample not found');
-    this.assertOwnership(sample.courierId, actor);
+    // The same rule as recording a stage. This was once creator-only, which
+    // let a second rider on a repeat trip record the leg and then lost every
+    // photo and signature they took for it to "Not your sample".
+    this.assertAccess(sample, actor);
     if (!file) throw new BadRequestException('No file uploaded');
     if (!/\.(jpe?g|png|webp|heic)$/i.test(file.originalname)) {
       throw new BadRequestException('Only image files are allowed');
@@ -1493,12 +1507,6 @@ export class SamplesService {
     // exactly the orphan this backlog already has an item about.
     if (sample.labels?.some((l) => l.claimedById === actor.id)) return;
     throw new ForbiddenException('Not your sample');
-  }
-
-  private assertOwnership(courierId: string, actor: Actor) {
-    if (actor.role !== 'ADMIN' && courierId !== actor.id) {
-      throw new ForbiddenException('Not your sample');
-    }
   }
 
   private audit(

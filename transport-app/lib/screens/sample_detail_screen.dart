@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import 'collect_screen.dart';
 import 'scan_screen.dart';
+import 'signature_capture_screen.dart';
 
 /// One run: what has been done, and the next stage to record.
 class SampleDetailScreen extends StatefulWidget {
@@ -33,6 +34,9 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
   /// The document currently uploading, so its tile can show progress and the
   /// courier cannot start a second upload into the same slot.
   PhotoSlot? _uploading;
+
+  /// The missing evidence being re-attached, as `box` or `signature`.
+  String? _reattaching;
 
   @override
   void initState() {
@@ -147,6 +151,39 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _uploading = null);
+    }
+  }
+
+  /// Puts back a box photo or signature whose upload failed after its stage
+  /// was recorded (BUG-5). Filed with the stage, so the server attaches it to
+  /// this trip's leg for that stage -- the one on screen.
+  Future<void> _reattach(SampleLeg leg, String what) async {
+    final UploadFile? file;
+    if (what == 'box') {
+      file = (await Photos.capture(PhotoSlot.box))?.file;
+    } else {
+      final bytes = await SignatureCaptureScreen.open(
+          context, 'Signature — ${leg.stage.label}');
+      file = bytes == null ? null : UploadFile('signature.png', bytes);
+    }
+    if (file == null || !mounted) return;
+
+    final api = context.read<ApiClient>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _reattaching = what);
+    try {
+      await api.uploadBytes(
+        '/transport/samples/${widget.sampleId}/photos/$what'
+        '?stage=${leg.stage.wire}',
+        files: [file],
+      );
+      if (mounted) await _load();
+      messenger.showSnackBar(SnackBar(
+          content: Text(what == 'box' ? 'Box photo saved' : 'Signature saved')));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _reattaching = null);
     }
   }
 
@@ -467,6 +504,17 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                                 style: const TextStyle(
                                                     fontSize: 11,
                                                     color: AppColors.inkFaint)),
+                                          for (final what
+                                              in leg.missingEvidence)
+                                            _MissingEvidence(
+                                              label: what == 'box'
+                                                  ? 'Box photo missing'
+                                                  : 'Signature missing',
+                                              busy: _reattaching == what,
+                                              onAdd: _reattaching == null
+                                                  ? () => _reattach(leg, what)
+                                                  : null,
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -748,4 +796,51 @@ class _PagePill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One piece of a stage's evidence that never reached the server, and the way
+/// to put it back. Shown in the warning colour: a stage without its box photo
+/// or signature is a gap in the chain of custody, not a detail.
+class _MissingEvidence extends StatelessWidget {
+  const _MissingEvidence({
+    required this.label,
+    required this.busy,
+    required this.onAdd,
+  });
+
+  final String label;
+  final bool busy;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline, size: 16, color: AppColors.warn),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(label,
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.warn)),
+            ),
+            busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppColors.accent))
+                : TextButton(
+                    onPressed: onAdd,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('Add now'),
+                  ),
+          ],
+        ),
+      );
 }

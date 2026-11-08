@@ -12,13 +12,19 @@ enum AuthStatus { unknown, signedOut, pendingApproval, signedIn }
 /// on its own — /auth/me re-checks it against the database on every launch, so a
 /// revoked or unapproved account is signed out even if the token hasn't expired.
 class AuthController extends ChangeNotifier {
-  AuthController(this.api);
+  AuthController(this.api) {
+    api.onUnauthorized = _sessionExpired;
+  }
 
   final ApiClient api;
 
   AuthStatus status = AuthStatus.unknown;
   CurrentUser? user;
   String? pendingEmail;
+
+  /// Why the rider is looking at the sign-in screen, when it was not their
+  /// choice. Shown once, then cleared by the next sign-in.
+  String? signedOutMessage;
 
   /// True once the token is within 30 minutes of expiry. The home screen shows
   /// a banner so the courier can re-login before it hits them mid-collection.
@@ -59,6 +65,7 @@ class AuthController extends ChangeNotifier {
         user = CurrentUser.fromJson(res['user'] as Map<String, dynamic>);
       }
       sessionExpiringSoon = false;
+      signedOutMessage = null;
       _set(AuthStatus.signedIn);
       _scheduleExpiryWarning();
     } on ApiException catch (e) {
@@ -104,6 +111,20 @@ class AuthController extends ChangeNotifier {
   }
 
   void backToSignIn() => _set(AuthStatus.signedOut);
+
+  /// The server refused the token: it expired (30 days by default) or the
+  /// account was revoked. Without this every action failed with a bare
+  /// "Unauthorized" and nothing told the rider what to do.
+  ///
+  /// Signing out does not touch a collection in progress: the draft lives in
+  /// [DraftStore]'s own directory, not in [LocalCache], so the resume card is
+  /// waiting after the rider signs back in.
+  void _sessionExpired() {
+    // Several requests in flight can all come back 401; sign out once.
+    if (status != AuthStatus.signedIn && status != AuthStatus.unknown) return;
+    signedOutMessage = 'Your session expired. Please sign in again.';
+    unawaited(signOut());
+  }
 
   /// Schedules a timer to flip [sessionExpiringSoon] 30 minutes before the
   /// token expires so the home screen can show a re-login banner.

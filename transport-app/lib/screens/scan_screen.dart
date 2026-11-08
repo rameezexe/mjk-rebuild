@@ -306,17 +306,6 @@ class _ScanScreenState extends State<ScanScreen> {
         _say(e.message);
         await _resumeScanning();
       }
-    } on TimeoutException {
-      // `_send` times out at 30s without translating it, so this would
-      // otherwise escape and leave the spinner up for good.
-      if (!mounted) return;
-      if (first.isNotEmpty) {
-        await _continueOffline(
-            first.first, pool, 'The server is not responding.');
-      } else {
-        _say('The server is not responding. Try again.');
-        await _resumeScanning();
-      }
     }
   }
 

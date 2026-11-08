@@ -8,6 +8,13 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-08, bugs.** Riders start on **2026-11-09**, and the owner wants
+everything fixed before that deploy. **BUG-4, BUG-5, BUG-6 and BUG-7 are built on
+branch `fix-bug-4-6-7`** (API + app; see each item; BUG-5 also fixes photo uploads on a
+repeat trip by a second rider), and CHG-1 is on `chg-1-four-stool-tubes`.
+They ship together: one API deploy, one forced APK. 70 app tests and a clean analyze.
+Nothing has been tried on a handset.
+
 **Status at 2026-11-08, CHG-1.** CHG-1 (four stool tubes) is **built on branch
 `chg-1-four-stool-tubes`; not merged, not deployed, no APK.** Owner's rulings: unused
 single `ST` labels are **retired** (deleted by the migration), and the four stool
@@ -516,7 +523,14 @@ cheapest real test of this item, and it is still outstanding.
 
 ---
 
-### BUG-4 — Upload failures and timeouts are invisible
+### BUG-4 — Upload failures and timeouts are invisible — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** Every request, uploads included, goes through `_send`, which turns a
+timeout, `SocketException`, `HttpException` or `http.ClientException` into
+`ApiException(0, …)`. Uploads now go through the injected client and keep a
+2-minute timeout. The scan screen's own `on TimeoutException` workaround is gone,
+because a timeout now arrives as status 0 and takes the offline-pool path.
+Covered by `test/api_client_test.dart`.
 
 | | |
 |---|---|
@@ -557,7 +571,21 @@ failures stop being silent.
 
 ---
 
-### BUG-5 — Box photo and signature cannot be re-attached
+### BUG-5 — Box photo and signature cannot be re-attached — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** `SampleLeg.missingEvidence` says what a stage of the trip on screen
+lacks: a collection without its box photo or signature (both required to save it),
+or a lab hand-over without its signature (its box photo is optional). The detail
+screen shows each one in the warning colour with **Add now**: the camera for the
+box, or a new `SignatureCaptureScreen` for the signature. The upload is sent with
+`?stage=`, so it lands on this trip's leg for that stage.
+
+**Found while building, and fixed with it:** `attachPhoto` was **creator-only**
+(`assertOwnership`), while `recordLeg` allows anyone on the sample (`assertAccess`).
+So since FEAT-1 (1.0.9), when a *different* rider recorded a repeat trip, the leg
+saved and then every photo, signature and annexure page for it was refused with
+"Not your sample". `attachPhoto` now uses `assertAccess`, and `assertOwnership` is
+gone.
 
 | | |
 |---|---|
@@ -578,7 +606,15 @@ re-capture; the re-uploaded photo lands on the correct stage.
 
 ---
 
-### BUG-6 — A 401 is never handled
+### BUG-6 — A 401 is never handled — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** `ApiClient.onUnauthorized` fires on a 401 to any request made while a
+token is stored (sign-in excluded). `AuthController` signs out once, sets
+"Your session expired. Please sign in again.", and the sign-in screen shows it.
+`_Root` pops every pushed screen, because otherwise the sign-in screen would swap in
+*under* them. The collect draft survives: it lives in `DraftStore`'s directory, and
+sign-out clears only `LocalCache`. Only `/auth/login` (and the unauthenticated reset
+flows) return 401 for anything other than a dead session. Checked in the API.
 
 | | |
 |---|---|
@@ -602,7 +638,19 @@ with the message; after signing back in, an in-progress draft is still there.
 
 ## Part 2 — Field blocker
 
-### BUG-7 — Geofence override points at a button that does not exist
+### BUG-7 — Geofence override points at a button that does not exist — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built, both halves, plus a third found while building:**
+- Check-in screen: outside the radius it offers **"I am at the lab — record anyway"**,
+  confirmed in a dialog that shows the measured distance. It sets
+  `geofenceOverridden`, and is cleared when the fix or the lab changes.
+- API: the refusal is now `{ message, code: 'LOCATION_UNVERIFIED', check }`, with no
+  instruction to tap a button, so old APKs no longer point at nothing.
+- Sign-off screen: the server can still refuse a fix that passed the app's distance
+  check: accuracy worse than 150 m, older than 120 s, or an implausible jump. That
+  refusal had no way past it. On `LOCATION_UNVERIFIED` the app now asks
+  "Location not confirmed … record anyway?" and retries the hand-over flagged as
+  overridden.
 
 | | |
 |---|---|
