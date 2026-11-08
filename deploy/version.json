@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.10",
+  "latest": "1.0.11",
   "url": "/app/MJK-Transport.apk",
-  "notes": "Every collection now needs a photo of the patient's annexure, including a repeat visit, and you can take up to five pages. You can also add a page later from the sample screen. The sample screen no longer shows distance travelled or trip numbers. This update is required.",
-  "min": "1.0.10"
+  "notes": "Stool now has four tubes, ST-1 to ST-4. If something fails to save you will now see it, and an expired session asks you to sign in again without losing your collection. You can add a missing box photo or signature from the sample screen, and record a lab hand-over when the location check is off. This update is required.",
+  "min": "1.0.11"
 }
