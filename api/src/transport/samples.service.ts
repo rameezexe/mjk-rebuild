@@ -15,6 +15,7 @@ import { isMjkLabel, normaliseLabel } from './qr-label';
 import {
   cityNameFor,
   isEtbicSerial,
+  normaliseSpecimenKind,
   parseEtbic,
   sameSerial,
 } from './etbic-label';
@@ -484,9 +485,15 @@ export class SamplesService {
    * Specimen columns for the dashboard, in the order the app lists them. Keep
    * this in step with `_specimenOptions` in the app's sample_form_screen.dart —
    * it is the full set of specimens a rider can record.
+   *
+   * No column for the legacy single `STOOL`: it counts as Stool 1, see
+   * `normaliseSpecimenKind`.
    */
   private static readonly SPECIMEN_COLUMNS = [
-    { key: 'STOOL', label: 'Stool' },
+    { key: 'STOOL_1', label: 'Stool 1' },
+    { key: 'STOOL_2', label: 'Stool 2' },
+    { key: 'STOOL_3', label: 'Stool 3' },
+    { key: 'STOOL_4', label: 'Stool 4' },
     { key: 'SWAB_1', label: 'Swab 1' },
     { key: 'SWAB_2', label: 'Swab 2' },
     { key: 'SWAB_3', label: 'Swab 3' },
@@ -583,7 +590,7 @@ export class SamplesService {
       const counts: Record<string, number> = {};
       for (const col of specimens) {
         counts[col.key] = subset.filter((s) =>
-          s.specimenKinds.includes(col.key),
+          s.specimenKinds.map(normaliseSpecimenKind).includes(col.key),
         ).length;
       }
       return counts;
@@ -665,7 +672,7 @@ export class SamplesService {
         ageMonths: s.ageMonths,
         patientType: s.patientType,
         testFor: s.testFor,
-        specimenKinds: s.specimenKinds,
+        specimenKinds: [...new Set(s.specimenKinds.map(normaliseSpecimenKind))],
         specimenOther: s.specimenOther,
         status: s.status,
         collectedOn: s.createdAt,
@@ -1045,7 +1052,7 @@ export class SamplesService {
   /**
    * Start a later collection trip for a patient already in the system.
    *
-   * A patient's sheet holds six tubes and they are not all filled on one visit:
+   * A patient's sheet holds nine tubes and they are not all filled on one visit:
    * stool today, a tongue swab when the programme asks for one a fortnight
    * later. That second tube is a separate journey -- its own pickup, cold-chain
    * reading and lab handover -- but it belongs to the **same patient record**,
@@ -1078,7 +1085,7 @@ export class SamplesService {
     // guard below both enforce. A rider cannot open a patient they are not
     // holding a fresh tube for, so this is possession, not an open door.
 
-    // Only the NGO series has a sheet of six to come back to. An MJK code is one
+    // Only the NGO series has a sheet of nine to come back to. An MJK code is one
     // tube and nothing else was ever printed alongside it.
     if (!isEtbicSerial(sample.qrCode)) {
       throw new BadRequestException(
@@ -1244,11 +1251,16 @@ export class SamplesService {
 
     const verdict = await this.location.verify(actor.id, fix, site);
 
-    // A failed check is only allowed through when the courier explicitly says so.
+    // A failed check is only allowed through when the courier explicitly says
+    // so. The code is what the app keys its "Record anyway" on; the message is
+    // for the rider and says what went wrong, not which button to press, since
+    // an APK that predates the button would otherwise point at nothing.
     if (verdict.check !== 'VERIFIED' && !dto.geofenceOverridden) {
-      throw new BadRequestException(
-        `${verdict.message} Tap "Record anyway" if you are certain you are here.`,
-      );
+      throw new BadRequestException({
+        message: verdict.message,
+        code: 'LOCATION_UNVERIFIED',
+        check: verdict.check,
+      });
     }
 
     if (fix) {
@@ -1342,10 +1354,19 @@ export class SamplesService {
   ) {
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
-      select: { id: true, courierId: true, formPhotoKeys: true },
+      select: {
+        id: true,
+        courierId: true,
+        formPhotoKeys: true,
+        legs: { select: { courierId: true } },
+        labels: { select: { claimedById: true } },
+      },
     });
     if (!sample) throw new NotFoundException('Sample not found');
-    this.assertOwnership(sample.courierId, actor);
+    // The same rule as recording a stage. This was once creator-only, which
+    // let a second rider on a repeat trip record the leg and then lost every
+    // photo and signature they took for it to "Not your sample".
+    this.assertAccess(sample, actor);
     if (!file) throw new BadRequestException('No file uploaded');
     if (!/\.(jpe?g|png|webp|heic)$/i.test(file.originalname)) {
       throw new BadRequestException('Only image files are allowed');
@@ -1418,7 +1439,34 @@ export class SamplesService {
     return { key };
   }
 
-  async photoUrl(key: string) {
+  /**
+   * A short-lived link to one photo, for someone entitled to see it (SEC-1).
+   *
+   * This once signed any key it was given, and the same bucket holds the
+   * database dumps under predictable names -- so any courier account could
+   * have fetched every patient record. Now the key must be a photo of a sample
+   * (`samples/<id>/<file>`, exactly as `attachPhoto` writes them) and the
+   * caller must be able to see that sample, by the same rule as reading it.
+   * The shape check is strict on purpose: no `..`, no extra segments, nothing
+   * that could reach outside the sample's own folder.
+   */
+  async photoUrl(key: string, actor: Actor) {
+    const m = /^samples\/([A-Za-z0-9-]+)\/[A-Za-z0-9_-]+\.[a-z]+$/.exec(
+      key ?? '',
+    );
+    if (!m) throw new BadRequestException('Not a sample photo');
+
+    const sample = await this.prisma.sample.findUnique({
+      where: { id: m[1] },
+      select: {
+        courierId: true,
+        legs: { select: { courierId: true } },
+        labels: { select: { claimedById: true } },
+      },
+    });
+    if (!sample) throw new NotFoundException('Sample not found');
+    this.assertAccess(sample, actor);
+
     return { url: await this.storage.getSignedUrl(key), expiresIn: 900 };
   }
 
@@ -1427,6 +1475,23 @@ export class SamplesService {
     data: Fix & { address?: string; sampleId?: string },
   ) {
     const { address, sampleId, ...fix } = data;
+
+    // SEC-4: a ping filed against a sample moves that sample's billed
+    // distance, so only someone on the sample may file one. The app drops a
+    // refused ping silently, which is right for a stray one.
+    if (sampleId) {
+      const sample = await this.prisma.sample.findUnique({
+        where: { id: sampleId },
+        select: {
+          courierId: true,
+          legs: { select: { courierId: true } },
+          labels: { select: { claimedById: true } },
+        },
+      });
+      if (!sample) throw new NotFoundException('Sample not found');
+      this.assertAccess(sample, actor);
+    }
+
     const result = await this.location.recordPing(
       actor.id,
       fix,
@@ -1486,12 +1551,6 @@ export class SamplesService {
     // exactly the orphan this backlog already has an item about.
     if (sample.labels?.some((l) => l.claimedById === actor.id)) return;
     throw new ForbiddenException('Not your sample');
-  }
-
-  private assertOwnership(courierId: string, actor: Actor) {
-    if (actor.role !== 'ADMIN' && courierId !== actor.id) {
-      throw new ForbiddenException('Not your sample');
-    }
   }
 
   private audit(

@@ -2,7 +2,11 @@
 
 import type { CityRow, DashboardSpecimen, TrendPoint } from "@/lib/types";
 
-/** Distinct series colours, reused across the specimen chart + legends. */
+/**
+ * Distinct series colours, reused across the specimen chart + legends. One per
+ * specimen column -- ten since CHG-1's four stool tubes -- because the chart
+ * wraps with `%` and a repeat would make two specimens read as one.
+ */
 export const PALETTE = [
   "#2563eb",
   "#16a34a",
@@ -11,6 +15,9 @@ export const PALETTE = [
   "#7c3aed",
   "#0891b2",
   "#64748b",
+  "#dc2626",
+  "#92400e",
+  "#a3e635",
 ];
 
 /** Horizontal bars of samples collected per city. */

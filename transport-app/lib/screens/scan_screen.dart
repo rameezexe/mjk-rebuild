@@ -306,17 +306,6 @@ class _ScanScreenState extends State<ScanScreen> {
         _say(e.message);
         await _resumeScanning();
       }
-    } on TimeoutException {
-      // `_send` times out at 30s without translating it, so this would
-      // otherwise escape and leave the spinner up for good.
-      if (!mounted) return;
-      if (first.isNotEmpty) {
-        await _continueOffline(
-            first.first, pool, 'The server is not responding.');
-      } else {
-        _say('The server is not responding. Try again.');
-        await _resumeScanning();
-      }
     }
   }
 
@@ -387,10 +376,11 @@ class _ScanScreenState extends State<ScanScreen> {
     await _controller.start();
   }
 
-  /// `Stool`, `Tongue swab 2`, `Sputum / GA / GL` — what is printed on the tube,
-  /// in words, so a rider checking the list is not reading codes.
+  /// `Stool 1`, `Tongue swab 2`, `Sputum / GA / GL` — what is printed on the
+  /// tube, in words, so a rider checking the list is not reading codes.
   String _tubeName(EtbicLabel l) => switch (l.specimenKind) {
         'STOOL' => 'Stool',
+        final k when k.startsWith('STOOL_') => 'Stool ${k.substring(6)}',
         'SPUTUM' => 'Sputum / GA / GL',
         final k when k.startsWith('SWAB_') => 'Tongue swab ${k.substring(5)}',
         final k => k,
@@ -489,7 +479,7 @@ class _ScanScreenState extends State<ScanScreen> {
 
   /// What has been scanned, with a way out of each.
   ///
-  /// Capped in height and scrollable: six tubes plus the buttons must not push
+  /// Capped in height and scrollable: nine tubes plus the buttons must not push
   /// the camera preview off a short screen.
   Widget _scanList() {
     return Container(

@@ -1078,7 +1078,7 @@ class _ScannedSpecimens extends StatelessWidget {
             for (final n in names)
               Chip(
                 avatar: const Icon(Icons.qr_code_2, size: 16),
-                label: Text(_specimenOptions[n] ?? n),
+                label: Text(specimenName(n)),
               ),
           ],
         ),

@@ -1,0 +1,252 @@
+/// The real screens, driven end to end against a fake server that answers as
+/// the API does: BUG-4 (failures shown), BUG-5 (missing evidence re-attached to
+/// the right stage), BUG-6 (an expired session signs out with a message) and
+/// BUG-7 (the lab override, at check-in and at sign-off).
+///
+/// `sample_missing_evidence.json` is a real response from the API, captured
+/// from a local test database: a collection saved with neither its box photo
+/// nor its signature. Test data only.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:mjk_transport/core/api_client.dart';
+import 'package:mjk_transport/core/auth.dart';
+import 'package:mjk_transport/core/location.dart';
+import 'package:mjk_transport/core/models.dart';
+import 'package:mjk_transport/core/submit_draft.dart';
+import 'package:mjk_transport/screens/auth_screens.dart';
+import 'package:mjk_transport/screens/sample_detail_screen.dart';
+import 'package:mjk_transport/screens/submit_ack_screen.dart';
+import 'package:mjk_transport/screens/submit_checkin_screen.dart';
+import 'package:provider/provider.dart';
+import 'package:signature/signature.dart';
+
+/// A GPS that answers instantly, so screens that need a fix can be driven.
+class FakeLocation extends LocationService {
+  FakeLocation(super.api);
+  @override
+  Future<void> ensurePermission() async {}
+  @override
+  Future<Fix> currentFix({Duration timeout = const Duration(seconds: 25)}) async =>
+      Fix(latitude: 19.07, longitude: 72.87, accuracyM: 20, capturedAt: DateTime.now(), isMocked: false);
+}
+
+Widget host(ApiClient api, Widget child, {AuthController? auth}) => MultiProvider(
+      providers: [
+        Provider<ApiClient>.value(value: api),
+        ChangeNotifierProvider<AuthController>.value(value: auth ?? AuthController(api)),
+        ChangeNotifierProvider<LocationService>(create: (_) => FakeLocation(api)),
+      ],
+      child: MaterialApp(home: child),
+    );
+
+Future<void> sign(WidgetTester t) async {
+  final pad = find.byType(Signature).first;
+  await t.ensureVisible(pad);
+  await t.pumpAndSettle();
+  final c = t.getCenter(pad);
+  final g = await t.startGesture(c - const Offset(40, 10));
+  for (var i = 0; i < 10; i++) {
+    await g.moveBy(const Offset(8, 3));
+    await t.pump(const Duration(milliseconds: 16));
+  }
+  await g.up();
+  await t.pump();
+}
+
+/// Lets real async work (PNG encoding of the signature) finish outside the
+/// fake clock, then settles the UI. Repeated because each step may start more.
+Future<void> settleReal(WidgetTester t) async {
+  for (var i = 0; i < 4; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pumpAndSettle();
+  }
+}
+
+/// The same, for a screen with a ticking clock, which never "settles".
+Future<void> settleTicking(WidgetTester t) async {
+  for (var i = 0; i < 4; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await t.pump(const Duration(milliseconds: 500));
+  }
+}
+
+void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({'mjk.token': 'a.b.c'}));
+  final s3 = File('test/flows/sample_missing_evidence.json').readAsStringSync();
+  final id = (jsonDecode(s3) as Map)['id'] as String;
+
+  group('BUG-5 on the real detail screen', () {
+    testWidgets('a collection saved without its evidence shows both as missing', (t) async {
+      final api = ApiClient(client: MockClient((r) async => http.Response(s3, 200)));
+      await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('Signature missing'), 200);
+      expect(find.text('Box photo missing'), findsOneWidget);
+      expect(find.text('Signature missing'), findsOneWidget);
+      expect(find.text('Add now'), findsNWidgets(2));
+    });
+
+    testWidgets('re-signing uploads to the collect stage, then the warning clears', (t) async {
+      final requests = <String>[];
+      var signed = false;
+      final api = ApiClient(client: MockClient((r) async {
+        requests.add('${r.method} ${r.url.path}?${r.url.query}');
+        if (r.method == 'POST') {
+          signed = true;
+          return http.Response('{"key":"samples/$id/signature-x.png"}', 201);
+        }
+        final j = jsonDecode(s3) as Map<String, dynamic>;
+        if (signed) (j['legs'] as List).first['ackSignatureKey'] = 'samples/$id/signature-x.png';
+        return http.Response(jsonEncode(j), 200);
+      }));
+      await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('Signature missing'), 200);
+      final addSig = find.descendant(
+          of: find.ancestor(of: find.text('Signature missing'), matching: find.byType(Row)).first,
+          matching: find.text('Add now'));
+      await t.tap(addSig);
+      await t.pumpAndSettle();
+      expect(find.text('Signature — Collect from point'), findsOneWidget);
+      // Save is disabled until something is drawn.
+      final save = find.widgetWithText(FilledButton, 'Save signature');
+      expect(t.widget<FilledButton>(save).onPressed, isNull);
+      await sign(t);
+      await t.pumpAndSettle();
+      expect(t.widget<FilledButton>(save).onPressed, isNotNull);
+      await t.tap(save);
+      await settleReal(t);
+      final post = requests.firstWhere((r) => r.startsWith('POST'));
+      expect(post, 'POST /api/transport/samples/$id/photos/signature?stage=COLLECT_FROM_POINT');
+      expect(find.text('Signature missing'), findsNothing);
+      expect(find.text('Box photo missing'), findsOneWidget);
+      expect(find.text('Signature saved'), findsOneWidget);
+    });
+
+    testWidgets('BUG-4: a dropped connection during that upload is shown, not swallowed', (t) async {
+      final api = ApiClient(client: MockClient((r) async {
+        if (r.method == 'POST') throw const SocketException('gone');
+        return http.Response(s3, 200);
+      }));
+      await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('Signature missing'), 200);
+      await t.tap(find.descendant(
+          of: find.ancestor(of: find.text('Signature missing'), matching: find.byType(Row)).first,
+          matching: find.text('Add now')));
+      await t.pumpAndSettle();
+      await sign(t);
+      await t.tap(find.text('Save signature'));
+      await settleReal(t);
+      expect(find.textContaining('No connection'), findsOneWidget);
+      expect(find.text('Signature missing'), findsOneWidget); // still offered
+    });
+  });
+
+  group('BUG-7 on the real check-in screen', () {
+    Future<ApiClient> labAt(double metres) async => ApiClient(client: MockClient((r) async =>
+        http.Response(jsonEncode([{'id': 1, 'name': 'Bandra IRL', 'city': 'Mumbai', 'distanceM': metres}]), 200)));
+
+    testWidgets('outside the radius: blocked, but "I am at the lab" unblocks it', (t) async {
+      await t.pumpWidget(host(await labAt(900), const SubmitCheckinScreen()));
+      await t.pumpAndSettle();
+      final cont = find.widgetWithText(FilledButton, 'Continue');
+      expect(t.widget<FilledButton>(cont).onPressed, isNull);
+      await t.tap(find.text('I am at the lab — record anyway'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('900 m from Bandra IRL'), findsOneWidget);
+      await t.tap(find.widgetWithText(FilledButton, 'I am at the lab'));
+      await t.pumpAndSettle();
+      expect(find.text('Recording as at the lab'), findsOneWidget);
+      expect(t.widget<FilledButton>(cont).onPressed, isNotNull);
+    });
+
+    testWidgets('cancelling the dialog keeps it blocked', (t) async {
+      await t.pumpWidget(host(await labAt(900), const SubmitCheckinScreen()));
+      await t.pumpAndSettle();
+      await t.tap(find.text('I am at the lab — record anyway'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed, isNull);
+    });
+
+    testWidgets('inside the radius: no override offered', (t) async {
+      await t.pumpWidget(host(await labAt(120), const SubmitCheckinScreen()));
+      await t.pumpAndSettle();
+      expect(find.text('I am at the lab — record anyway'), findsNothing);
+      expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed, isNotNull);
+    });
+  });
+
+  group('BUG-7 at sign-off', () {
+    testWidgets('server refusal asks, then retries flagged as overridden', (t) async {
+      final bodies = <Map<String, dynamic>>[];
+      final api = ApiClient(client: MockClient((r) async {
+        if (r.url.path.endsWith('/legs')) {
+          final b = jsonDecode(r.body) as Map<String, dynamic>;
+          bodies.add(b);
+          if (b['geofenceOverridden'] != true) {
+            return http.Response(jsonEncode({'message': 'Location is only accurate to 300 m. Move into the open and wait for a better signal.', 'code': 'LOCATION_UNVERIFIED', 'check': 'INACCURATE'}), 400);
+          }
+          return http.Response('{}', 201);
+        }
+        return http.Response('{"key":"k"}', 201);
+      }));
+      final sample = Sample.fromJson(jsonDecode(s3) as Map<String, dynamic>);
+      final draft = SubmitDraft(
+          lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+          fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 300, capturedAt: DateTime.now(), isMocked: false));
+      await t.pumpWidget(host(api, SubmitAckScreen(draft: draft, samples: [sample], ticked: {sample.id: {'STOOL_1'}})));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.enterText(find.byType(TextField).first, 'Lab Tech');
+      await sign(t);
+      await t.tap(find.textContaining('Submit 1 sample'));
+      await settleTicking(t);
+      expect(find.text('Location not confirmed'), findsOneWidget);
+      expect(find.textContaining('accurate to 300 m'), findsOneWidget);
+      expect(find.textContaining('Record anyway" if'), findsNothing);
+      await t.tap(find.text('Record anyway'));
+      await settleTicking(t);
+      expect(bodies.length, 2);
+      expect(bodies[0]['geofenceOverridden'], false);
+      expect(bodies[1]['geofenceOverridden'], true);
+      expect(find.textContaining('submitted to Bandra IRL'), findsOneWidget);
+    });
+  });
+
+  group('BUG-6 with the real auth controller and sign-in screen', () {
+    testWidgets('a 401 mid-session signs out with the message', (t) async {
+      final api = ApiClient(client: MockClient((r) async => r.url.path.endsWith('/auth/me')
+          ? http.Response(jsonEncode({'id': 'u', 'name': 'A', 'email': 'a@x', 'role': 'COURIER', 'regions': []}), 200)
+          : http.Response('{"message":"Unauthorized"}', 401)));
+      final auth = AuthController(api);
+      await auth.restore();
+      expect(auth.status, AuthStatus.signedIn);
+      await expectLater(api.get('/transport/samples'), throwsA(isA<ApiException>()));
+      await t.pump();
+      expect(auth.status, AuthStatus.signedOut);
+      expect(auth.signedOutMessage, 'Your session expired. Please sign in again.');
+      expect(await api.token, isNull);
+      await t.pumpWidget(host(api, const SignInScreen(), auth: auth));
+      await t.pumpAndSettle();
+      expect(find.text('Your session expired. Please sign in again.'), findsOneWidget);
+    });
+
+    testWidgets('a wrong password does not show the expiry message', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final api = ApiClient(client: MockClient((r) async => http.Response('{"message":"Invalid credentials"}', 401)));
+      final auth = AuthController(api);
+      await expectLater(auth.signIn('a@x', 'bad'), throwsA(isA<ApiException>()));
+      expect(auth.signedOutMessage, isNull);
+    });
+  });
+}

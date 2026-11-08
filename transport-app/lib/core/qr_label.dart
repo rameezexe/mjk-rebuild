@@ -16,9 +16,16 @@ library;
 
 /* ──────────────────────────── NGO ETBIC series ──────────────────────────── */
 
-/// The six printed suffixes, mapped onto the specimen vocabulary the app and
+/// The printed suffixes, mapped onto the specimen vocabulary the app and
 /// server already share. Kept in step with `api/src/transport/etbic-label.ts`.
 const _specimenBySuffix = <String, String>{
+  // Four stool tubes per patient since CHG-1, written with a hyphen unlike TS1.
+  'ST-1': 'STOOL_1',
+  'ST-2': 'STOOL_2',
+  'ST-3': 'STOOL_3',
+  'ST-4': 'STOOL_4',
+  // The single stool label the sheet first carried. Retired: it survives only
+  // on tubes already collected, so this serves patients' history.
   'ST': 'STOOL',
   'TS1': 'SWAB_1',
   'TS2': 'SWAB_2',
@@ -34,14 +41,15 @@ const _specimenBySuffix = <String, String>{
 
 /// How the printed sticker marks this tube, so the screen can say the same.
 ///
-/// Six stickers that differ in one character of a 22-character code is how a
+/// Nine stickers that differ in one character of a 22-character code is how a
 /// rider picks up the wrong tube. The sheet the admin panel prints marks each
 /// one with a shape and a word instead; the scan list shows the same mark, so
 /// the rider is matching a shape in their hand to a shape on screen rather than
 /// proof-reading a code.
 ///
 /// Both swab pairs share a mark on purpose: the pair is the unit a rider
-/// handles, and which of the two a tube is stays printed on it in words.
+/// handles, and which of the two a tube is stays printed on it in words. The
+/// four stool tubes share one mark for the same reason.
 ///
 /// Kept in step with `GROUPS` in
 /// `admin-web/src/app/transport/labels/series-print.tsx`. If paper and screen
@@ -63,18 +71,39 @@ enum TubeGroup {
 /// Null for a kind the NGO prints no label for — `OTHER`, and the legacy MJK
 /// stickers, which identify a whole sample and so have no tube group at all.
 TubeGroup? groupForSpecimen(String specimenKind) => switch (specimenKind) {
-      'STOOL' => TubeGroup.stool,
+      'STOOL' ||
+      'STOOL_1' ||
+      'STOOL_2' ||
+      'STOOL_3' ||
+      'STOOL_4' =>
+        TubeGroup.stool,
       'SWAB_1' || 'SWAB_2' => TubeGroup.swab12,
       'SWAB_3' || 'SWAB_4' => TubeGroup.swab34,
       'SPUTUM' => TubeGroup.sputum,
       _ => null,
     };
 
+/// The legacy single stool counts as Stool 1. A patient whose `ST` tube was
+/// collected before CHG-1 has `ST-2`..`ST-4` left and no `ST-1`; reading the
+/// old tube as the first stool keeps what is left honest. Matches
+/// `normaliseSpecimenKind` on the server.
+String normaliseSpecimenKind(String kind) => kind == 'STOOL' ? 'STOOL_1' : kind;
+
+/// `Stool 2`, `Swab 3`, `Sputum` — a specimen kind in words, for lists.
+String specimenName(String kind) => switch (kind) {
+      'STOOL' => 'Stool',
+      'SPUTUM' => 'Sputum',
+      'OTHER' => 'Other',
+      final k when k.startsWith('STOOL_') => 'Stool ${k.substring(6)}',
+      final k when k.startsWith('SWAB_') => 'Swab ${k.substring(5)}',
+      final k => k,
+    };
+
 /* ───────────────────────────── Code parsing ────────────────────────────── */
 
 /// `0001-ETBIC-MUM/TS1/2026` — serial number, city, tube, year.
 final _etbicPattern =
-    RegExp(r'^(\d{4})-ETBIC-([A-Z]{3})/(ST|TS[1-4]|SPUTUM-GA-GL)/(\d{4})$');
+    RegExp(r'^(\d{4})-ETBIC-([A-Z]{3})/(ST-[1-4]|ST|TS[1-4]|SPUTUM-GA-GL)/(\d{4})$');
 
 /// One scanned tube from the NGO series.
 class EtbicLabel {
@@ -89,12 +118,12 @@ class EtbicLabel {
   /// The full code as printed, normalised.
   final String code;
 
-  /// The patient-level identity the set of six tubes shares --
+  /// The patient-level identity the set of nine tubes shares --
   /// `0001-ETBIC-MUM/2026`. This is what the server stores as `Sample.qrCode`.
   final String serial;
   final String cityCode;
 
-  /// STOOL | SWAB_1..SWAB_4 | SPUTUM
+  /// STOOL_1..STOOL_4 | SWAB_1..SWAB_4 | SPUTUM, or legacy STOOL
   final String specimenKind;
   final int year;
 }

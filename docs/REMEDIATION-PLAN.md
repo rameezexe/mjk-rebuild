@@ -8,7 +8,40 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-11-08, latest. CHG-4 + CHG-5 (app) are released as `1.0.10+11`, and
+**Status at 2026-11-08, release 1.0.11 (go-live).** CHG-1, BUG-4..7 and SEC-1 (code
+half)/SEC-4/SEC-5 are merged into branch `release-1.0.11`, and `pubspec.yaml` is bumped
+to `1.0.11+12`. **Not deployed, APK not built, `version.json` untouched.** On the merged
+branch: 82 app tests, clean `flutter analyze`, API and admin build. Preflight on the box
+(read-only): 0 photo keys outside the `samples/<id>/<file>` shape, so SEC-1 hides
+nothing; 1,900 single `ST` labels, 15 claimed. The migration therefore keeps 15, deletes
+1,885 and adds 7,585 (`ST-1`..`ST-4` per serial, minus ST-1 where `ST` was claimed).
+Keystore backed up off the laptop by the owner (OPS-3), sha256 `b380a989…7049`.
+Remaining order: handset test → `deploy.sh` → APK to `/srv/mjk/downloads/` →
+`version.json` with `min` = `1.0.11` (forced) → reprint sticker sheets. Stool cannot be
+recorded between the API deploy and the APK. SEC-1's AWS half (role scope, separate
+backup bucket) is still open.
+
+**Status at 2026-11-08, security.** SEC-1 (code half), SEC-4 and SEC-5 are on branch
+`fix-sec-1-4-5`. They ship with `chg-1-four-stool-tubes` and `fix-bug-4-6-7` (BUG-4..7)
+in one API deploy and one forced APK; riders start 2026-11-09. SEC-1 still needs the
+owner's AWS checks; see the item.
+
+**Status at 2026-11-08, bugs.** Riders start on **2026-11-09**, and the owner wants
+everything fixed before that deploy. **BUG-4, BUG-5, BUG-6 and BUG-7 are built on
+branch `fix-bug-4-6-7`** (API + app; see each item; BUG-5 also fixes photo uploads on a
+repeat trip by a second rider), and CHG-1 is on `chg-1-four-stool-tubes`.
+They ship together: one API deploy, one forced APK. 70 app tests and a clean analyze.
+Nothing has been tried on a handset.
+
+**Status at 2026-11-08, CHG-1.** CHG-1 (four stool tubes) is **built on branch
+`chg-1-four-stool-tubes`; not merged, not deployed, no APK.** Owner's rulings: unused
+single `ST` labels are **retired** (deleted by the migration), and the four stool
+stickers share **one STOOL band**. See CHG-1 in Part 7 for what changed and the release
+order — the API deploy and the forced APK must go out together. API typechecked,
+migration rehearsed twice on a scratch database, admin built, 61 app tests and a clean
+`flutter analyze`. Nothing opened in a browser or on a handset.
+
+**Status at 2026-11-08, earlier. CHG-4 + CHG-5 (app) are released as `1.0.10+11`, and
 the update is FORCED** (`min` = `1.0.10`, owner's ruling: 1.0.9 never asks for an
 annexure on a repeat or rescue visit). Merged in #5 (`e28b2ca`) and #6 (`fb01ccb`);
 deployed, and migration `20261107120000_add_leg_annexure_pages` confirmed applied on
@@ -508,7 +541,14 @@ cheapest real test of this item, and it is still outstanding.
 
 ---
 
-### BUG-4 — Upload failures and timeouts are invisible
+### BUG-4 — Upload failures and timeouts are invisible — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** Every request, uploads included, goes through `_send`, which turns a
+timeout, `SocketException`, `HttpException` or `http.ClientException` into
+`ApiException(0, …)`. Uploads now go through the injected client and keep a
+2-minute timeout. The scan screen's own `on TimeoutException` workaround is gone,
+because a timeout now arrives as status 0 and takes the offline-pool path.
+Covered by `test/api_client_test.dart`.
 
 | | |
 |---|---|
@@ -549,7 +589,21 @@ failures stop being silent.
 
 ---
 
-### BUG-5 — Box photo and signature cannot be re-attached
+### BUG-5 — Box photo and signature cannot be re-attached — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** `SampleLeg.missingEvidence` says what a stage of the trip on screen
+lacks: a collection without its box photo or signature (both required to save it),
+or a lab hand-over without its signature (its box photo is optional). The detail
+screen shows each one in the warning colour with **Add now**: the camera for the
+box, or a new `SignatureCaptureScreen` for the signature. The upload is sent with
+`?stage=`, so it lands on this trip's leg for that stage.
+
+**Found while building, and fixed with it:** `attachPhoto` was **creator-only**
+(`assertOwnership`), while `recordLeg` allows anyone on the sample (`assertAccess`).
+So since FEAT-1 (1.0.9), when a *different* rider recorded a repeat trip, the leg
+saved and then every photo, signature and annexure page for it was refused with
+"Not your sample". `attachPhoto` now uses `assertAccess`, and `assertOwnership` is
+gone.
 
 | | |
 |---|---|
@@ -570,7 +624,15 @@ re-capture; the re-uploaded photo lands on the correct stage.
 
 ---
 
-### BUG-6 — A 401 is never handled
+### BUG-6 — A 401 is never handled — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** `ApiClient.onUnauthorized` fires on a 401 to any request made while a
+token is stored (sign-in excluded). `AuthController` signs out once, sets
+"Your session expired. Please sign in again.", and the sign-in screen shows it.
+`_Root` pops every pushed screen, because otherwise the sign-in screen would swap in
+*under* them. The collect draft survives: it lives in `DraftStore`'s directory, and
+sign-out clears only `LocalCache`. Only `/auth/login` (and the unauthenticated reset
+flows) return 401 for anything other than a dead session. Checked in the API.
 
 | | |
 |---|---|
@@ -594,7 +656,19 @@ with the message; after signing back in, an in-progress draft is still there.
 
 ## Part 2 — Field blocker
 
-### BUG-7 — Geofence override points at a button that does not exist
+### BUG-7 — Geofence override points at a button that does not exist — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built, both halves, plus a third found while building:**
+- Check-in screen: outside the radius it offers **"I am at the lab — record anyway"**,
+  confirmed in a dialog that shows the measured distance. It sets
+  `geofenceOverridden`, and is cleared when the fix or the lab changes.
+- API: the refusal is now `{ message, code: 'LOCATION_UNVERIFIED', check }`, with no
+  instruction to tap a button, so old APKs no longer point at nothing.
+- Sign-off screen: the server can still refuse a fix that passed the app's distance
+  check: accuracy worse than 150 m, older than 120 s, or an implausible jump. That
+  refusal had no way past it. On `LOCATION_UNVERIFIED` the app now asks
+  "Location not confirmed … record anyway?" and retries the hand-over flagged as
+  overridden.
 
 | | |
 |---|---|
@@ -654,7 +728,15 @@ first time, so it needs a rollout plan, not just a patch.
 
 ## Part 4 — Security (owner has deprioritised; do not lose)
 
-### SEC-1 — `photo-url` signs any S3 key — P0 security
+### SEC-1 — `photo-url` signs any S3 key — P0 security — **code half BUILT on branch `fix-sec-1-4-5`; the AWS half is the owner's**
+
+**As built (part 1 of the three below).** `photoUrl(key, actor)` accepts only
+`samples/<id>/<file>.<ext>`, exactly as `attachPhoto` writes keys, with no `..` and no
+extra segments, and only for a caller who passes `assertAccess` on that sample. A dump
+key such as `backups/predeploy/…` is refused before anything is signed. The older
+`visits/` and `patients/` key shapes belonged to removed modules, and no current screen
+asks for them. **Parts 2 and 3 are still open, and are AWS changes for the owner:**
+check the `mjk-ec2-s3` policy scope, and move the backups to their own bucket.
 
 `transport.controller.ts:178` — `photoUrl(@Query('key') key: string)`. No `@Roles`
 override, so the class-level `@Roles('ADMIN','STAFF','COURIER')` (line 43) applies:
@@ -696,13 +778,23 @@ lock out an attacker**; the only revocation is rotating `JWT_SECRET`, which sign
 everyone out. Fix needs a migration adding `tokenVersion` to `User` and a check in
 the JWT strategy.
 
-### SEC-4 — `recordPing` accepts any sample id — P2
+### SEC-4 — `recordPing` accepts any sample id — P2 — **BUILT on branch `fix-sec-1-4-5`**
+
+**As built.** When a ping names a sample, the caller must pass `assertAccess` on it,
+or it gets 403. The app already drops ping errors silently (`location.dart`).
 
 `samples.service.ts:1204` takes `sampleId` from the body, records a ping against it
 and updates `gpsDistanceM`, with **no `assertOwnership`** — unlike every neighbouring
 method. That field has fed invoicing. One-line fix.
 
-### SEC-5 — `labels/pool` has no `@Roles` — P2
+### SEC-5 — `labels/pool` has no `@Roles` — P2 — **overstated; made explicit on branch `fix-sec-1-4-5`**
+
+**Correction (2026-11-08).** `RolesGuard` uses `getAllAndOverride` over the handler
+*and the class*, so the class-level `@Roles('ADMIN','STAFF','COURIER')` already
+applied. The only role kept out is `DEVELOPER`. Couriers need every city, because
+`LabelPoolStore.syncIssued` caches all of them for offline checks, so nothing narrower
+is possible without breaking the app. The roles are now stated on the handler, with
+no behaviour change.
 
 `transport.controller.ts:94`. Any authenticated user can enumerate a city's entire
 issued series with used/unused flags. No PII, but it is the inventory that defines
@@ -743,8 +835,9 @@ correctly across app restarts.
   in the repo but was never put on the box. Current recovery point is "last deploy".
   Install to `/usr/local/bin`, run once by hand, add root cron
   `15 2 * * *`, set an S3 lifecycle around 90 days.
-- **OPS-3 — Back up `~/.android/debug.keystore`.** 2.6 KB, one machine, no copy. It is
-  the only key that can update existing installs.
+- **OPS-3 — Back up `~/.android/debug.keystore`.** — **DONE 2026-11-08**: the owner
+  copied it off the laptop and checked the copy's sha256 (`b380a989…7049`). It is the
+  only key that can update existing installs.
 - **OPS-4** — Backfill ~6 prod users' city/district; disk >80% CloudWatch alarm.
 
 ---
@@ -957,7 +1050,7 @@ Six changes the owner asked for, planned in one session and to be built **one pe
 session**. Nothing below is built. The rulings are the owner's answers to the
 questions asked at planning time. Anything still open is marked **Open**.
 
-### CHG-1 — Four stool tubes per patient — ready (one point to confirm)
+### CHG-1 — Four stool tubes per patient — BUILT on branch, not deployed
 
 Each serial gets four stool labels instead of one, so a patient has **nine** tubes
 (4 stool, 4 tongue swab, 1 sputum) rather than six. This lifts FEAT-1's "six tubes is
@@ -968,8 +1061,39 @@ the hard ceiling".
   unlike `TS1`. Full code: `0001-ETBIC-MUM/ST-1/2026`.
 - The shape regex in `docs/qr-label-series.md` must accept `ST-[1-4]`. The
   `specimenKinds` vocabulary needs four stool values to match `SWAB_1..4`.
-- **To confirm when building:** what happens to the single `ST` label each of the
-  1,850 serials already carries, especially those already claimed by a sample.
+- ~~**To confirm when building:** what happens to the single `ST` label each of the
+  1,850 serials already carries, especially those already claimed by a sample.~~
+  **Ruled 2026-11-08:** unused `ST` labels are **retired**; an `ST` sticker already
+  printed but not yet on a tube stops scanning, so riders bin it and use a reprinted
+  sheet. A **claimed** `ST` stays, and counts as that patient's **Stool 1**: no `ST-1`
+  is created for that serial, so they still have `ST-2`..`ST-4`. The four stool
+  stickers share **one** STOOL band (circle), with "Stool 1".."Stool 4" in words.
+
+**As built** (branch `chg-1-four-stool-tubes`):
+
+- Migration `20261108120000_four_stool_labels` — data only. Inserts `ST-1`..`ST-4`
+  (`STOOL_1`..`STOOL_4`) for every serial with an `ST` row, skipping `ST-1` where that
+  `ST` is claimed, then deletes the unclaimed `ST` rows. `ON CONFLICT DO NOTHING`, so
+  a re-run is harmless. Expected on production: about 1,850 × 4 inserts and about
+  1,850 deletes, less the claimed ones. **It deletes rows**, and deploy.sh's pg_dump is
+  the backup.
+- API: the shape regex accepts `ST-[1-4]` (legacy `ST` still parses, for history);
+  `labelCodes` max 6 → 9, a repeat trip's max 5 → 8; `specimenKinds` accepts
+  `STOOL_1..4`. The dashboard has Stool 1..4 columns, and a legacy `STOOL` is counted
+  and shown as Stool 1 (`normaliseSpecimenKind`). The **import expands** an NGO
+  `…/ST/…` code into the four stool codes, so re-importing the NGO's sheet can never
+  bring a retired `ST` back (and skips `ST-1` where the old `ST` was claimed).
+- Admin: the sticker sheet prints nine per patient — one row each at nine across
+  — and leaves `ST-1` off a serial whose old `ST` was collected (the pool's
+  `takenCodes`). The import's paste regex accepts `ST-1`..`ST-4`.
+- App: the regex, the suffix map, `TubeGroup` (all stool kinds → stool), the remaining-
+  tubes list (legacy `STOOL` = Stool 1), and one shared `specimenName()` in place of
+  three copied label maps.
+- **Release order:** 1.0.10 rejects an `ST-1` scan as not ours, and after the
+  migration the old `ST` stickers are not in the inventory, so **stool collection is
+  broken for riders between the API deploy and the new APK.** Deploy the API, then
+  publish the APK straight after, **forced** (`min` = the new version), and hand out
+  reprinted sticker sheets.
 - **Touches:** `SampleLabel` rows (a production DB change, so back up first), the
   shape regex, the `specimenKinds` vocabulary, `TUBES` / `GROUPS` in
   `admin-web/src/app/transport/labels/series-print.tsx`, and `TubeGroup` in
@@ -1174,7 +1298,7 @@ Original plan:
 **Order for this batch:** ~~CHG-5 + CHG-6 (admin only; CHG-5's app part waits)~~
 built `7bf5aca`, deployed → ~~CHG-3
 + CHG-2 (both on the sticker page)~~ done `c9e7d88` → CHG-4 (built on branch), released in one APK together with CHG-5's
-app part → CHG-1. CHG-1 also changes CHG-3's sticker
+app part → CHG-1 (built on branch). CHG-1 also changes CHG-3's sticker
 groups.
 
 ---

@@ -11,8 +11,8 @@ import 'qr_label.dart';
 /// wrong label is only caught at submit, long after the rider has left the
 /// patient.
 ///
-/// Serials, not codes: the six tube suffixes are fixed, so every valid code can
-/// be rebuilt from a serial and the payload stays a sixth of the size. Mumbai's
+/// Serials, not codes: the nine tube suffixes are fixed, so every valid code can
+/// be rebuilt from a serial and the payload stays a ninth of the size. Mumbai's
 /// 850 serials are a few tens of kilobytes.
 class LabelPool {
   const LabelPool({

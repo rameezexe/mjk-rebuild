@@ -92,6 +92,10 @@ export class TransportController {
    * is what lets the app reject an unissued label in the field with no signal,
    * rather than at submit once the rider has already left the patient.
    */
+  // Stated here rather than inherited (SEC-5): the class default already
+  // allows exactly these, and couriers need every issued city, because the
+  // app syncs them all for offline checks. DEVELOPER is the one role excluded.
+  @Roles('ADMIN', 'STAFF', 'COURIER')
   @Get('labels/pool')
   labelPool(@Query('city') city: string) {
     return this.labelSeries.pool(city);
@@ -192,8 +196,8 @@ export class TransportController {
   }
 
   @Get('photo-url')
-  photoUrl(@Query('key') key: string) {
-    return this.samples.photoUrl(key);
+  photoUrl(@Query('key') key: string, @Req() req: AuthedRequest) {
+    return this.samples.photoUrl(key, req.user);
   }
 
   /* ---------------------------------------------------------- location */
