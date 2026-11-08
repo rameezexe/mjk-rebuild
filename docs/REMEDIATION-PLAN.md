@@ -8,6 +8,18 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-08, latest. CHG-4 + CHG-5 (app) are released as `1.0.10+11`, and
+the update is FORCED** (`min` = `1.0.10`, owner's ruling: 1.0.9 never asks for an
+annexure on a repeat or rescue visit). Merged in #5 (`e28b2ca`) and #6 (`fb01ccb`);
+deployed, and migration `20261107120000_add_leg_annexure_pages` confirmed applied on
+the box (06:49 UTC). The owner checked a PDF and it looked fine. The APK is signed with
+`~/.android/debug.keystore` (cert SHA-256 `48:16:E4:…:BB:DB`), and its sha256 is
+`746baf27…3ad2bc4c`, matching on both ends (`MJK-Transport-1.0.10.apk` and
+`MJK-Transport.apk`). `version.json` was published last (`54fdbcc`). Rollback:
+`MJK-Transport-1.0.9.apk` is still on the box, and the old `version.json` is at `842795d`.
+**Not yet tried on a handset:** install 1.0.10 and record a repeat or rescue visit with
+two annexure pages. **Next in the batch: CHG-1.**
+
 **Status at 2026-11-07, CHG-4.** CHG-4 is **built on branch `chg-4-annexure-per-trip`,
 not merged, not deployed, not on a phone.** It needs a migration, the API, the admin
 panel and an APK; see CHG-4 in Part 7 for what changed and the release order. The APK

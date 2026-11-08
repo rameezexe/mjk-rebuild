@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.9",
+  "latest": "1.0.10",
   "url": "/app/MJK-Transport.apk",
-  "notes": "A patient can now give another tube on a later visit — scan the tube and the app adds it to the same patient instead of refusing it. A collection that never finished saving can be recorded from the sample screen rather than being stuck. And your work is now saved as you go, so closing the app or running out of memory no longer loses a collection you have started.",
-  "min": "1.0.7"
+  "notes": "Every collection now needs a photo of the patient's annexure, including a repeat visit, and you can take up to five pages. You can also add a page later from the sample screen. The sample screen no longer shows distance travelled or trip numbers. This update is required.",
+  "min": "1.0.10"
 }
