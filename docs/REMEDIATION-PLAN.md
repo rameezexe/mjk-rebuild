@@ -8,6 +8,19 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-08, release 1.0.11 (go-live).** CHG-1, BUG-4..7 and SEC-1 (code
+half)/SEC-4/SEC-5 are merged into branch `release-1.0.11`, and `pubspec.yaml` is bumped
+to `1.0.11+12`. **Not deployed, APK not built, `version.json` untouched.** On the merged
+branch: 82 app tests, clean `flutter analyze`, API and admin build. Preflight on the box
+(read-only): 0 photo keys outside the `samples/<id>/<file>` shape, so SEC-1 hides
+nothing; 1,900 single `ST` labels, 15 claimed. The migration therefore keeps 15, deletes
+1,885 and adds 7,585 (`ST-1`..`ST-4` per serial, minus ST-1 where `ST` was claimed).
+Keystore backed up off the laptop by the owner (OPS-3), sha256 `b380a989…7049`.
+Remaining order: handset test → `deploy.sh` → APK to `/srv/mjk/downloads/` →
+`version.json` with `min` = `1.0.11` (forced) → reprint sticker sheets. Stool cannot be
+recorded between the API deploy and the APK. SEC-1's AWS half (role scope, separate
+backup bucket) is still open.
+
 **Status at 2026-11-08, security.** SEC-1 (code half), SEC-4 and SEC-5 are on branch
 `fix-sec-1-4-5`. They ship with `chg-1-four-stool-tubes` and `fix-bug-4-6-7` (BUG-4..7)
 in one API deploy and one forced APK; riders start 2026-11-09. SEC-1 still needs the
@@ -822,8 +835,9 @@ correctly across app restarts.
   in the repo but was never put on the box. Current recovery point is "last deploy".
   Install to `/usr/local/bin`, run once by hand, add root cron
   `15 2 * * *`, set an S3 lifecycle around 90 days.
-- **OPS-3 — Back up `~/.android/debug.keystore`.** 2.6 KB, one machine, no copy. It is
-  the only key that can update existing installs.
+- **OPS-3 — Back up `~/.android/debug.keystore`.** — **DONE 2026-11-08**: the owner
+  copied it off the laptop and checked the copy's sha256 (`b380a989…7049`). It is the
+  only key that can update existing installs.
 - **OPS-4** — Backfill ~6 prod users' city/district; disk >80% CloudWatch alarm.
 
 ---
