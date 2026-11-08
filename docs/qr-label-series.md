@@ -5,6 +5,12 @@ Status: **shipped and live.** Designed 22 Sep 2026; built and deployed by
 what was built — two things changed in the building and are marked **[as built]**
 where they differ. Two questions remain open with the NGO (bottom of this file).
 
+> **CHG-1 (2026-11-08):** a patient now has **nine** tubes. The NGO's single stool
+> label `ST` became four, `ST-1`..`ST-4` (`STOOL_1`..`STOOL_4`), and the unused `ST`
+> labels were retired. The shape regex is now
+> `(ST-[1-4]|ST|TS[1-4]|SPUTUM-GA-GL)`, and the import expands an NGO `ST` code into
+> the four. Where this file says six, read nine. See CHG-1 in `REMEDIATION-PLAN.md`.
+
 ## What the NGO gave us
 
 Three city files plus a legend. Each row is one patient; each of the six columns

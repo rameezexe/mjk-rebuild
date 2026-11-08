@@ -26,25 +26,29 @@ import type { LabelPool, LabelStock } from "@/lib/types";
  * actually issued — which matters because ETBIC codes carry no checksum and
  * inventory membership is the only thing that makes one valid.
  *
- * Each sticker also carries a group band, because six of them differing in one
+ * Each sticker also carries a group band, because nine of them differing in one
  * character of a 22-character code is how a rider picks up the wrong tube. See
  * [GROUPS] for what the bands mean and why they are shapes and not colours.
  *
  * Under the QR each sticker names its patient by participant ID, in bold, so
  * a tube can be matched to the NGO's ID sheet without reading the full code.
  *
- * The sheet prints landscape as one continuous grid, nine stickers across. A
- * patient's tubes simply run on, and may wrap onto the next row.
+ * The sheet prints landscape as one continuous grid, nine stickers across, so
+ * a patient's nine tubes fill exactly one row.
  */
 
 /**
- * The six tubes every patient's serial covers, in the order the NGO's own
- * sheet lists them. The suffixes are fixed and shared by all three cities,
- * which is why the pool endpoint can send serials alone and let the codes be
- * rebuilt here — a sixth of the payload.
+ * The nine tubes every patient's serial covers, in the order the NGO's own
+ * sheet lists them, with its one stool label now four (CHG-1). The suffixes
+ * are fixed and shared by all three cities, which is why the pool endpoint can
+ * send serials alone and let the codes be rebuilt here — a ninth of the
+ * payload.
  */
 const TUBES = [
-  { suffix: "ST", name: "Stool", group: "stool" },
+  { suffix: "ST-1", name: "Stool 1", group: "stool" },
+  { suffix: "ST-2", name: "Stool 2", group: "stool" },
+  { suffix: "ST-3", name: "Stool 3", group: "stool" },
+  { suffix: "ST-4", name: "Stool 4", group: "stool" },
   { suffix: "TS1", name: "Tongue Swab 1", group: "swab12" },
   { suffix: "TS2", name: "Tongue Swab 2", group: "swab12" },
   { suffix: "TS3", name: "Tongue Swab 3", group: "swab34" },
@@ -55,7 +59,7 @@ const TUBES = [
 /**
  * The four handling groups, and the mark that separates them on paper.
  *
- * Six stickers that differ in one character of a 22-character code get picked
+ * Nine stickers that differ in one character of a 22-character code get picked
  * wrong, in front of a family, by someone working one-handed. Colour would
  * separate them instantly but colour printing is not affordable at this
  * volume, so the mark is a *shape* — and a shape paired with a word, because a
@@ -63,13 +67,14 @@ const TUBES = [
  *
  * Both swab pairs share a mark deliberately: the pair is the unit a rider
  * handles, and which of the two a tube is stays printed underneath in words.
+ * The four stool tubes share one mark for the same reason.
  *
  * Kept in step with `TubeGroup` in `transport-app/lib/core/qr_label.dart` — the
  * rider matches the shape on screen to the shape in their hand, so if these two
  * tables ever disagree the feature is worse than absent.
  */
 const GROUPS = {
-  stool: { shape: "circle", band: "STOOL", covers: "Stool" },
+  stool: { shape: "circle", band: "STOOL", covers: "Stool 1 to 4" },
   swab12: { shape: "triangle", band: "SWAB 1-2", covers: "Tongue Swab 1 and 2" },
   swab34: { shape: "square", band: "SWAB 3-4", covers: "Tongue Swab 3 and 4" },
   sputum: { shape: "diamond", band: "SPUTUM", covers: "Sputum / GA / GL" },
@@ -125,9 +130,9 @@ function GroupBand({ group }: { group: GroupKey }) {
 }
 
 /**
- * Patients per sheet. Six QR bitmaps each, so this is 300 encodes — about a
- * second of main thread. The whole of Mumbai would be 5,100 and would hang the
- * tab, and nobody prints 850 patients' labels in one go anyway.
+ * Patients per sheet. Nine QR bitmaps each, so this is 450 encodes — a
+ * second or two of main thread. The whole of Mumbai would be 7,650 and would
+ * hang the tab, and nobody prints 850 patients' labels in one go anyway.
  */
 const MAX_PATIENTS = 50;
 
@@ -157,6 +162,17 @@ function codeFor(serial: string, suffix: string) {
  */
 const participantId = (serial: string) =>
   serial.slice(0, serial.lastIndexOf("/"));
+
+/**
+ * The tubes to print for one serial. A patient whose single pre-CHG-1 `ST`
+ * tube was collected has already given their first stool, so there is no
+ * `ST-1` in the inventory for them and printing one would make a sticker for a
+ * code that was never issued.
+ */
+const tubesFor = (s: { takenCodes?: string[] }) =>
+  s.takenCodes?.some((c) => c.includes("/ST/"))
+    ? TUBES.filter((t) => t.suffix !== "ST-1")
+    : TUBES;
 
 /** The leading serial number, for "start at" to mean what it looks like. */
 const serialNumber = (serial: string) => parseInt(serial.slice(0, 4), 10);
@@ -242,7 +258,7 @@ export function SeriesPrint() {
       setSheets(
         await Promise.all(
           selection.flatMap((s) =>
-            TUBES.map(async (t) => {
+            tubesFor(s).map(async (t) => {
               const code = codeFor(s.serial, t.suffix);
               return {
                 participant: participantId(s.serial),
@@ -280,7 +296,7 @@ export function SeriesPrint() {
           The NGO&apos;s printed labels carry the code as text only. These are
           the same codes as a QR, so a rider can scan the tube instead of typing
           22 characters at the patient&apos;s side. Each one carries a group
-          band so the six tubes can be told apart at a glance.
+          band so the nine tubes can be told apart at a glance.
         </p>
 
         <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -363,7 +379,7 @@ export function SeriesPrint() {
           ) : (
             <>
               {selection.length} patients ·{" "}
-              {selection.length * TUBES.length} stickers · from{" "}
+              {selection.reduce((n, s) => n + tubesFor(s).length, 0)} stickers · from{" "}
               <span className="font-mono">{selection[0].serial}</span> to{" "}
               <span className="font-mono">
                 {selection[selection.length - 1].serial}

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mjk_transport/core/models.dart';
 
-/// A patient's sheet of six tubes is not filled in one visit: stool today, a
+/// A patient's sheet of nine tubes is not filled in one visit: stool today, a
 /// swab next week. Each visit is a round, and almost everything the rider's
 /// screens ask about the journey is about the round in progress rather than the
 /// patient's whole history. These are the places where confusing the two would
@@ -138,8 +138,24 @@ void main() {
       ));
       expect(s.roundComplete, isTrue);
       expect(s.canCollectAnotherTube, isTrue);
-      expect(s.remainingSpecimenKinds,
-          ['SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM']);
+      // The legacy single stool counts as Stool 1.
+      expect(s.remainingSpecimenKinds, [
+        'STOOL_2', 'STOOL_3', 'STOOL_4', //
+        'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM',
+      ]);
+    });
+
+    test('four stool tubes: one collected leaves the other three', () {
+      final s = Sample.fromJson(_sample(
+        status: 'COMPLETED',
+        legs: [_leg('COLLECT_FROM_POINT'), _leg('SUBMIT_TO_LAB')],
+        tubes: [_tube('STOOL_1'), _tube('STOOL_2')],
+        specimenKinds: ['STOOL_1', 'STOOL_2'],
+      ));
+      expect(s.remainingSpecimenKinds, [
+        'STOOL_3', 'STOOL_4', //
+        'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM',
+      ]);
     });
 
     test('not offered when the whole sheet is used up', () {
@@ -147,8 +163,8 @@ void main() {
         status: 'COMPLETED',
         legs: [_leg('COLLECT_FROM_POINT'), _leg('SUBMIT_TO_LAB')],
         tubes: [
-          for (final k in ['STOOL', 'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4',
-            'SPUTUM'])
+          for (final k in ['STOOL_1', 'STOOL_2', 'STOOL_3', 'STOOL_4',
+            'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM'])
             _tube(k),
         ],
       ));

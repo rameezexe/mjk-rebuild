@@ -3,10 +3,25 @@ import { PrismaService } from '../prisma/prisma.service';
 import { parseEtbic, type EtbicLabel } from './etbic-label';
 
 /**
+ * The NGO's spreadsheets print one stool label per patient, `…/ST/2026`, but
+ * since CHG-1 a patient has four: `ST-1`..`ST-4`. Importing the sheet as it
+ * stands must give the four, never the retired single code -- which would
+ * otherwise come back as valid stock on every re-import.
+ */
+const expandLegacyStool = (label: EtbicLabel): EtbicLabel[] => {
+  if (label.specimenKind !== 'STOOL') return [label];
+  return [1, 2, 3, 4].map((n) => ({
+    ...label,
+    code: label.code.replace('/ST/', `/ST-${n}/`),
+    specimenKind: `STOOL_${n}`,
+  }));
+};
+
+/**
  * The NGO's pre-printed label inventory.
  *
  * The series is finite and issued in advance — 1,850 serials across Mumbai,
- * Delhi and Chennai, six tube labels each — so unlike the MJK codes it replaces,
+ * Delhi and Chennai, nine tube labels each — so unlike the MJK codes it replaces,
  * a label's validity is a database question, not an arithmetic one. This service
  * owns getting them in, reporting what is left, and handing a city's list to a
  * rider's device so the app can still judge a scan with no signal.
@@ -43,9 +58,11 @@ export class LabelSeriesService {
         invalid.push(raw.trim());
         continue;
       }
-      if (seen.has(label.code)) continue;
-      seen.add(label.code);
-      parsed.push(label);
+      for (const l of expandLegacyStool(label)) {
+        if (seen.has(l.code)) continue;
+        seen.add(l.code);
+        parsed.push(l);
+      }
     }
 
     // Refuse the whole batch if anything failed to parse. A partial import of a
@@ -58,8 +75,23 @@ export class LabelSeriesService {
       });
     }
 
+    // A serial whose old `ST` tube was already collected has had its first
+    // stool: an `ST-1` beside it would let the patient give five.
+    const claimedSt = await this.prisma.sampleLabel.findMany({
+      where: {
+        serial: { in: [...new Set(parsed.map((l) => l.serial))] },
+        specimenKind: 'STOOL',
+        sampleId: { not: null },
+      },
+      select: { serial: true },
+    });
+    const hadStool = new Set(claimedSt.map((l) => l.serial));
+    const toAdd = parsed.filter(
+      (l) => !(l.specimenKind === 'STOOL_1' && hadStool.has(l.serial)),
+    );
+
     const { count } = await this.prisma.sampleLabel.createMany({
-      data: parsed.map((l) => ({
+      data: toAdd.map((l) => ({
         code: l.code,
         serial: l.serial,
         cityCode: l.cityCode,
@@ -111,8 +143,8 @@ export class LabelSeriesService {
   /**
    * The label pool for one city, for the rider's device to cache.
    *
-   * Serials only, not all six codes: the suffixes are fixed, so the app can
-   * rebuild every valid code from a serial and the payload stays a sixth of the
+   * Serials only, not all nine codes: the suffixes are fixed, so the app can
+   * rebuild every valid code from a serial and the payload stays a ninth of the
    * size. Mumbai is 850 entries — small enough to hold offline, which is the
    * whole point. Without this the app cannot tell an unissued label from a real
    * one until it reaches the server, by which time the rider has left the
@@ -123,7 +155,7 @@ export class LabelSeriesService {
    *
    * Flagged **per tube**, not per serial. A patient gives stool on one visit and
    * a swab on another, so a serial with one tube gone is not a used-up serial --
-   * it is a patient with five tubes still to give. Flagging the whole serial, as
+   * it is a patient with eight tubes still to give. Flagging the whole serial, as
    * this once did, told the rider on the second visit that the sheet belonged to
    * somebody else.
    */

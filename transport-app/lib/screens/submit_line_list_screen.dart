@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/models.dart';
+import '../core/qr_label.dart';
 import '../core/submit_draft.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -172,15 +173,6 @@ class _SampleCheckCard extends StatelessWidget {
   final Set<String> ticked;
   final void Function(String key, bool on) onToggle;
 
-  static const _labels = <String, String>{
-    'STOOL': 'Stool',
-    'SWAB_1': 'Swab 1',
-    'SWAB_2': 'Swab 2',
-    'SWAB_3': 'Swab 3',
-    'SWAB_4': 'Swab 4',
-    'SPUTUM': 'Sputum',
-    'OTHER': 'Other',
-  };
 
   bool get _allDone => sample.currentSpecimenKinds.isEmpty
       ? ticked.contains('__none__')
@@ -224,7 +216,7 @@ class _SampleCheckCard extends StatelessWidget {
                 title: Text(
                   key == 'OTHER' && (sample.specimenOther?.isNotEmpty == true)
                       ? 'Other — ${sample.specimenOther}'
-                      : (_labels[key] ?? key),
+                      : specimenName(key),
                   style: const TextStyle(fontSize: 13),
                 ),
                 value: ticked.contains(key),

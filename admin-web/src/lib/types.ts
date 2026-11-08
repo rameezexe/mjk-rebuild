@@ -190,7 +190,7 @@ export interface LabelStock {
 export interface LabelPool {
   cityCode: string;
   updatedAt: string;
-  serials: { serial: string; used: boolean }[];
+  serials: { serial: string; used: boolean; takenCodes: string[] }[];
 }
 
 /** What one import batch did. `added` is 0 when the file was already loaded. */

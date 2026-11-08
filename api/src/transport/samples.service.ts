@@ -15,6 +15,7 @@ import { isMjkLabel, normaliseLabel } from './qr-label';
 import {
   cityNameFor,
   isEtbicSerial,
+  normaliseSpecimenKind,
   parseEtbic,
   sameSerial,
 } from './etbic-label';
@@ -484,9 +485,15 @@ export class SamplesService {
    * Specimen columns for the dashboard, in the order the app lists them. Keep
    * this in step with `_specimenOptions` in the app's sample_form_screen.dart —
    * it is the full set of specimens a rider can record.
+   *
+   * No column for the legacy single `STOOL`: it counts as Stool 1, see
+   * `normaliseSpecimenKind`.
    */
   private static readonly SPECIMEN_COLUMNS = [
-    { key: 'STOOL', label: 'Stool' },
+    { key: 'STOOL_1', label: 'Stool 1' },
+    { key: 'STOOL_2', label: 'Stool 2' },
+    { key: 'STOOL_3', label: 'Stool 3' },
+    { key: 'STOOL_4', label: 'Stool 4' },
     { key: 'SWAB_1', label: 'Swab 1' },
     { key: 'SWAB_2', label: 'Swab 2' },
     { key: 'SWAB_3', label: 'Swab 3' },
@@ -583,7 +590,7 @@ export class SamplesService {
       const counts: Record<string, number> = {};
       for (const col of specimens) {
         counts[col.key] = subset.filter((s) =>
-          s.specimenKinds.includes(col.key),
+          s.specimenKinds.map(normaliseSpecimenKind).includes(col.key),
         ).length;
       }
       return counts;
@@ -665,7 +672,7 @@ export class SamplesService {
         ageMonths: s.ageMonths,
         patientType: s.patientType,
         testFor: s.testFor,
-        specimenKinds: s.specimenKinds,
+        specimenKinds: [...new Set(s.specimenKinds.map(normaliseSpecimenKind))],
         specimenOther: s.specimenOther,
         status: s.status,
         collectedOn: s.createdAt,
@@ -1045,7 +1052,7 @@ export class SamplesService {
   /**
    * Start a later collection trip for a patient already in the system.
    *
-   * A patient's sheet holds six tubes and they are not all filled on one visit:
+   * A patient's sheet holds nine tubes and they are not all filled on one visit:
    * stool today, a tongue swab when the programme asks for one a fortnight
    * later. That second tube is a separate journey -- its own pickup, cold-chain
    * reading and lab handover -- but it belongs to the **same patient record**,
@@ -1078,7 +1085,7 @@ export class SamplesService {
     // guard below both enforce. A rider cannot open a patient they are not
     // holding a fresh tube for, so this is possession, not an open door.
 
-    // Only the NGO series has a sheet of six to come back to. An MJK code is one
+    // Only the NGO series has a sheet of nine to come back to. An MJK code is one
     // tube and nothing else was ever printed alongside it.
     if (!isEtbicSerial(sample.qrCode)) {
       throw new BadRequestException(

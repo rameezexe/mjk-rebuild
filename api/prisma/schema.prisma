@@ -275,7 +275,8 @@ model Sample {
 
   /// What was collected. More than one is normal — a stool sample and two
   /// swabs on the same visit — so this is a list, not a single id. Swabs carry
-  /// their number: SWAB_1 … SWAB_4.
+  /// their number: SWAB_1 … SWAB_4, and so does stool: STOOL_1 … STOOL_4. A
+  /// plain STOOL is from before four stool tubes and reads as Stool 1.
   specimenKinds String[] @default([])
   /// Free text behind the "Other" option.
   specimenOther String?
@@ -363,7 +364,7 @@ model SampleLeg {
   /// visit has its own, so it lives on the visit's leg rather than the sample.
   annexurePhotoKeys  String[]      @default([])
   occurredAt         DateTime      @default(now())
-  /// Which collection trip this leg belongs to. A patient's six tubes are not
+  /// Which collection trip this leg belongs to. A patient's nine tubes are not
   /// all collected at once: stool today, a swab next week. Each trip is its own
   /// round with its own two legs, so the cold-chain reading, geofence verdict
   /// and lab signature belong to the trip that actually happened rather than
@@ -560,18 +561,20 @@ model TransportInvoiceItem {
 /// MJK-minted codes it replaces, the ETBIC format carries no checksum, so
 /// "was this code ever issued?" can only be answered by a row existing here.
 ///
-/// Six labels share one `serial` — the patient-level identity, which is what
+/// Nine labels share one `serial` — the patient-level identity, which is what
 /// `Sample.qrCode` stores. The suffix identifies which tube it is.
 model SampleLabel {
   /// The full printed code, normalised to uppercase.
   code         String    @id
-  /// Patient-level serial the six tubes share: "0001-ETBIC-MUM/2026".
+  /// Patient-level serial the nine tubes share: "0001-ETBIC-MUM/2026".
   serial       String
   /// MUM | DEL | CHN. The series is separated by city and nothing below it —
   /// the NGO confirmed there are no district-level codes.
   cityCode     String
   /// Mapped at import onto the vocabulary the app already uses:
-  /// ST -> STOOL, TS1..TS4 -> SWAB_1..SWAB_4, Sputum-GA-GL -> SPUTUM.
+  /// ST-1..ST-4 -> STOOL_1..STOOL_4, TS1..TS4 -> SWAB_1..SWAB_4,
+  /// Sputum-GA-GL -> SPUTUM. A legacy `ST` -> STOOL row survives only where it
+  /// was claimed before CHG-1 retired it.
   specimenKind String
   year         Int
   /// Set when a rider's submission claims this tube; null means unused stock.

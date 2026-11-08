@@ -94,7 +94,7 @@ enum Stage {
 
 /// One pre-printed NGO tube this patient has given, and the trip it came on.
 ///
-/// A patient's sheet holds six; they are not all filled on one visit. This is
+/// A patient's sheet holds nine; they are not all filled on one visit. This is
 /// what lets the app offer the tubes still unused instead of treating a patient
 /// with one tube gone as finished.
 class SampleTube {
@@ -107,7 +107,7 @@ class SampleTube {
 
   final String code;
 
-  /// STOOL | SWAB_1..SWAB_4 | SPUTUM.
+  /// STOOL_1..STOOL_4 | SWAB_1..SWAB_4 | SPUTUM, or legacy STOOL.
   final String specimenKind;
 
   /// The trip that collected it. Null only on a server that predates rounds.
@@ -305,12 +305,16 @@ class Sample {
 
   /// The tubes of this patient's sheet that have not been collected yet.
   ///
-  /// Derived from the sheet's fixed six rather than from anything the server
+  /// Derived from the sheet's fixed nine rather than from anything the server
   /// sends per patient: the suffixes are known, so what is left is simply the
-  /// six minus what is claimed.
+  /// nine minus what is claimed. A legacy `ST` tube counts as Stool 1.
   List<String> get remainingSpecimenKinds {
-    const sheet = ['STOOL', 'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM'];
-    final taken = tubes.map((t) => t.specimenKind).toSet();
+    const sheet = [
+      'STOOL_1', 'STOOL_2', 'STOOL_3', 'STOOL_4', //
+      'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM',
+    ];
+    final taken =
+        tubes.map((t) => normaliseSpecimenKind(t.specimenKind)).toSet();
     return sheet.where((k) => !taken.contains(k)).toList();
   }
 
