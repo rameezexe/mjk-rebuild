@@ -1244,11 +1244,16 @@ export class SamplesService {
 
     const verdict = await this.location.verify(actor.id, fix, site);
 
-    // A failed check is only allowed through when the courier explicitly says so.
+    // A failed check is only allowed through when the courier explicitly says
+    // so. The code is what the app keys its "Record anyway" on; the message is
+    // for the rider and says what went wrong, not which button to press, since
+    // an APK that predates the button would otherwise point at nothing.
     if (verdict.check !== 'VERIFIED' && !dto.geofenceOverridden) {
-      throw new BadRequestException(
-        `${verdict.message} Tap "Record anyway" if you are certain you are here.`,
-      );
+      throw new BadRequestException({
+        message: verdict.message,
+        code: 'LOCATION_UNVERIFIED',
+        check: verdict.check,
+      });
     }
 
     if (fix) {

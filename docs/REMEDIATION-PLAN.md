@@ -8,7 +8,13 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-11-08, latest. CHG-4 + CHG-5 (app) are released as `1.0.10+11`, and
+**Status at 2026-11-08, bugs.** Riders start on **2026-11-09**, and the owner wants
+everything fixed before that deploy. **BUG-4, BUG-6 and BUG-7 are built on branch
+`fix-bug-4-6-7`** (API + app; see each item), and CHG-1 is on `chg-1-four-stool-tubes`.
+They ship together: one API deploy, one forced APK. 67 app tests and a clean analyze.
+Nothing has been tried on a handset.
+
+**Status at 2026-11-08, earlier. CHG-4 + CHG-5 (app) are released as `1.0.10+11`, and
 the update is FORCED** (`min` = `1.0.10`, owner's ruling: 1.0.9 never asks for an
 annexure on a repeat or rescue visit). Merged in #5 (`e28b2ca`) and #6 (`fb01ccb`);
 deployed, and migration `20261107120000_add_leg_annexure_pages` confirmed applied on
@@ -508,7 +514,14 @@ cheapest real test of this item, and it is still outstanding.
 
 ---
 
-### BUG-4 — Upload failures and timeouts are invisible
+### BUG-4 — Upload failures and timeouts are invisible — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** Every request, uploads included, goes through `_send`, which turns a
+timeout, `SocketException`, `HttpException` or `http.ClientException` into
+`ApiException(0, …)`. Uploads now go through the injected client and keep a
+2-minute timeout. The scan screen's own `on TimeoutException` workaround is gone,
+because a timeout now arrives as status 0 and takes the offline-pool path.
+Covered by `test/api_client_test.dart`.
 
 | | |
 |---|---|
@@ -570,7 +583,15 @@ re-capture; the re-uploaded photo lands on the correct stage.
 
 ---
 
-### BUG-6 — A 401 is never handled
+### BUG-6 — A 401 is never handled — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** `ApiClient.onUnauthorized` fires on a 401 to any request made while a
+token is stored (sign-in excluded). `AuthController` signs out once, sets
+"Your session expired. Please sign in again.", and the sign-in screen shows it.
+`_Root` pops every pushed screen, because otherwise the sign-in screen would swap in
+*under* them. The collect draft survives: it lives in `DraftStore`'s directory, and
+sign-out clears only `LocalCache`. Only `/auth/login` (and the unauthenticated reset
+flows) return 401 for anything other than a dead session. Checked in the API.
 
 | | |
 |---|---|
@@ -594,7 +615,19 @@ with the message; after signing back in, an in-progress draft is still there.
 
 ## Part 2 — Field blocker
 
-### BUG-7 — Geofence override points at a button that does not exist
+### BUG-7 — Geofence override points at a button that does not exist — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built, both halves, plus a third found while building:**
+- Check-in screen: outside the radius it offers **"I am at the lab — record anyway"**,
+  confirmed in a dialog that shows the measured distance. It sets
+  `geofenceOverridden`, and is cleared when the fix or the lab changes.
+- API: the refusal is now `{ message, code: 'LOCATION_UNVERIFIED', check }`, with no
+  instruction to tap a button, so old APKs no longer point at nothing.
+- Sign-off screen: the server can still refuse a fix that passed the app's distance
+  check: accuracy worse than 150 m, older than 120 s, or an implausible jump. That
+  refusal had no way past it. On `LOCATION_UNVERIFIED` the app now asks
+  "Location not confirmed … record anyway?" and retries the hand-over flagged as
+  overridden.
 
 | | |
 |---|---|
