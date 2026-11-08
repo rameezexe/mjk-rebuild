@@ -163,6 +163,19 @@ class SampleLeg {
 
   bool get verified => locationCheck == 'VERIFIED';
 
+  /// Evidence this stage required but the server does not have: `box` and/or
+  /// `signature`, as the upload endpoint names them.
+  ///
+  /// Both are uploaded *after* the leg is recorded, so a dropped signal at the
+  /// end of a save leaves the stage done and the evidence gone. A collection
+  /// cannot be saved without a box photo or a signature, so either one missing
+  /// there means the upload failed. At the lab only the signature is required;
+  /// a missing box photo there may simply never have been taken.
+  List<String> get missingEvidence => [
+        if (stage == Stage.collectFromPoint && boxPhotoKey == null) 'box',
+        if (ackSignatureKey == null) 'signature',
+      ];
+
   factory SampleLeg.fromJson(Map<String, dynamic> json) => SampleLeg(
         id: json['id'] as String,
         stage: Stage.fromWire(json['stage'] as String),

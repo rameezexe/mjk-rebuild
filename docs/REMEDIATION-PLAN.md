@@ -9,9 +9,10 @@ line is marked otherwise. **Re-read each cited line before changing it** — som
 of these files move around.
 
 **Status at 2026-11-08, bugs.** Riders start on **2026-11-09**, and the owner wants
-everything fixed before that deploy. **BUG-4, BUG-6 and BUG-7 are built on branch
-`fix-bug-4-6-7`** (API + app; see each item), and CHG-1 is on `chg-1-four-stool-tubes`.
-They ship together: one API deploy, one forced APK. 67 app tests and a clean analyze.
+everything fixed before that deploy. **BUG-4, BUG-5, BUG-6 and BUG-7 are built on
+branch `fix-bug-4-6-7`** (API + app; see each item; BUG-5 also fixes photo uploads on a
+repeat trip by a second rider), and CHG-1 is on `chg-1-four-stool-tubes`.
+They ship together: one API deploy, one forced APK. 70 app tests and a clean analyze.
 Nothing has been tried on a handset.
 
 **Status at 2026-11-08, earlier. CHG-4 + CHG-5 (app) are released as `1.0.10+11`, and
@@ -562,7 +563,21 @@ failures stop being silent.
 
 ---
 
-### BUG-5 — Box photo and signature cannot be re-attached
+### BUG-5 — Box photo and signature cannot be re-attached — **BUILT on branch `fix-bug-4-6-7`, not device-tested**
+
+**As built.** `SampleLeg.missingEvidence` says what a stage of the trip on screen
+lacks: a collection without its box photo or signature (both required to save it),
+or a lab hand-over without its signature (its box photo is optional). The detail
+screen shows each one in the warning colour with **Add now**: the camera for the
+box, or a new `SignatureCaptureScreen` for the signature. The upload is sent with
+`?stage=`, so it lands on this trip's leg for that stage.
+
+**Found while building, and fixed with it:** `attachPhoto` was **creator-only**
+(`assertOwnership`), while `recordLeg` allows anyone on the sample (`assertAccess`).
+So since FEAT-1 (1.0.9), when a *different* rider recorded a repeat trip, the leg
+saved and then every photo, signature and annexure page for it was refused with
+"Not your sample". `attachPhoto` now uses `assertAccess`, and `assertOwnership` is
+gone.
 
 | | |
 |---|---|

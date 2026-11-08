@@ -1347,10 +1347,19 @@ export class SamplesService {
   ) {
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
-      select: { id: true, courierId: true, formPhotoKeys: true },
+      select: {
+        id: true,
+        courierId: true,
+        formPhotoKeys: true,
+        legs: { select: { courierId: true } },
+        labels: { select: { claimedById: true } },
+      },
     });
     if (!sample) throw new NotFoundException('Sample not found');
-    this.assertOwnership(sample.courierId, actor);
+    // The same rule as recording a stage. This was once creator-only, which
+    // let a second rider on a repeat trip record the leg and then lost every
+    // photo and signature they took for it to "Not your sample".
+    this.assertAccess(sample, actor);
     if (!file) throw new BadRequestException('No file uploaded');
     if (!/\.(jpe?g|png|webp|heic)$/i.test(file.originalname)) {
       throw new BadRequestException('Only image files are allowed');
@@ -1491,12 +1500,6 @@ export class SamplesService {
     // exactly the orphan this backlog already has an item about.
     if (sample.labels?.some((l) => l.claimedById === actor.id)) return;
     throw new ForbiddenException('Not your sample');
-  }
-
-  private assertOwnership(courierId: string, actor: Actor) {
-    if (actor.role !== 'ADMIN' && courierId !== actor.id) {
-      throw new ForbiddenException('Not your sample');
-    }
   }
 
   private audit(
