@@ -5,6 +5,11 @@ void main() {
   group('parseEtbic', () {
     test('derives serial and specimen from each printed suffix', () {
       const expected = {
+        'ST-1': 'STOOL_1',
+        'ST-2': 'STOOL_2',
+        'ST-3': 'STOOL_3',
+        'ST-4': 'STOOL_4',
+        // Retired, but still on tubes collected before CHG-1.
         'ST': 'STOOL',
         'TS1': 'SWAB_1',
         'TS2': 'SWAB_2',
@@ -33,6 +38,8 @@ void main() {
         '0001-ETBIC-MUM/ST/20267',   // 5-digit year
         '0001-ETBIC-MU/ST/2026',     // short city
         '0001-ETBIC-MUM/TS5/2026',   // no such tube
+        '0001-ETBIC-MUM/ST-5/2026',  // no such stool
+        '0001-ETBIC-MUM/ST1/2026',   // stool takes a hyphen, unlike TS1
         '0001-ETBIC-MUM/2026',       // serial, not a tube
         'MJK-7QF3K9XB-M',            // other format
         'random qr payload',
@@ -41,6 +48,20 @@ void main() {
         expect(isEtbicLabel(bad), isFalse, reason: bad);
       }
     });
+  });
+
+  test('stool tubes share the stool mark, legacy one included', () {
+    for (final k in ['STOOL', 'STOOL_1', 'STOOL_2', 'STOOL_3', 'STOOL_4']) {
+      expect(groupForSpecimen(k), TubeGroup.stool, reason: k);
+    }
+  });
+
+  test('specimenName and the legacy stool', () {
+    expect(specimenName('STOOL_3'), 'Stool 3');
+    expect(specimenName('SWAB_2'), 'Swab 2');
+    expect(specimenName('STOOL'), 'Stool');
+    expect(normaliseSpecimenKind('STOOL'), 'STOOL_1');
+    expect(normaliseSpecimenKind('SWAB_1'), 'SWAB_1');
   });
 
   test('isEtbicSerial accepts only the serial form', () {
@@ -100,17 +121,20 @@ void main() {
       expect(kinds(['0001-ETBIC-MUM/SPUTUM-GA-GL/2026']), ['SPUTUM']);
     });
 
-    test('all six tubes give six specimens', () {
+    test('all nine tubes give nine specimens', () {
       expect(
         kinds([
-          '0001-ETBIC-MUM/ST/2026',
+          '0001-ETBIC-MUM/ST-1/2026',
+          '0001-ETBIC-MUM/ST-2/2026',
+          '0001-ETBIC-MUM/ST-3/2026',
+          '0001-ETBIC-MUM/ST-4/2026',
           '0001-ETBIC-MUM/TS1/2026',
           '0001-ETBIC-MUM/TS2/2026',
           '0001-ETBIC-MUM/TS3/2026',
           '0001-ETBIC-MUM/TS4/2026',
           '0001-ETBIC-MUM/SPUTUM-GA-GL/2026',
         ]).length,
-        6,
+        9,
       );
     });
   });

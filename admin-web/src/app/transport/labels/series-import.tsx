@@ -8,7 +8,7 @@ import type { LabelImportResult, LabelStock } from "@/lib/types";
 /**
  * Loads the NGO's pre-printed label series and reports what is left.
  *
- * The series is finite — 1,850 serials across Mumbai, Delhi and Chennai, six
+ * The series is finite — 1,850 serials across Mumbai, Delhi and Chennai, nine
  * tube labels each — and unlike the MJK codes on the other tab, these must be in
  * the database before a rider can use one: the format has no checksum, so being
  * in this inventory is the only thing that makes a code valid.
@@ -35,7 +35,7 @@ import type { LabelImportResult, LabelStock } from "@/lib/types";
  * disagrees with the NGO's, which someone can actually notice.
  */
 const CODE_RE =
-  /(?<![0-9A-Za-z])(\d{4})-ETBIC-([A-Z]{3})\/(?:ST|TS[1-4]|Sputum-GA-GL)\/(\d{4})(?![0-9A-Za-z])/gi;
+  /(?<![0-9A-Za-z])(\d{4})-ETBIC-([A-Z]{3})\/(?:ST-[1-4]|ST|TS[1-4]|Sputum-GA-GL)\/(\d{4})(?![0-9A-Za-z])/gi;
 
 /**
  * Matches the server's cap. The full series is 11,100 codes and sending them in
@@ -279,7 +279,7 @@ export function SeriesImport() {
       <Card className="p-4">
         <h2 className="text-sm font-semibold text-ink">Stock</h2>
         <p className="mt-0.5 mb-3 text-xs text-ink-soft">
-          Counted in serials — one serial is one patient, whichever of its six
+          Counted in serials — one serial is one patient, whichever of its nine
           tube labels get used.
         </p>
         {!stock ? (

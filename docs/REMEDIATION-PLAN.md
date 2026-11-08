@@ -8,7 +8,15 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-11-08, latest. CHG-4 + CHG-5 (app) are released as `1.0.10+11`, and
+**Status at 2026-11-08, CHG-1.** CHG-1 (four stool tubes) is **built on branch
+`chg-1-four-stool-tubes`; not merged, not deployed, no APK.** Owner's rulings: unused
+single `ST` labels are **retired** (deleted by the migration), and the four stool
+stickers share **one STOOL band**. See CHG-1 in Part 7 for what changed and the release
+order — the API deploy and the forced APK must go out together. API typechecked,
+migration rehearsed twice on a scratch database, admin built, 61 app tests and a clean
+`flutter analyze`. Nothing opened in a browser or on a handset.
+
+**Status at 2026-11-08, earlier. CHG-4 + CHG-5 (app) are released as `1.0.10+11`, and
 the update is FORCED** (`min` = `1.0.10`, owner's ruling: 1.0.9 never asks for an
 annexure on a repeat or rescue visit). Merged in #5 (`e28b2ca`) and #6 (`fb01ccb`);
 deployed, and migration `20261107120000_add_leg_annexure_pages` confirmed applied on
@@ -957,7 +965,7 @@ Six changes the owner asked for, planned in one session and to be built **one pe
 session**. Nothing below is built. The rulings are the owner's answers to the
 questions asked at planning time. Anything still open is marked **Open**.
 
-### CHG-1 — Four stool tubes per patient — ready (one point to confirm)
+### CHG-1 — Four stool tubes per patient — BUILT on branch, not deployed
 
 Each serial gets four stool labels instead of one, so a patient has **nine** tubes
 (4 stool, 4 tongue swab, 1 sputum) rather than six. This lifts FEAT-1's "six tubes is
@@ -968,8 +976,39 @@ the hard ceiling".
   unlike `TS1`. Full code: `0001-ETBIC-MUM/ST-1/2026`.
 - The shape regex in `docs/qr-label-series.md` must accept `ST-[1-4]`. The
   `specimenKinds` vocabulary needs four stool values to match `SWAB_1..4`.
-- **To confirm when building:** what happens to the single `ST` label each of the
-  1,850 serials already carries, especially those already claimed by a sample.
+- ~~**To confirm when building:** what happens to the single `ST` label each of the
+  1,850 serials already carries, especially those already claimed by a sample.~~
+  **Ruled 2026-11-08:** unused `ST` labels are **retired**; an `ST` sticker already
+  printed but not yet on a tube stops scanning, so riders bin it and use a reprinted
+  sheet. A **claimed** `ST` stays, and counts as that patient's **Stool 1**: no `ST-1`
+  is created for that serial, so they still have `ST-2`..`ST-4`. The four stool
+  stickers share **one** STOOL band (circle), with "Stool 1".."Stool 4" in words.
+
+**As built** (branch `chg-1-four-stool-tubes`):
+
+- Migration `20261108120000_four_stool_labels` — data only. Inserts `ST-1`..`ST-4`
+  (`STOOL_1`..`STOOL_4`) for every serial with an `ST` row, skipping `ST-1` where that
+  `ST` is claimed, then deletes the unclaimed `ST` rows. `ON CONFLICT DO NOTHING`, so
+  a re-run is harmless. Expected on production: about 1,850 × 4 inserts and about
+  1,850 deletes, less the claimed ones. **It deletes rows**, and deploy.sh's pg_dump is
+  the backup.
+- API: the shape regex accepts `ST-[1-4]` (legacy `ST` still parses, for history);
+  `labelCodes` max 6 → 9, a repeat trip's max 5 → 8; `specimenKinds` accepts
+  `STOOL_1..4`. The dashboard has Stool 1..4 columns, and a legacy `STOOL` is counted
+  and shown as Stool 1 (`normaliseSpecimenKind`). The **import expands** an NGO
+  `…/ST/…` code into the four stool codes, so re-importing the NGO's sheet can never
+  bring a retired `ST` back (and skips `ST-1` where the old `ST` was claimed).
+- Admin: the sticker sheet prints nine per patient — one row each at nine across
+  — and leaves `ST-1` off a serial whose old `ST` was collected (the pool's
+  `takenCodes`). The import's paste regex accepts `ST-1`..`ST-4`.
+- App: the regex, the suffix map, `TubeGroup` (all stool kinds → stool), the remaining-
+  tubes list (legacy `STOOL` = Stool 1), and one shared `specimenName()` in place of
+  three copied label maps.
+- **Release order:** 1.0.10 rejects an `ST-1` scan as not ours, and after the
+  migration the old `ST` stickers are not in the inventory, so **stool collection is
+  broken for riders between the API deploy and the new APK.** Deploy the API, then
+  publish the APK straight after, **forced** (`min` = the new version), and hand out
+  reprinted sticker sheets.
 - **Touches:** `SampleLabel` rows (a production DB change, so back up first), the
   shape regex, the `specimenKinds` vocabulary, `TUBES` / `GROUPS` in
   `admin-web/src/app/transport/labels/series-print.tsx`, and `TubeGroup` in
@@ -1174,7 +1213,7 @@ Original plan:
 **Order for this batch:** ~~CHG-5 + CHG-6 (admin only; CHG-5's app part waits)~~
 built `7bf5aca`, deployed → ~~CHG-3
 + CHG-2 (both on the sticker page)~~ done `c9e7d88` → CHG-4 (built on branch), released in one APK together with CHG-5's
-app part → CHG-1. CHG-1 also changes CHG-3's sticker
+app part → CHG-1 (built on branch). CHG-1 also changes CHG-3's sticker
 groups.
 
 ---

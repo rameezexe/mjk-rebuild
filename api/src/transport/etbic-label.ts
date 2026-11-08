@@ -13,13 +13,21 @@
  * its city's label pool: without it, a wrong label is rejected at submit, after
  * the rider has already left the patient.
  *
- * **Six labels, one patient.** The serial — `0001-ETBIC-MUM/2026` — is the
+ * **Nine labels, one patient.** The serial — `0001-ETBIC-MUM/2026` — is the
  * patient-level identity and is what `Sample.qrCode` stores. The middle segment
  * says which tube of the set it is.
  */
 
-/** The six printed suffixes, mapped onto the vocabulary the app already uses. */
+/** The printed suffixes, mapped onto the vocabulary the app already uses. */
 const SPECIMEN_BY_SUFFIX: Record<string, string> = {
+  // Four stool tubes per patient since CHG-1, written with a hyphen unlike TS1.
+  'ST-1': 'STOOL_1',
+  'ST-2': 'STOOL_2',
+  'ST-3': 'STOOL_3',
+  'ST-4': 'STOOL_4',
+  // The single stool label the NGO's sheet first carried. Retired: only the
+  // ones already claimed are still in the inventory, so this mapping now serves
+  // history -- and the import, which expands it, see `expandLegacyStool`.
   ST: 'STOOL',
   TS1: 'SWAB_1',
   TS2: 'SWAB_2',
@@ -33,7 +41,15 @@ const SPECIMEN_BY_SUFFIX: Record<string, string> = {
 
 /** `0001-ETBIC-MUM/TS1/2026` — four digits, city, tube, year. */
 export const ETBIC_PATTERN =
-  /^(\d{4})-ETBIC-([A-Z]{3})\/(ST|TS[1-4]|SPUTUM-GA-GL)\/(\d{4})$/;
+  /^(\d{4})-ETBIC-([A-Z]{3})\/(ST-[1-4]|ST|TS[1-4]|SPUTUM-GA-GL)\/(\d{4})$/;
+
+/**
+ * The legacy stool kind counts as Stool 1. A patient whose single `ST` tube was
+ * claimed before CHG-1 has `ST-2`..`ST-4` left and no `ST-1`, so reading it as
+ * the first stool keeps counts and lists honest without rewriting history.
+ */
+export const normaliseSpecimenKind = (kind: string): string =>
+  kind === 'STOOL' ? 'STOOL_1' : kind;
 
 /**
  * Normalised form to store and compare against. Upper-cased because scanners
@@ -46,10 +62,10 @@ export const normaliseEtbic = (code: string): string =>
 export interface EtbicLabel {
   /** Normalised full code, as printed. */
   code: string;
-  /** The patient-level serial the six tubes share. */
+  /** The patient-level serial the tubes share. */
   serial: string;
   cityCode: string;
-  /** STOOL | SWAB_1..SWAB_4 | SPUTUM */
+  /** STOOL_1..STOOL_4 | SWAB_1..SWAB_4 | SPUTUM, or legacy STOOL */
   specimenKind: string;
   year: number;
 }

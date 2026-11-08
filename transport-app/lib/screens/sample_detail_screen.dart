@@ -6,6 +6,7 @@ import '../core/api_client.dart';
 import '../core/local_cache.dart';
 import '../core/models.dart';
 import '../core/photos.dart';
+import '../core/qr_label.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -187,7 +188,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
           // Nothing to claim: the tubes were claimed when the sample was
           // created. Passing any here would open a second round.
           tubeNames: s.currentSpecimenKinds
-              .map((k) => _specimenLabels[k] ?? k)
+              .map((k) => specimenName(k))
               .toList(),
         ),
       ),
@@ -195,15 +196,6 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
     if (mounted) await _load();
   }
 
-  static const _specimenLabels = <String, String>{
-    'STOOL': 'Stool',
-    'SWAB_1': 'Swab 1',
-    'SWAB_2': 'Swab 2',
-    'SWAB_3': 'Swab 3',
-    'SWAB_4': 'Swab 4',
-    'SPUTUM': 'Sputum',
-    'OTHER': 'Other',
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -274,7 +266,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                 _row(
                                   'Specimens',
                                   s.specimenKinds
-                                      .map((k) => _specimenLabels[k] ?? k)
+                                      .map((k) => specimenName(k))
                                       .join(', '),
                                 ),
                               ],
@@ -306,8 +298,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                 for (var i = 0; i < s.tubes.length; i++) ...[
                                   if (i > 0) const Divider(height: 18),
                                   _row(
-                                    _specimenLabels[s.tubes[i].specimenKind] ??
-                                        s.tubes[i].specimenKind,
+                                    specimenName(s.tubes[i].specimenKind),
                                     s.tubes[i].collectedByName,
                                   ),
                                 ],
@@ -321,7 +312,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                         const SizedBox(height: 14),
                         _AnotherTubeCard(
                           remaining: s.remainingSpecimenKinds
-                              .map((k) => _specimenLabels[k] ?? k)
+                              .map((k) => specimenName(k))
                               .toList(),
                           onTap: () => _collectAnotherTube(s),
                         ),

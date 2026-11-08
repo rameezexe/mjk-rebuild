@@ -49,7 +49,7 @@ export class CreateSampleDto {
 
   /**
    * The pre-printed NGO tube labels scanned for this patient, e.g.
-   * `0001-ETBIC-MUM/TS1/2026`. One to six, all sharing one serial — the serial
+   * `0001-ETBIC-MUM/TS1/2026`. One to nine, all sharing one serial — the serial
    * becomes the sample's `qrCode` and the suffixes become `specimenKinds`.
    *
    * Exactly one of `qrCode` or `labelCodes` must be supplied; the service
@@ -58,7 +58,7 @@ export class CreateSampleDto {
    */
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(6)
+  @ArrayMaxSize(9)
   @Matches(ETBIC_PATTERN, {
     each: true,
     message: 'Not a label from the NGO series',
@@ -109,12 +109,28 @@ export class CreateSampleDto {
 
   /* ---- what was collected ---------------------------------------------- */
 
-  /** STOOL, SWAB_1..SWAB_4, SPUTUM, OTHER — more than one is normal. */
+  /** STOOL_1..STOOL_4, SWAB_1..SWAB_4, SPUTUM, OTHER — more than one is normal.
+   *  Legacy STOOL is still accepted from APKs that predate four stool tubes. */
   @IsOptional()
   @IsArray()
-  @IsIn(['STOOL', 'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM', 'OTHER'], {
-    each: true,
-  })
+  @IsIn(
+    [
+      'STOOL',
+      'STOOL_1',
+      'STOOL_2',
+      'STOOL_3',
+      'STOOL_4',
+      'SWAB_1',
+      'SWAB_2',
+      'SWAB_3',
+      'SWAB_4',
+      'SPUTUM',
+      'OTHER',
+    ],
+    {
+      each: true,
+    },
+  )
   specimenKinds?: string[];
   @IsOptional() @IsString() specimenOther?: string;
 
@@ -154,13 +170,13 @@ export class CreateSampleDto {
  *
  * Only the tubes — everything else about the patient was captured on the first
  * visit and is not re-entered in front of the family. One to five, because at
- * least one tube of the sheet of six was used on the visit that created the
+ * least one tube of the sheet of nine was used on the visit that created the
  * sample in the first place.
  */
 export class OpenRoundDto {
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(5)
+  @ArrayMaxSize(8)
   @Matches(ETBIC_PATTERN, {
     each: true,
     message: 'Not a label from the NGO series',
