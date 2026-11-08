@@ -21,7 +21,7 @@ import type {
   SampleLeg,
   TransportSample,
 } from "@/lib/types";
-import { route, SampleReport, siteName } from "./sample-report";
+import { legAnnexure, legPhotos, route, SampleReport, siteName } from "./sample-report";
 
 const STAGE_LABELS: Record<string, string> = {
   COLLECT_FROM_POINT: "Collect from point",
@@ -88,11 +88,7 @@ function LegCard({
   leg: SampleLeg;
 }) {
   const check = CHECK[leg.locationCheck] ?? CHECK.NO_LOCATION;
-  const photos = [
-    leg.boxPhotoKey && { key: leg.boxPhotoKey, label: "Sample box" },
-    leg.samplePhotoKey && { key: leg.samplePhotoKey, label: "Sample" },
-    leg.ackSignatureKey && { key: leg.ackSignatureKey, label: "Signature" },
-  ].filter(Boolean) as { key: string; label: string }[];
+  const photos = [...legPhotos(leg), ...legAnnexure(leg)];
 
   return (
     <Card className="p-4">

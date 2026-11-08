@@ -15,6 +15,7 @@ import '../core/qr_label.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/page_strip.dart';
 import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
 
@@ -62,8 +63,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       .toList();
 
   // The annexure carries the sticker, so it is the page that ties this bundle
-  // of paper to this QR — captured first, before anything is typed.
-  UploadFile? _annexure;
+  // of paper to this QR — captured first, before anything is typed. One to
+  // [annexurePagesMax] pages.
+  final List<UploadFile> _annexure = [];
 
   final _name = TextEditingController();
   String? _sex;
@@ -205,7 +207,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
         onProgress: _onSaverProgress,
       );
       if (f == null) return;
-      _annexure = f.annexure;
+      _annexure
+        ..clear()
+        ..addAll(f.annexure);
       _name.text = f.name ?? '';
       _sex = f.sex;
       _ageYears.text = f.ageYears ?? '';
@@ -263,7 +267,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       draft: widget.draft,
       progress: _progress,
       form: FormDraft(
-        annexure: _annexure,
+        annexure: List.of(_annexure),
         name: _name.text,
         sex: _sex,
         ageYears: _ageYears.text,
@@ -354,6 +358,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   }
 
   Future<void> _captureAnnexure() async {
+    if (_annexure.length >= annexurePagesMax) return;
     final d = widget.draft;
     final shot = await Photos.capture(
       PhotoSlot.annexure,
@@ -365,14 +370,23 @@ class _SampleFormScreenState extends State<SampleFormScreen>
           mounted ? PhotoEditScreen.open(context, bytes, 'Annexure photo') : null,
     );
     if (shot == null || !mounted) return;
-    // To disk before anything else — see CollectScreen._captureBox.
+    // To disk before anything else — see CollectScreen._captureBox. Named by
+    // capture time, not position: after a page is removed, a position-based
+    // name would land on a page that is still in the list.
     final saved = _draftable
-        ? await DraftStore.instance.writePhoto('annexure.jpg', shot.file)
+        ? await DraftStore.instance.writePhoto(
+            'annexure-${DateTime.now().millisecondsSinceEpoch}.jpg', shot.file)
         : shot.file;
     if (!mounted) return;
-    setState(() => _annexure = saved);
+    setState(() => _annexure.add(saved));
     await _checkpoint();
   }
+
+  /// Once a page has reached the server the list is fixed: the uploads are
+  /// tracked by position, so removing one would make a retry skip a page that
+  /// was never sent.
+  bool get _annexureSent =>
+      _progress.uploaded.any((t) => t.startsWith('annexure-'));
 
   /// One contact must be reachable. Which one is up to the family — plenty of
   /// these children arrive with an aunt or a grandmother.
@@ -406,7 +420,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   }
 
   String? get _blocker {
-    if (_annexure == null) return 'Photograph the annexure.';
+    if (_annexure.isEmpty) return 'Photograph the annexure.';
     if (_sex == null) return "Choose the child's sex.";
     if (_ageYears.text.trim().isEmpty && _ageMonths.text.trim().isEmpty) {
       return "Enter the child's age.";
@@ -441,7 +455,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     try {
       final signatureBytes = await _buildSignatureImage();
       final sampleId = await _saver.save(SampleFormData(
-        annexure: _annexure!,
+        annexure: List.of(_annexure),
         name: _name.text.trim(),
         sex: _sex!,
         ageYears: int.tryParse(_ageYears.text.trim()),
@@ -507,7 +521,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   /// [_patientType] defaults to PUBLIC and the city and district are filled in
   /// by [_loadGeography], so none of the three means the rider did anything.
   bool get _hasWork =>
-      _annexure != null ||
+      _annexure.isNotEmpty ||
       _sex != null ||
       _treatmentUnit != null ||
       _irlLabId != null ||
@@ -593,12 +607,34 @@ class _SampleFormScreenState extends State<SampleFormScreen>
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const SectionHeader('Annexure'),
-            PhotoTile(
-              label: 'Photo of the annexure',
-              hint: "The page carrying this sample's QR sticker.",
-              done: _annexure != null,
-              onTap: _captureAnnexure,
+            SectionHeader(
+              'Annexure — ${_annexure.length} of $annexurePagesMax',
+              trailing: Text(
+                _annexure.isEmpty ? 'at least 1' : '${_annexure.length} added',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.inkFaint,
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                "Start with the page carrying this sample's QR sticker.",
+                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+              ),
+            ),
+            PageStrip(
+              pages: _annexure,
+              max: annexurePagesMax,
+              onAdd: _captureAnnexure,
+              onRemove: _annexureSent
+                  ? null
+                  : (i) {
+                      setState(() => _annexure.removeAt(i));
+                      _checkpoint();
+                    },
             ),
 
             const SizedBox(height: 22),

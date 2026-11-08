@@ -115,12 +115,23 @@ void main() {
         sampleId: 's-1',
         legDone: true,
         roundOpened: false,
-        uploaded: {'annexure', 'form-0', 'form-1'},
+        uploaded: {'annexure-0', 'form-0', 'form-1'},
       );
       final back = SaverProgress.fromJson(progress.toJson());
       expect(back.sampleId, 's-1');
       expect(back.legDone, isTrue);
-      expect(back.uploaded, {'annexure', 'form-0', 'form-1'});
+      expect(back.uploaded, {'annexure-0', 'form-0', 'form-1'});
+    });
+
+    test("reads a 1.0.9 draft's single annexure tag as the first page", () {
+      // An upgrade can land on a phone holding a half-saved collection.
+      // Reading the old tag as anything else would re-send the page.
+      final back = SaverProgress.fromJson(const {
+        'sampleId': 's-1',
+        'legDone': true,
+        'uploaded': ['annexure', 'box'],
+      });
+      expect(back.uploaded, {'annexure-0', 'box'});
     });
 
     test('an absent progress block means nothing was sent yet', () {
@@ -158,6 +169,32 @@ void main() {
       expect(back.city!.labs.single.name, 'IRL Mumbai');
       expect(back.tbDistrict!.id, 11);
       expect(back.irlLabId, 5);
+    });
+
+    test('round-trips the annexure pages in the order taken', () async {
+      final back = await FormDraft.fromJson(FormDraft(annexure: [
+        _photo('annexure-1.jpg', 'first'),
+        _photo('annexure-2.jpg', 'second'),
+      ]).toJson());
+
+      expect(back.annexure.map((f) => String.fromCharCodes(f.bytes)),
+          ['first', 'second']);
+    });
+
+    test("reads a 1.0.9 draft's single annexure as the first page", () async {
+      final old = _photo('annexure.jpg', 'legacy');
+      final back = await FormDraft.fromJson({'annexure': old.path});
+
+      expect(back.annexure.single.path, old.path);
+    });
+
+    test('drops an annexure page whose file has gone', () async {
+      final kept = _photo('annexure-1.jpg', 'kept');
+      final back = await FormDraft.fromJson({
+        'annexurePages': ['${tmp.path}/gone.jpg', kept.path],
+      });
+
+      expect(back.annexure.single.path, kept.path);
     });
 
     test('restores the signature as strokes, not an image', () async {

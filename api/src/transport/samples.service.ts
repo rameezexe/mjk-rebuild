@@ -39,8 +39,9 @@ const STATUS_AFTER: Partial<Record<SampleStage, SampleStatus>> = {
 };
 
 /**
- * Where each photo is filed. 'form' and 'annexure' hang off the sample; the
- * others belong to a single stage and need a `stage` alongside them.
+ * Where each photo is filed. 'form' hangs off the sample; 'annexure' goes to
+ * the latest trip's collect leg; the others belong to a single stage and need a
+ * `stage` alongside them.
  */
 export const PHOTO_SLOTS = [
   'box',
@@ -57,6 +58,9 @@ const GEOFENCE_METRES = 300;
 /** Pages the paper referral form runs to. */
 export const FORM_PAGES_MIN = 4;
 export const FORM_PAGES_MAX = 5;
+
+/** Pages of the annexure kept per trip. The app asks for at least one. */
+export const ANNEXURE_PAGES_MAX = 5;
 
 /**
  * How close a rider must be to a remembered place for it to fill itself in.
@@ -1325,8 +1329,9 @@ export class SamplesService {
   }
 
   /**
-   * Photos. Two are filed against the sample as a whole (the referral form and
-   * the patient's Annexure); the rest belong to one stage of the journey.
+   * Photos. The referral form is filed against the sample as a whole; the
+   * patient's Annexure against the trip it was signed on; the rest against one
+   * stage of the journey.
    */
   async attachPhoto(
     sampleId: string,
@@ -1366,9 +1371,25 @@ export class SamplesService {
         data: { formPhotoKeys: { push: key } },
       });
     } else if (slot === 'annexure') {
-      await this.prisma.sample.update({
-        where: { id: sampleId },
-        data: { annexurePhotoKey: key },
+      // Every trip records its own annexure, so the pages go on the newest
+      // round's collect leg and accumulate like form pages. No `stage` is read:
+      // APKs up to 1.0.9 send none, and an annexure only ever belongs to a
+      // collection. Those older builds meant "replace" by a second upload; it
+      // now adds a page, which loses nothing.
+      const leg = await this.prisma.sampleLeg.findFirst({
+        where: { sampleId, stage: 'COLLECT_FROM_POINT' },
+        orderBy: { round: 'desc' },
+        select: { id: true, annexurePhotoKeys: true },
+      });
+      if (!leg) throw new BadRequestException('Record the collection first');
+      if (leg.annexurePhotoKeys.length >= ANNEXURE_PAGES_MAX) {
+        throw new BadRequestException(
+          `An annexure can have at most ${ANNEXURE_PAGES_MAX} pages per trip`,
+        );
+      }
+      await this.prisma.sampleLeg.update({
+        where: { id: leg.id },
+        data: { annexurePhotoKeys: { push: key } },
       });
     } else {
       if (!stage) {

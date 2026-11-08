@@ -8,19 +8,21 @@ import 'package:signature/signature.dart';
 import '../core/api_client.dart';
 import '../core/collect_draft.dart';
 import '../core/models.dart';
+import '../core/photos.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/page_strip.dart';
+import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
 
-/// Step two of a **repeat** collection: who handed the tube over, and their
-/// signature.
+/// Step two of a **repeat** collection: this visit's annexure, who handed the
+/// tube over, and their signature.
 ///
 /// Stands in for the 850-line patient form, which has nothing left to ask. The
-/// child's details, the referral form and the annexure were all recorded on the
-/// first visit and cover the whole episode — so this screen's entire job is the
-/// acknowledgement, which belongs to *this* trip and cannot be inherited from
-/// the last one.
+/// child's details and the referral form were recorded on the first visit and
+/// cover the whole episode. The annexure and the acknowledgement belong to
+/// *this* visit and cannot be inherited from the last one.
 class RepeatCollectScreen extends StatefulWidget {
   const RepeatCollectScreen({
     super.key,
@@ -46,6 +48,10 @@ class RepeatCollectScreen extends StatefulWidget {
 }
 
 class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
+  /// This visit's annexure, one to [annexurePagesMax] pages. Held in memory
+  /// only, like the signature: a repeat collection has no saved draft.
+  final List<UploadFile> _annexure = [];
+
   /// The relation of whoever signed. The name comes with it from the contacts
   /// already on the record, so there is nothing to mistype.
   String? _ackRelation;
@@ -109,7 +115,29 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     }
   }
 
+  Future<void> _captureAnnexure() async {
+    if (_annexure.length >= annexurePagesMax) return;
+    final d = widget.draft;
+    final shot = await Photos.capture(
+      PhotoSlot.annexure,
+      latitude: d.fix?.latitude,
+      longitude: d.fix?.longitude,
+      accuracyM: d.fix?.accuracyM,
+      place: d.pickupName,
+      edit: (bytes) async =>
+          mounted ? PhotoEditScreen.open(context, bytes, 'Annexure photo') : null,
+    );
+    if (shot == null || !mounted) return;
+    setState(() => _annexure.add(shot.file));
+  }
+
+  /// Uploads are tracked by position, so once one page has reached the server
+  /// removing another would make a retry skip a page that was never sent.
+  bool get _annexureSent =>
+      _saver.progress.uploaded.any((t) => t.startsWith('annexure-'));
+
   String? get _blocker {
+    if (_annexure.isEmpty) return 'Photograph the annexure.';
     if (_ackRelation == null) return 'Choose who handed the tube over.';
     if (_signature.isEmpty) return 'Take their signature.';
     return null;
@@ -125,6 +153,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     setState(() => _saving = true);
     try {
       final sampleId = await _saver.saveRound(
+        annexure: List.of(_annexure),
         ackName: _signerOptions[_ackRelation] ?? _ackRelation!,
         ackRelation: _ackRelation!,
         signatureBytes: await _signature.toPngBytes(),
@@ -169,8 +198,8 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     final leave = await showDiscardDialog(
       context,
       title: 'Go back to step one?',
-      message: 'The signature taken here will be lost. The scan, box photo '
-          'and location are kept.',
+      message: 'The annexure and signature taken here will be lost. The '
+          'scan, box photo and location are kept.',
       discardLabel: 'Go back',
     );
     if (leave && mounted) Navigator.of(context).pop();
@@ -178,7 +207,10 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: !_saving && _ackRelation == null && _signature.isEmpty,
+        canPop: !_saving &&
+            _annexure.isEmpty &&
+            _ackRelation == null &&
+            _signature.isEmpty,
         onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
         child: _scaffold(),
       );
@@ -239,6 +271,35 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
                 ],
               ),
             ),
+          ),
+
+          const SizedBox(height: 22),
+          SectionHeader(
+            'Annexure — ${_annexure.length} of $annexurePagesMax',
+            trailing: Text(
+              _annexure.isEmpty ? 'at least 1' : '${_annexure.length} added',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.inkFaint,
+              ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Signed for this visit. Start with the page carrying the QR '
+              'sticker.',
+              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            ),
+          ),
+          PageStrip(
+            pages: _annexure,
+            max: annexurePagesMax,
+            onAdd: _captureAnnexure,
+            onRemove: _annexureSent
+                ? null
+                : (i) => setState(() => _annexure.removeAt(i)),
           ),
 
           const SizedBox(height: 22),

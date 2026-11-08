@@ -4,6 +4,10 @@ import 'api_client.dart';
 import 'models.dart';
 import 'collect_draft.dart';
 
+/// Pages of the patient's Annexure kept per visit. At least one is required;
+/// the server holds the same ceiling (`ANNEXURE_PAGES_MAX`).
+const annexurePagesMax = 5;
+
 /// Parameters the screen passes to [SampleSaver.save] once all form fields
 /// are validated. Keeps the method signature from growing indefinitely.
 class SampleFormData {
@@ -33,7 +37,8 @@ class SampleFormData {
     required this.signatureBytes,
   });
 
-  final UploadFile annexure;
+  /// This visit's annexure, page by page — at least one.
+  final List<UploadFile> annexure;
   final String name;
   final String sex;
   final int? ageYears;
@@ -74,9 +79,9 @@ class SaverProgress {
   final bool legDone;
   final bool roundOpened;
 
-  /// The upload tags already accepted by the server — `annexure`, `box`,
-  /// `signature`, `form-0`… Form pages are the ones that must be here:
-  /// re-sending a page adds a duplicate rather than replacing it.
+  /// The upload tags already accepted by the server — `annexure-0`, `box`,
+  /// `signature`, `form-0`… Form and annexure pages are the ones that must be
+  /// here: re-sending a page adds a duplicate rather than replacing it.
   final Set<String> uploaded;
 
   Map<String, dynamic> toJson() => {
@@ -91,7 +96,10 @@ class SaverProgress {
         legDone: j['legDone'] as bool? ?? false,
         roundOpened: j['roundOpened'] as bool? ?? false,
         uploaded: {
-          for (final t in (j['uploaded'] as List? ?? const [])) t as String,
+          // A draft saved by 1.0.9 tagged its one annexure `annexure`; that
+          // is this build's first page.
+          for (final t in (j['uploaded'] as List? ?? const []))
+            t == 'annexure' ? 'annexure-0' : t as String,
         },
       );
 }
@@ -158,12 +166,14 @@ class SampleSaver {
   ///   rider was interrupted between them. There is nothing to claim and no new
   ///   round to open: the round already exists and is simply missing its leg.
   ///
-  /// Either way the remaining steps are the same, and neither asks for an
-  /// annexure or form pages — the first visit's paperwork covers the episode.
+  /// Either way the remaining steps are the same. Each records this visit's
+  /// annexure — every visit has its own — but not the referral form, which
+  /// the first visit's paperwork covers for the episode.
   /// Resumable like [save], which matters more here: a repeat's tubes are
   /// claimed by step one, so a rider who retries must not be told the labels are
   /// already used.
   Future<String> saveRound({
+    required List<UploadFile> annexure,
     required String ackName,
     required String ackRelation,
     Uint8List? signatureBytes,
@@ -210,6 +220,9 @@ class SampleSaver {
       _checkpoint();
     }
 
+    // After the leg: the server files the pages on the newest collection leg,
+    // which is this visit's only once it has been recorded.
+    await _putAnnexure(annexure, sampleId);
     if (draft.boxPhoto != null) {
       await _put('box', 'box', draft.boxPhoto!, sampleId, staged: true);
     }
@@ -273,7 +286,7 @@ class SampleSaver {
     // costs a retry rather than the whole collection.
     // The stage rides in the query string — that is where the endpoint reads
     // it from; sending it as a form field means the server sees no stage.
-    await _put('annexure', 'annexure', data.annexure, sampleId);
+    await _putAnnexure(data.annexure, sampleId);
     if (draft.boxPhoto != null) {
       await _put('box', 'box', draft.boxPhoto!, sampleId, staged: true);
     }
@@ -291,6 +304,12 @@ class SampleSaver {
     }
 
     return sampleId;
+  }
+
+  Future<void> _putAnnexure(List<UploadFile> pages, String sampleId) async {
+    for (var i = 0; i < pages.length; i++) {
+      await _put('annexure-$i', 'annexure', pages[i], sampleId);
+    }
   }
 
   Future<void> _put(

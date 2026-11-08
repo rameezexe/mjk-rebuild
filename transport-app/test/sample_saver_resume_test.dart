@@ -68,8 +68,10 @@ CollectDraft _draft({int pages = 4}) => CollectDraft(
       formPages: [for (var i = 0; i < pages; i++) _file('form-$i.jpg')],
     );
 
-SampleFormData _form() => SampleFormData(
-      annexure: _file('annexure.jpg'),
+SampleFormData _form({int annexurePages = 1}) => SampleFormData(
+      annexure: [
+        for (var i = 0; i < annexurePages; i++) _file('annexure-$i.jpg'),
+      ],
       name: 'Aarav',
       sex: 'MALE',
       ageYears: 1,
@@ -100,13 +102,13 @@ void main() {
       final api = _FakeApi();
       final saver = SampleSaver(api: api, draft: _draft());
 
-      final id = await saver.save(_form());
+      final id = await saver.save(_form(annexurePages: 2));
 
       expect(id, 's-1');
       expect(api.creates, 1);
       expect(api.countOf('/legs'), 1);
       expect(api.countOf('photos/form'), 4);
-      expect(api.countOf('photos/annexure'), 1);
+      expect(api.countOf('photos/annexure'), 2);
       expect(api.countOf('photos/box'), 1);
       expect(api.countOf('photos/signature'), 1);
     });
@@ -123,13 +125,13 @@ void main() {
 
       await saver.save(_form());
 
-      // create, leg, annexure, box, form-0, signature.
+      // create, leg, annexure-0, box, form-0, signature.
       expect(seen.length, 6);
       expect(seen.first.sampleId, 's-1');
       expect(seen.first.legDone, isFalse);
       expect(seen[1].legDone, isTrue);
       expect(seen.last.uploaded,
-          containsAll(['annexure', 'box', 'form-0', 'signature']));
+          containsAll(['annexure-0', 'box', 'form-0', 'signature']));
     });
   });
 
@@ -160,7 +162,7 @@ void main() {
         from: const SaverProgress(
           sampleId: 's-1',
           legDone: true,
-          uploaded: {'annexure', 'box', 'form-0', 'form-1'},
+          uploaded: {'annexure-0', 'box', 'form-0', 'form-1'},
         ),
       );
 
@@ -171,6 +173,25 @@ void main() {
       expect(api.countOf('photos/box'), 0);
       // The signature had not been sent, so it still goes.
       expect(api.countOf('photos/signature'), 1);
+    });
+
+    test('re-sends only the annexure pages that never landed', () async {
+      // Annexure pages accumulate on the leg like form pages, capped at five,
+      // so the same rule holds: a page already sent is not sent again.
+      final api = _FakeApi();
+      final saver = SampleSaver.resume(
+        api: api,
+        draft: _draft(pages: 0),
+        from: const SaverProgress(
+          sampleId: 's-1',
+          legDone: true,
+          uploaded: {'annexure-0'},
+        ),
+      );
+
+      await saver.save(_form(annexurePages: 3));
+
+      expect(api.countOf('photos/annexure'), 2);
     });
 
     test('finishes the leg when the kill landed between create and leg',
@@ -226,7 +247,11 @@ void main() {
         from: const SaverProgress(sampleId: 's-1', roundOpened: true),
       );
 
-      await saver.saveRound(ackName: 'Ramesh', ackRelation: 'Father');
+      await saver.saveRound(
+        annexure: [_file('annexure-0.jpg')],
+        ackName: 'Ramesh',
+        ackRelation: 'Father',
+      );
 
       expect(api.countOf('/rounds'), 0);
       expect(api.countOf('/legs'), 1);
@@ -247,10 +272,48 @@ void main() {
         ),
       );
 
-      await saver.saveRound(ackName: 'Ramesh', ackRelation: 'Father');
+      await saver.saveRound(
+        annexure: [_file('annexure-0.jpg')],
+        ackName: 'Ramesh',
+        ackRelation: 'Father',
+      );
 
       expect(api.countOf('/rounds'), 0);
       expect(api.countOf('/legs'), 1);
+      // A rescue records the visit's annexure like any other collection.
+      expect(api.countOf('photos/annexure'), 1);
+    });
+  });
+
+  group('a later collection', () {
+    test("records this visit's annexure, after its leg", () async {
+      // The server files a page on the newest collection leg, so the leg must
+      // be in first or the pages would land on the previous visit.
+      final api = _FakeApi();
+      final saver = SampleSaver(
+        api: api,
+        draft: CollectDraft(
+          qrCode: '0001-ETBIC-MUM/2026',
+          sampleId: 's-1',
+          labelCodes: const ['0001-ETBIC-MUM/TS1/2026'],
+          pickupKind: 'HOUSE',
+          consentBy: 'SHARE_INDIA',
+          formPages: const [],
+        ),
+      );
+
+      await saver.saveRound(
+        annexure: [_file('annexure-0.jpg'), _file('annexure-1.jpg')],
+        ackName: 'Ramesh',
+        ackRelation: 'Father',
+      );
+
+      expect(api.countOf('photos/annexure'), 2);
+      final leg = api.calls.indexWhere((c) => c.endsWith('/legs'));
+      final firstPage = api.calls.indexWhere((c) => c.contains('photos/annexure'));
+      expect(leg, lessThan(firstPage));
+      // The referral form is the first visit's; a later one sends none.
+      expect(api.countOf('photos/form'), 0);
     });
   });
 }

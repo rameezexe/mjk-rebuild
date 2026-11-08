@@ -161,8 +161,9 @@ export class DevService {
     return key ? this.storage.getSignedUrl(key) : Promise.resolve(null);
   }
 
-  /** Every leg of a sample with signed URLs for its photos, plus the
-   *  sample-level form pages and annexure. This is the "second stage
+  /** Every leg of a sample with signed URLs for its photos (a collect leg's
+   *  annexure pages among them), plus the sample-level form pages and the
+   *  legacy single annexure. This is the "second stage
    *  verification" surface: the dev console can see and replace all of it. */
   async legs(sampleId: string) {
     const sample = await this.prisma.sample.findUnique({
@@ -189,6 +190,12 @@ export class DevService {
         boxPhotoUrl: await this.sign(l.boxPhotoKey),
         samplePhotoUrl: await this.sign(l.samplePhotoKey),
         ackSignatureUrl: await this.sign(l.ackSignatureKey),
+        annexurePhotos: await Promise.all(
+          l.annexurePhotoKeys.map(async (key) => ({
+            key,
+            url: await this.sign(key),
+          })),
+        ),
       })),
     );
 
@@ -204,6 +211,7 @@ export class DevService {
       qrCode: sample.qrCode,
       legs: legsOut,
       formPhotos,
+      // LEGACY — the one annexure a sample carried before Nov 2026.
       annexure: sample.annexurePhotoKey
         ? { key: sample.annexurePhotoKey, url: await this.sign(sample.annexurePhotoKey) }
         : null,
@@ -266,8 +274,9 @@ export class DevService {
   }
 
   /** Upload (or replace) a verification photo. box/sample/signature belong to a
-   *  stage's leg — that leg is created if missing. form pages accumulate;
-   *  annexure replaces. The old object is deleted from storage on replace. */
+   *  stage's leg — that leg is created if missing. form pages accumulate, and
+   *  so do annexure pages, on the current trip's collect leg. The old object
+   *  is deleted from storage on replace. */
   async attachPhoto(
     sampleId: string,
     slot: DevPhotoSlot,
@@ -282,7 +291,6 @@ export class DevService {
         courierId: true,
         currentRound: true,
         formPhotoKeys: true,
-        annexurePhotoKey: true,
       },
     });
     if (!sample) throw new NotFoundException('Sample not found');
@@ -302,28 +310,42 @@ export class DevService {
         where: { id: sampleId },
         data: { formPhotoKeys: { push: key } },
       });
-    } else if (slot === 'annexure') {
-      replaced = sample.annexurePhotoKey;
-      await this.prisma.sample.update({
-        where: { id: sampleId },
-        data: { annexurePhotoKey: key },
-      });
     } else {
-      if (!stage) throw new BadRequestException('stage is required for this photo');
+      // An annexure only ever belongs to a collection, whatever stage was sent.
+      const legStage: SampleStage | undefined =
+        slot === 'annexure' ? 'COLLECT_FROM_POINT' : stage;
+      if (!legStage)
+        throw new BadRequestException('stage is required for this photo');
       // Create the leg on the fly so a photo can be added even before the stage
       // was ever recorded — the whole point of the dev override.
       const leg = await this.prisma.sampleLeg.upsert({
         where: {
-          sampleId_stage_round: { sampleId, stage, round: sample.currentRound },
+          sampleId_stage_round: {
+            sampleId,
+            stage: legStage,
+            round: sample.currentRound,
+          },
         },
         update: {},
         create: {
           sampleId,
-          stage,
+          stage: legStage,
           round: sample.currentRound,
           courierId: sample.courierId,
         },
       });
+      if (slot === 'annexure') {
+        await this.prisma.sampleLeg.update({
+          where: { id: leg.id },
+          data: { annexurePhotoKeys: { push: key } },
+        });
+        await this.audit(actorId, 'dev.photo.attach', 'sample', sampleId, {
+          slot,
+          stage: legStage,
+          key,
+        });
+        return { key, url: await this.sign(key) };
+      }
       replaced =
         slot === 'box'
           ? leg.boxPhotoKey
