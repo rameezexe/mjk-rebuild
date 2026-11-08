@@ -1418,7 +1418,34 @@ export class SamplesService {
     return { key };
   }
 
-  async photoUrl(key: string) {
+  /**
+   * A short-lived link to one photo, for someone entitled to see it (SEC-1).
+   *
+   * This once signed any key it was given, and the same bucket holds the
+   * database dumps under predictable names -- so any courier account could
+   * have fetched every patient record. Now the key must be a photo of a sample
+   * (`samples/<id>/<file>`, exactly as `attachPhoto` writes them) and the
+   * caller must be able to see that sample, by the same rule as reading it.
+   * The shape check is strict on purpose: no `..`, no extra segments, nothing
+   * that could reach outside the sample's own folder.
+   */
+  async photoUrl(key: string, actor: Actor) {
+    const m = /^samples\/([A-Za-z0-9-]+)\/[A-Za-z0-9_-]+\.[a-z]+$/.exec(
+      key ?? '',
+    );
+    if (!m) throw new BadRequestException('Not a sample photo');
+
+    const sample = await this.prisma.sample.findUnique({
+      where: { id: m[1] },
+      select: {
+        courierId: true,
+        legs: { select: { courierId: true } },
+        labels: { select: { claimedById: true } },
+      },
+    });
+    if (!sample) throw new NotFoundException('Sample not found');
+    this.assertAccess(sample, actor);
+
     return { url: await this.storage.getSignedUrl(key), expiresIn: 900 };
   }
 
@@ -1427,6 +1454,23 @@ export class SamplesService {
     data: Fix & { address?: string; sampleId?: string },
   ) {
     const { address, sampleId, ...fix } = data;
+
+    // SEC-4: a ping filed against a sample moves that sample's billed
+    // distance, so only someone on the sample may file one. The app drops a
+    // refused ping silently, which is right for a stray one.
+    if (sampleId) {
+      const sample = await this.prisma.sample.findUnique({
+        where: { id: sampleId },
+        select: {
+          courierId: true,
+          legs: { select: { courierId: true } },
+          labels: { select: { claimedById: true } },
+        },
+      });
+      if (!sample) throw new NotFoundException('Sample not found');
+      this.assertAccess(sample, actor);
+    }
+
     const result = await this.location.recordPing(
       actor.id,
       fix,
