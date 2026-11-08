@@ -286,19 +286,15 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                 const Divider(height: 18),
                                 _row('District', s.district),
                               ],
-                              if (s.gpsDistanceM != null) ...[
-                                const Divider(height: 18),
-                                _row('Distance travelled',
-                                    '${(s.gpsDistanceM! / 1000).toStringAsFixed(1)} km'),
-                              ],
                             ],
                           ),
                         ),
                       ),
 
-                      // What this patient has given, and on which trip. The
-                      // flat specimen list above says what; this says when, and
-                      // it is what tells the rider which tubes are left.
+                      // What this patient has given, and who took each tube.
+                      // The flat specimen list above says what; this is what
+                      // tells the rider which tubes are left. No trip number:
+                      // CHG-5 dropped "trip" from everything a reader sees.
                       if (s.tubes.isNotEmpty) ...[
                         const SizedBox(height: 22),
                         const SectionHeader('Tubes collected'),
@@ -312,11 +308,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                   _row(
                                     _specimenLabels[s.tubes[i].specimenKind] ??
                                         s.tubes[i].specimenKind,
-                                    [
-                                      'Trip ${s.tubes[i].round ?? 1}',
-                                      if (s.tubes[i].collectedByName != null)
-                                        s.tubes[i].collectedByName!,
-                                    ].join(' · '),
+                                    s.tubes[i].collectedByName,
                                   ),
                                 ],
                               ],
@@ -403,9 +395,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
 
                       const SizedBox(height: 22),
                       SectionHeader(
-                        s.currentRound > 1
-                            ? 'Progress — trip ${s.currentRound}'
-                            : 'Progress',
+                        'Progress',
                         trailing: s.currentRound > 1
                             ? Text(
                                 '${s.currentRound} collections',
