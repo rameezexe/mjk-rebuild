@@ -130,11 +130,15 @@ function GroupBand({ group }: { group: GroupKey }) {
 }
 
 /**
- * Patients per sheet. Nine QR bitmaps each, so this is 450 encodes — a
- * second or two of main thread. The whole of Mumbai would be 7,650 and would
- * hang the tab, and nobody prints 850 patients' labels in one go anyway.
+ * Patients per sheet. The NGO prints 500 at a time: 4,500 QR bitmaps, ~125
+ * landscape pages. Drawing them is several seconds of main thread, so
+ * [render] does it in chunks of [DRAW_CHUNK] and yields between them — the tab
+ * stays responsive and shows how far it has got.
  */
-const MAX_PATIENTS = 50;
+const MAX_PATIENTS = 500;
+
+/** Stickers drawn between yields: a few hundred ms of work at most. */
+const DRAW_CHUNK = 100;
 
 const CITY_NAMES: Record<string, string> = {
   MUM: "Mumbai",
@@ -195,6 +199,10 @@ export function SeriesPrint() {
   const [skipUsed, setSkipUsed] = useState(true);
   const [sheets, setSheets] = useState<Sticker[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -254,11 +262,15 @@ export function SeriesPrint() {
   const render = useCallback(async () => {
     setBusy(true);
     setError(null);
+    setSheets(null);
+    const jobs = selection.flatMap((s) => tubesFor(s).map((t) => ({ s, t })));
+    const drawn: Sticker[] = [];
+    setProgress({ done: 0, total: jobs.length });
     try {
-      setSheets(
-        await Promise.all(
-          selection.flatMap((s) =>
-            tubesFor(s).map(async (t) => {
+      for (let i = 0; i < jobs.length; i += DRAW_CHUNK) {
+        drawn.push(
+          ...(await Promise.all(
+            jobs.slice(i, i + DRAW_CHUNK).map(async ({ s, t }) => {
               const code = codeFor(s.serial, t.suffix);
               return {
                 participant: participantId(s.serial),
@@ -271,13 +283,18 @@ export function SeriesPrint() {
                 png: await toDataURL(code, { width: 256, margin: 1 }),
               };
             }),
-          ),
-        ),
-      );
+          )),
+        );
+        setProgress({ done: drawn.length, total: jobs.length });
+        // Let the browser paint the counter before the next chunk.
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      setSheets(drawn);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not draw those labels");
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }, [selection]);
 
@@ -316,7 +333,9 @@ export function SeriesPrint() {
               value={city}
               onChange={(e) => pickCity(e.target.value)}
               className="w-40"
-              disabled={!stock}
+              // A draw in flight belongs to this city; switching mid-draw
+              // would land its stickers under the next one.
+              disabled={!stock || busy}
             >
               {(stock ?? []).map((s) => (
                 <option key={s.cityCode} value={s.cityCode}>
@@ -357,7 +376,9 @@ export function SeriesPrint() {
             onClick={() => void render()}
             disabled={busy || !selection.length}
           >
-            {busy ? "Drawing…" : "Generate"}
+            {busy
+              ? `Drawing ${progress?.done ?? 0} / ${progress?.total ?? 0}…`
+              : "Generate"}
           </Button>
           <Button
             variant="secondary"
@@ -391,8 +412,14 @@ export function SeriesPrint() {
       </Card>
 
       {busy && !sheets ? (
-        <div className="flex justify-center py-20">
+        <div className="flex flex-col items-center gap-2 py-20">
           <Spinner className="size-6 text-accent" />
+          {progress && (
+            <p className="text-xs text-ink-soft">
+              Drawing {progress.done.toLocaleString()} of{" "}
+              {progress.total.toLocaleString()} stickers…
+            </p>
+          )}
         </div>
       ) : (
         sheets && (
