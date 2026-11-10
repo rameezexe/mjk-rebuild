@@ -33,8 +33,10 @@ import type { LabelPool, LabelStock } from "@/lib/types";
  * Under the QR each sticker names its patient by participant ID, in bold, so
  * a tube can be matched to the NGO's ID sheet without reading the full code.
  *
- * The sheet prints landscape as one continuous grid, nine stickers across, so
- * a patient's nine tubes fill exactly one row.
+ * The sheet prints on A4 landscape, eight patients to a page: one row of nine
+ * stickers per patient, each tube in its own column. The page size is set by
+ * the sheet itself ([PRINT_CSS]), so a browser whose default paper is US Letter
+ * still produces A4 pages — a Letter PDF printed on A4 was being cut off.
  */
 
 /**
@@ -98,27 +100,27 @@ function GroupBand({ group }: { group: GroupKey }) {
   const { shape, band } = GROUPS[group];
   return (
     <svg
-      viewBox="0 0 100 16"
+      viewBox="0 0 100 12"
       className="block w-full"
       role="img"
       aria-label={band}
     >
-      <rect width="100" height="16" fill="#000" />
-      {shape === "circle" && <circle cx="9" cy="8" r="5" fill="#fff" />}
+      <rect width="100" height="12" fill="#000" />
+      {shape === "circle" && <circle cx="9" cy="6" r="4" fill="#fff" />}
       {shape === "triangle" && (
-        <polygon points="9,2.6 14.6,13 3.4,13" fill="#fff" />
+        <polygon points="9,1.6 13.6,10.2 4.4,10.2" fill="#fff" />
       )}
       {shape === "square" && (
-        <rect x="4" y="3" width="10" height="10" fill="#fff" />
+        <rect x="5" y="2" width="8" height="8" fill="#fff" />
       )}
       {shape === "diamond" && (
-        <polygon points="9,1.8 15.2,8 9,14.2 2.8,8" fill="#fff" />
+        <polygon points="9,1 14,6 9,11 4,6" fill="#fff" />
       )}
       <text
-        x="20"
-        y="11.9"
+        x="18"
+        y="8.9"
         fill="#fff"
-        fontSize="8.5"
+        fontSize="7.6"
         fontWeight="700"
         letterSpacing="0.4"
         fontFamily="Helvetica, Arial, sans-serif"
@@ -130,8 +132,8 @@ function GroupBand({ group }: { group: GroupKey }) {
 }
 
 /**
- * Patients per sheet. The NGO prints 500 at a time: 4,500 QR bitmaps, ~125
- * landscape pages. Drawing them is several seconds of main thread, so
+ * Patients per sheet. The NGO prints 500 at a time: 4,500 QR bitmaps, 63
+ * pages. Drawing them is several seconds of main thread, so
  * [render] does it in chunks of [DRAW_CHUNK] and yields between them — the tab
  * stays responsive and shows how far it has got.
  */
@@ -139,6 +141,65 @@ const MAX_PATIENTS = 500;
 
 /** Stickers drawn between yields: a few hundred ms of work at most. */
 const DRAW_CHUNK = 100;
+
+/** The NGO's ruling: eight patients, so 72 stickers, on each A4 page. */
+const PATIENTS_PER_PAGE = 8;
+
+/**
+ * The printed page, fixed in millimetres so what leaves the printer does not
+ * depend on the browser's paper default or the window size.
+ *
+ * A4 landscape is 297 x 210 mm. Each page box is a hair short of that (209 mm)
+ * so rounding can never spill it onto a blank extra page, and it has a fixed
+ * eight-row grid so a short last page keeps the same sticker size. That leaves
+ * each sticker ~30 x 23 mm: room for the band, a 14 mm QR, the participant ID
+ * and the tube's name. The full code is not printed — it would need a font
+ * under 5 pt — and the NGO's own label on the tube already carries it as text.
+ *
+ * Unlayered, so it wins over the Tailwind utilities on the same elements.
+ */
+const PRINT_CSS = `
+@media print {
+  @page { size: A4 landscape; }
+  .sticker-page {
+    box-sizing: border-box;
+    width: 297mm;
+    height: 209mm;
+    padding: 6mm;
+    display: grid;
+    grid-template-rows: repeat(${PATIENTS_PER_PAGE}, minmax(0, 1fr));
+    row-gap: 1mm;
+    overflow: hidden;
+    break-after: page;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+  }
+  /* The screen's space-y margins would push a page past 210 mm. */
+  .sticker-page > * { margin: 0; }
+  .sticker-page:last-child { break-after: auto; }
+  .sticker-row {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    column-gap: 1.2mm;
+    min-height: 0;
+  }
+  .sticker {
+    grid-column-start: var(--col);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    padding: 0.6mm;
+    border: 0.2mm solid #bbb;
+  }
+  .sticker img { width: auto; height: 14mm; margin-top: 0.4mm; }
+  .sticker .sticker-id { margin-top: 0.3mm; font-size: 7pt; }
+  .sticker .sticker-name { margin-top: 0; font-size: 6pt; }
+}
+`;
 
 const CITY_NAMES: Record<string, string> = {
   MUM: "Mumbai",
@@ -183,11 +244,28 @@ const serialNumber = (serial: string) => parseInt(serial.slice(0, 4), 10);
 
 interface Sticker {
   participant: string;
-  used: boolean;
   name: string;
   code: string;
   png: string;
   group: GroupKey;
+  /** 1-based column of this tube in [TUBES], so a missing ST-1 leaves a gap. */
+  column: number;
+}
+
+/** One patient's row on the sheet. */
+interface PatientRow {
+  participant: string;
+  used: boolean;
+  tubes: Sticker[];
+}
+
+/** Patient rows split into printed pages of [PATIENTS_PER_PAGE]. */
+function pages(rows: PatientRow[]) {
+  const out: PatientRow[][] = [];
+  for (let i = 0; i < rows.length; i += PATIENTS_PER_PAGE) {
+    out.push(rows.slice(i, i + PATIENTS_PER_PAGE));
+  }
+  return out;
 }
 
 export function SeriesPrint() {
@@ -197,7 +275,7 @@ export function SeriesPrint() {
   const [start, setStart] = useState("1");
   const [count, setCount] = useState("10");
   const [skipUsed, setSkipUsed] = useState(true);
-  const [sheets, setSheets] = useState<Sticker[] | null>(null);
+  const [sheets, setSheets] = useState<PatientRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{
     done: number;
@@ -263,33 +341,41 @@ export function SeriesPrint() {
     setBusy(true);
     setError(null);
     setSheets(null);
-    const jobs = selection.flatMap((s) => tubesFor(s).map((t) => ({ s, t })));
-    const drawn: Sticker[] = [];
+    const rows: PatientRow[] = selection.map((s) => ({
+      participant: participantId(s.serial),
+      used: s.used,
+      tubes: [],
+    }));
+    const jobs = selection.flatMap((s, row) =>
+      tubesFor(s).map((t) => ({ s, t, row })),
+    );
+    let drawn = 0;
     setProgress({ done: 0, total: jobs.length });
     try {
       for (let i = 0; i < jobs.length; i += DRAW_CHUNK) {
-        drawn.push(
-          ...(await Promise.all(
-            jobs.slice(i, i + DRAW_CHUNK).map(async ({ s, t }) => {
-              const code = codeFor(s.serial, t.suffix);
-              return {
-                participant: participantId(s.serial),
-                used: s.used,
-                name: t.name,
-                code,
-                group: t.group,
-                // The payload is the code and nothing else — exactly what the
-                // rider's scanner compares against its cached pool.
-                png: await toDataURL(code, { width: 256, margin: 1 }),
-              };
-            }),
-          )),
+        await Promise.all(
+          jobs.slice(i, i + DRAW_CHUNK).map(async ({ s, t, row }) => {
+            const code = codeFor(s.serial, t.suffix);
+            rows[row].tubes.push({
+              participant: rows[row].participant,
+              name: t.name,
+              code,
+              group: t.group,
+              column: TUBES.findIndex((x) => x.suffix === t.suffix) + 1,
+              // The payload is the code and nothing else — exactly what the
+              // rider's scanner compares against its cached pool.
+              png: await toDataURL(code, { width: 256, margin: 1 }),
+            });
+          }),
         );
-        setProgress({ done: drawn.length, total: jobs.length });
+        drawn = Math.min(i + DRAW_CHUNK, jobs.length);
+        setProgress({ done: drawn, total: jobs.length });
         // Let the browser paint the counter before the next chunk.
         await new Promise((r) => setTimeout(r, 0));
       }
-      setSheets(drawn);
+      // Promise.all can settle a row's tubes out of order; put them back.
+      for (const r of rows) r.tubes.sort((a, b) => a.column - b.column);
+      setSheets(rows);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not draw those labels");
     } finally {
@@ -302,9 +388,9 @@ export function SeriesPrint() {
 
   return (
     <div className="space-y-4">
-      {/* Landscape for this sheet only. A <style> that exists while the page
-          is mounted keeps every other printout portrait. */}
-      <style>{"@media print { @page { size: landscape; } }"}</style>
+      {/* A4 landscape for this sheet only. A <style> that exists while the
+          page is mounted keeps every other printout portrait. */}
+      <style>{PRINT_CSS}</style>
       {error && <ErrorNote message={error} />}
 
       <Card className="p-4 print:hidden">
@@ -423,33 +509,52 @@ export function SeriesPrint() {
         </div>
       ) : (
         sheets && (
-          <div className="print-pad grid grid-cols-3 gap-2 rounded-xl border border-line bg-surface p-3 sm:grid-cols-6 xl:grid-cols-9 print:grid-cols-9 print:rounded-none print:border-0 print:bg-white">
-            {sheets.map((t) => (
+          <div className="space-y-3">
+            {pages(sheets).map((page, n) => (
               <div
-                key={t.code}
-                className="rounded-lg border border-line bg-white p-2 text-center print:break-inside-avoid print:rounded-none"
+                key={page[0].participant}
+                className="sticker-page space-y-2 rounded-xl border border-line bg-surface p-3"
               >
-                <GroupBand group={t.group} />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={t.png} alt={t.code} className="mt-1 w-full" />
-                {/* One line: a printed sticker's text is ~24 mm (~90 px) wide,
-                    and at 11 px the ID broke at its last hyphen. */}
-                <p className="mt-1 font-mono text-[10px] leading-tight font-bold tracking-tight whitespace-nowrap text-black">
-                  {t.participant}
+                <p className="text-xs text-ink-soft print:hidden">
+                  Page {n + 1}
                 </p>
-                <p className="mt-0.5 text-[10px] leading-tight text-neutral-600">
-                  {t.name}
-                </p>
-                <p className="font-mono text-[9px] leading-tight break-all text-black">
-                  {t.code}
-                </p>
-                {/* Screen only: a reprinted sticker must not carry "used"
-                    onto the tube it is stuck to. */}
-                {t.used && (
-                  <p className="mt-0.5 text-[10px] font-medium text-red-600 print:hidden">
-                    already used
-                  </p>
-                )}
+                {page.map((row) => (
+                  <div
+                    key={row.participant}
+                    className="sticker-row grid grid-cols-3 gap-2 sm:grid-cols-6 xl:grid-cols-9"
+                  >
+                    {row.tubes.map((t) => (
+                      <div
+                        key={t.code}
+                        style={{ "--col": t.column } as React.CSSProperties}
+                        className="sticker rounded-lg border border-line bg-white p-2 text-center xl:[grid-column-start:var(--col)] print:rounded-none"
+                      >
+                        <GroupBand group={t.group} />
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={t.png} alt={t.code} className="mt-1 w-full" />
+                        {/* One line: a printed sticker is ~30 mm wide, and at
+                            11 px the ID broke at its last hyphen. */}
+                        <p className="sticker-id mt-1 font-mono text-[10px] leading-tight font-bold tracking-tight whitespace-nowrap text-black">
+                          {t.participant}
+                        </p>
+                        <p className="sticker-name mt-0.5 text-[10px] leading-tight text-neutral-600 print:text-black">
+                          {t.name}
+                        </p>
+                        {/* Screen only: see [PRINT_CSS] for why. */}
+                        <p className="font-mono text-[9px] leading-tight break-all text-black print:hidden">
+                          {t.code}
+                        </p>
+                        {/* Screen only: a reprinted sticker must not carry
+                            "used" onto the tube it is stuck to. */}
+                        {row.used && (
+                          <p className="mt-0.5 text-[10px] font-medium text-red-600 print:hidden">
+                            already used
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ))}
               </div>
             ))}
           </div>
