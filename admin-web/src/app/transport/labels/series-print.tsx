@@ -157,8 +157,9 @@ const PATIENTS_PER_PAGE = 8;
  * so rounding can never spill it onto a blank extra page, and it has a fixed
  * eight-row grid so a short last page keeps the same sticker size. That leaves
  * each sticker ~30 x 23 mm: room for the band (which names the tube), a
- * 15.5 mm QR and the participant ID. The full code is not printed — it would need a font
- * under 5 pt — and the NGO's own label on the tube already carries it as text.
+ * 14.5 mm QR, the participant ID, and under it the rest of the code
+ * (`ST-1/2026`), so the two lines read as the full code. The full code on one
+ * line would need a font under 5 pt: `…/SPUTUM-GA-GL/2026` is 32 characters.
  *
  * Unlayered, so it wins over the Tailwind utilities on the same elements.
  */
@@ -199,8 +200,9 @@ const PRINT_CSS = `
     padding: 0.6mm;
     border: 0.2mm solid #bbb;
   }
-  .sticker img { width: auto; height: 15.5mm; margin-top: 0.4mm; }
+  .sticker img { width: auto; height: 14.5mm; margin-top: 0.4mm; }
   .sticker .sticker-id { margin-top: 0.3mm; font-size: 7pt; }
+  .sticker .sticker-code { margin-top: 0; font-size: 5.5pt; }
 }
 `;
 
@@ -540,9 +542,10 @@ export function SeriesPrint() {
                         <p className="sticker-id mt-1 font-mono text-[10px] leading-tight font-bold tracking-tight whitespace-nowrap text-black">
                           {t.participant}
                         </p>
-                        {/* Screen only: see [PRINT_CSS] for why. */}
-                        <p className="font-mono text-[9px] leading-tight break-all text-black print:hidden">
-                          {t.code}
+                        {/* The rest of the code, so ID + this line read as
+                            the full code: `ST-1/2026`. */}
+                        <p className="sticker-code font-mono text-[9px] leading-tight whitespace-nowrap text-black">
+                          {t.code.slice(t.participant.length + 1)}
                         </p>
                         {/* Screen only: a reprinted sticker must not carry
                             "used" onto the tube it is stuck to. */}
