@@ -47,15 +47,15 @@ import type { LabelPool, LabelStock } from "@/lib/types";
  * payload.
  */
 const TUBES = [
-  { suffix: "ST-1", name: "Stool 1", group: "stool" },
-  { suffix: "ST-2", name: "Stool 2", group: "stool" },
-  { suffix: "ST-3", name: "Stool 3", group: "stool" },
-  { suffix: "ST-4", name: "Stool 4", group: "stool" },
-  { suffix: "TS1", name: "Tongue Swab 1", group: "swab12" },
-  { suffix: "TS2", name: "Tongue Swab 2", group: "swab12" },
-  { suffix: "TS3", name: "Tongue Swab 3", group: "swab34" },
-  { suffix: "TS4", name: "Tongue Swab 4", group: "swab34" },
-  { suffix: "SPUTUM-GA-GL", name: "Sputum / GA / GL", group: "sputum" },
+  { suffix: "ST-1", band: "STOOL 1", group: "stool" },
+  { suffix: "ST-2", band: "STOOL 2", group: "stool" },
+  { suffix: "ST-3", band: "STOOL 3", group: "stool" },
+  { suffix: "ST-4", band: "STOOL 4", group: "stool" },
+  { suffix: "TS1", band: "SWAB 1", group: "swab12" },
+  { suffix: "TS2", band: "SWAB 2", group: "swab12" },
+  { suffix: "TS3", band: "SWAB 3", group: "swab34" },
+  { suffix: "TS4", band: "SWAB 4", group: "swab34" },
+  { suffix: "SPUTUM-GA-GL", band: "SPUTUM", group: "sputum" },
 ] as const;
 
 /**
@@ -68,8 +68,10 @@ const TUBES = [
  * smudged thermal label can lose either one on its own.
  *
  * Both swab pairs share a mark deliberately: the pair is the unit a rider
- * handles, and which of the two a tube is stays printed underneath in words.
- * The four stool tubes share one mark for the same reason.
+ * handles, and which of the two a tube is is the word beside the mark — each
+ * sticker's band names its own tube ("SWAB 3", "STOOL 2"), so the tube is not
+ * printed a second time underneath. The four stool tubes share one mark for
+ * the same reason. `band` here is the group's word, for the legend only.
  *
  * Kept in step with `TubeGroup` in `transport-app/lib/core/qr_label.dart` — the
  * rider matches the shape on screen to the shape in their hand, so if these two
@@ -85,7 +87,8 @@ const GROUPS = {
 type GroupKey = keyof typeof GROUPS;
 
 /**
- * One sticker's group band, drawn as SVG rather than a styled `div`.
+ * One sticker's band: its group's shape and its own tube's name, drawn as SVG
+ * rather than a styled `div`.
  *
  * A CSS background would not survive printing. Chrome leaves "Background
  * graphics" off unless the operator ticks it, so a black bar with white text
@@ -96,8 +99,9 @@ type GroupKey = keyof typeof GROUPS;
  * It also makes the shapes real geometry instead of `●▲■◆`, which would
  * otherwise depend on whichever font the print host happens to have.
  */
-function GroupBand({ group }: { group: GroupKey }) {
-  const { shape, band } = GROUPS[group];
+function GroupBand({ group, label }: { group: GroupKey; label?: string }) {
+  const { shape, band: groupBand } = GROUPS[group];
+  const band = label ?? groupBand;
   return (
     <svg
       viewBox="0 0 100 12"
@@ -132,6 +136,41 @@ function GroupBand({ group }: { group: GroupKey }) {
 }
 
 /**
+ * The tube's full code on one line, as SVG so it can be made to fit.
+ *
+ * A sticker is ~28 mm wide inside. A 24-character stool or swab code fits at
+ * ~5.5 pt, but `0004-ETBIC-MUM/SPUTUM-GA-GL/2026` is 32 and would need ~4 pt.
+ * So the font size is set for 24 characters, and a longer code is squeezed
+ * sideways (`textLength`) to the same width at the same height — narrower
+ * letters stay more legible than smaller ones. Monospace, so the natural
+ * width is known without measuring: 0.6 em per character.
+ */
+function CodeLine({ code }: { code: string }) {
+  const size = 100 / (24 * 0.6);
+  const fits = code.length * 0.6 * size <= 100;
+  return (
+    <svg
+      viewBox="0 0 100 8"
+      className="sticker-code mt-0.5 block w-full"
+      role="img"
+      aria-label={code}
+    >
+      <text
+        x="50"
+        y="6.4"
+        textAnchor="middle"
+        fontSize={size}
+        fontFamily="ui-monospace, Menlo, Consolas, monospace"
+        fill="#000"
+        {...(fits ? {} : { textLength: 100, lengthAdjust: "spacingAndGlyphs" })}
+      >
+        {code}
+      </text>
+    </svg>
+  );
+}
+
+/**
  * Patients per sheet. The NGO prints 500 at a time: 4,500 QR bitmaps, 63
  * pages. Drawing them is several seconds of main thread, so
  * [render] does it in chunks of [DRAW_CHUNK] and yields between them — the tab
@@ -152,9 +191,9 @@ const PATIENTS_PER_PAGE = 8;
  * A4 landscape is 297 x 210 mm. Each page box is a hair short of that (209 mm)
  * so rounding can never spill it onto a blank extra page, and it has a fixed
  * eight-row grid so a short last page keeps the same sticker size. That leaves
- * each sticker ~30 x 23 mm: room for the band, a 14 mm QR, the participant ID
- * and the tube's name. The full code is not printed — it would need a font
- * under 5 pt — and the NGO's own label on the tube already carries it as text.
+ * each sticker ~30 x 23 mm: room for the band (which names the tube), a
+ * 13.5 mm QR, the participant ID, and under it the full code on one line
+ * ([CodeLine]).
  *
  * Unlayered, so it wins over the Tailwind utilities on the same elements.
  */
@@ -195,9 +234,9 @@ const PRINT_CSS = `
     padding: 0.6mm;
     border: 0.2mm solid #bbb;
   }
-  .sticker img { width: auto; height: 14mm; margin-top: 0.4mm; }
+  .sticker img { width: auto; height: 13.5mm; margin-top: 0.4mm; }
   .sticker .sticker-id { margin-top: 0.3mm; font-size: 7pt; }
-  .sticker .sticker-name { margin-top: 0; font-size: 6pt; }
+  .sticker .sticker-code { margin-top: 0.2mm; }
 }
 `;
 
@@ -244,7 +283,7 @@ const serialNumber = (serial: string) => parseInt(serial.slice(0, 4), 10);
 
 interface Sticker {
   participant: string;
-  name: string;
+  band: string;
   code: string;
   png: string;
   group: GroupKey;
@@ -358,7 +397,7 @@ export function SeriesPrint() {
             const code = codeFor(s.serial, t.suffix);
             rows[row].tubes.push({
               participant: rows[row].participant,
-              name: t.name,
+              band: t.band,
               code,
               group: t.group,
               column: TUBES.findIndex((x) => x.suffix === t.suffix) + 1,
@@ -529,7 +568,7 @@ export function SeriesPrint() {
                         style={{ "--col": t.column } as React.CSSProperties}
                         className="sticker rounded-lg border border-line bg-white p-2 text-center xl:[grid-column-start:var(--col)] print:rounded-none"
                       >
-                        <GroupBand group={t.group} />
+                        <GroupBand group={t.group} label={t.band} />
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={t.png} alt={t.code} className="mt-1 w-full" />
                         {/* One line: a printed sticker is ~30 mm wide, and at
@@ -537,13 +576,7 @@ export function SeriesPrint() {
                         <p className="sticker-id mt-1 font-mono text-[10px] leading-tight font-bold tracking-tight whitespace-nowrap text-black">
                           {t.participant}
                         </p>
-                        <p className="sticker-name mt-0.5 text-[10px] leading-tight text-neutral-600 print:text-black">
-                          {t.name}
-                        </p>
-                        {/* Screen only: see [PRINT_CSS] for why. */}
-                        <p className="font-mono text-[9px] leading-tight break-all text-black print:hidden">
-                          {t.code}
-                        </p>
+                        <CodeLine code={t.code} />
                         {/* Screen only: a reprinted sticker must not carry
                             "used" onto the tube it is stuck to. */}
                         {row.used && (
