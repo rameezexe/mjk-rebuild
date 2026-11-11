@@ -136,6 +136,41 @@ function GroupBand({ group, label }: { group: GroupKey; label?: string }) {
 }
 
 /**
+ * The tube's full code on one line, as SVG so it can be made to fit.
+ *
+ * A sticker is ~28 mm wide inside. A 24-character stool or swab code fits at
+ * ~5.5 pt, but `0004-ETBIC-MUM/SPUTUM-GA-GL/2026` is 32 and would need ~4 pt.
+ * So the font size is set for 24 characters, and a longer code is squeezed
+ * sideways (`textLength`) to the same width at the same height — narrower
+ * letters stay more legible than smaller ones. Monospace, so the natural
+ * width is known without measuring: 0.6 em per character.
+ */
+function CodeLine({ code }: { code: string }) {
+  const size = 100 / (24 * 0.6);
+  const fits = code.length * 0.6 * size <= 100;
+  return (
+    <svg
+      viewBox="0 0 100 8"
+      className="sticker-code mt-0.5 block w-full"
+      role="img"
+      aria-label={code}
+    >
+      <text
+        x="50"
+        y="6.4"
+        textAnchor="middle"
+        fontSize={size}
+        fontFamily="ui-monospace, Menlo, Consolas, monospace"
+        fill="#000"
+        {...(fits ? {} : { textLength: 100, lengthAdjust: "spacingAndGlyphs" })}
+      >
+        {code}
+      </text>
+    </svg>
+  );
+}
+
+/**
  * Patients per sheet. The NGO prints 500 at a time: 4,500 QR bitmaps, 63
  * pages. Drawing them is several seconds of main thread, so
  * [render] does it in chunks of [DRAW_CHUNK] and yields between them — the tab
@@ -157,9 +192,8 @@ const PATIENTS_PER_PAGE = 8;
  * so rounding can never spill it onto a blank extra page, and it has a fixed
  * eight-row grid so a short last page keeps the same sticker size. That leaves
  * each sticker ~30 x 23 mm: room for the band (which names the tube), a
- * 14.5 mm QR, the participant ID, and under it the rest of the code
- * (`ST-1/2026`), so the two lines read as the full code. The full code on one
- * line would need a font under 5 pt: `…/SPUTUM-GA-GL/2026` is 32 characters.
+ * 13.5 mm QR, the participant ID, and under it the full code on one line
+ * ([CodeLine]).
  *
  * Unlayered, so it wins over the Tailwind utilities on the same elements.
  */
@@ -200,9 +234,9 @@ const PRINT_CSS = `
     padding: 0.6mm;
     border: 0.2mm solid #bbb;
   }
-  .sticker img { width: auto; height: 14.5mm; margin-top: 0.4mm; }
+  .sticker img { width: auto; height: 13.5mm; margin-top: 0.4mm; }
   .sticker .sticker-id { margin-top: 0.3mm; font-size: 7pt; }
-  .sticker .sticker-code { margin-top: 0; font-size: 5.5pt; }
+  .sticker .sticker-code { margin-top: 0.2mm; }
 }
 `;
 
@@ -542,11 +576,7 @@ export function SeriesPrint() {
                         <p className="sticker-id mt-1 font-mono text-[10px] leading-tight font-bold tracking-tight whitespace-nowrap text-black">
                           {t.participant}
                         </p>
-                        {/* The rest of the code, so ID + this line read as
-                            the full code: `ST-1/2026`. */}
-                        <p className="sticker-code font-mono text-[9px] leading-tight whitespace-nowrap text-black">
-                          {t.code.slice(t.participant.length + 1)}
-                        </p>
+                        <CodeLine code={t.code} />
                         {/* Screen only: a reprinted sticker must not carry
                             "used" onto the tube it is stuck to. */}
                         {row.used && (
