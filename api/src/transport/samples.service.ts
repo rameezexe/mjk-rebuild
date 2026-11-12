@@ -1382,35 +1382,56 @@ export class SamplesService {
       await this.location.recordPing(actor.id, fix, sampleId, dto.address);
     }
 
-    const leg = await this.prisma.sampleLeg.create({
-      data: {
-        sampleId,
-        stage: dto.stage,
-        round,
-        facilityId: dto.facilityId,
-        courierId: actor.id,
-        temperatureC: dto.temperatureC,
-        latitude: dto.latitude,
-        longitude: dto.longitude,
-        accuracyM: dto.accuracyM,
-        locationCheck: verdict.check,
-        distanceM: verdict.distanceM,
-        address: dto.address,
-        geofenceOverridden: dto.geofenceOverridden ?? false,
-        ackName: dto.ackName,
-        ackDesignation: dto.ackDesignation,
-        ackMobile: dto.ackMobile,
-        occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : undefined,
-      },
-    });
-
+    // The leg and the status it implies are one fact, written together
+    // (BUG-13). Apart, a restart between them -- a deploy reloading pm2 -- left
+    // a sample whose collect leg existed while its status still said
+    // otherwise: listed for the lab, then refused there.
     const nextStatus = STATUS_AFTER[dto.stage];
-    if (nextStatus) {
-      await this.prisma.sample.update({
-        where: { id: sampleId },
-        data: { status: nextStatus },
+    await this.prisma
+      .$transaction(async (tx) => {
+        await tx.sampleLeg.create({
+          data: {
+            sampleId,
+            stage: dto.stage,
+            round,
+            facilityId: dto.facilityId,
+            courierId: actor.id,
+            temperatureC: dto.temperatureC,
+            latitude: dto.latitude,
+            longitude: dto.longitude,
+            accuracyM: dto.accuracyM,
+            locationCheck: verdict.check,
+            distanceM: verdict.distanceM,
+            address: dto.address,
+            geofenceOverridden: dto.geofenceOverridden ?? false,
+            ackName: dto.ackName,
+            ackDesignation: dto.ackDesignation,
+            ackMobile: dto.ackMobile,
+            occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : undefined,
+          },
+        });
+        if (nextStatus) {
+          await tx.sample.update({
+            where: { id: sampleId },
+            data: { status: nextStatus },
+          });
+        }
+      })
+      // The `done` check above is not a lock: a double tap on a slow
+      // connection sends two requests that both pass it, and the unique index
+      // on (sampleId, stage, round) settles the race. The loser must hear the
+      // same 409 as a later retry -- which the app now treats as "already
+      // recorded" (BUG-9) -- not a 500.
+      .catch((e: unknown) => {
+        if (
+          e instanceof Error &&
+          'code' in e &&
+          (e as { code?: string }).code === 'P2002'
+        ) {
+          throw new ConflictException('That stage is already recorded');
+        }
+        throw e;
       });
-    }
 
     // First confirmed arrival fixes the site's coordinates — but only from a fix
     // that passed verification, or a spoofed one would poison the registry.
