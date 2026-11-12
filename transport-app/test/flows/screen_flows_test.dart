@@ -236,6 +236,37 @@ void main() {
       expect(bodies[1]['geofenceOverridden'], true);
       expect(find.textContaining('submitted to Bandra IRL'), findsOneWidget);
     });
+
+    testWidgets('BUG-9: a hand-over the server already holds does not block the batch', (t) async {
+      // The first sample's leg landed on an earlier tap whose reply was lost.
+      final requests = <String>[];
+      final first = Sample.fromJson(jsonDecode(s3) as Map<String, dynamic>);
+      final second = Sample.fromJson({...jsonDecode(s3) as Map<String, dynamic>, 'id': 'other-sample'});
+      final api = ApiClient(client: MockClient((r) async {
+        requests.add('${r.method} ${r.url.path}');
+        if (r.url.path == '/api/transport/samples/${first.id}/legs') {
+          return http.Response('{"message":"That stage is already recorded"}', 409);
+        }
+        if (r.url.path.endsWith('/legs')) return http.Response('{}', 201);
+        return http.Response('{"key":"k"}', 201);
+      }));
+      final draft = SubmitDraft(
+          lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+          fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 10, capturedAt: DateTime.now(), isMocked: false));
+      await t.pumpWidget(host(api, SubmitAckScreen(
+          draft: draft,
+          samples: [first, second],
+          ticked: {first.id: {'STOOL_1'}, second.id: {'STOOL_1'}})));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.enterText(find.byType(TextField).first, 'Lab Tech');
+      await sign(t);
+      await t.tap(find.textContaining('Submit 2 samples'));
+      await settleTicking(t);
+      expect(requests, contains('POST /api/transport/samples/other-sample/legs'));
+      // Its signature still goes on, so the hand-over is not left half-evidenced.
+      expect(requests, contains('POST /api/transport/samples/${first.id}/photos/signature'));
+      expect(find.textContaining('2 samples submitted to Bandra IRL'), findsOneWidget);
+    });
   });
 
   group('BUG-6 with the real auth controller and sign-in screen', () {

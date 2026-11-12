@@ -95,18 +95,16 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
         if (_submitted.contains(sample.id)) continue;
 
         if (!_legDone.contains(sample.id)) {
-          await api.post('/transport/samples/${sample.id}/legs', body: {
-            'stage': 'SUBMIT_TO_LAB',
-            if (d.temperatureC != null) 'temperatureC': d.temperatureC,
-            'latitude': d.fix.latitude,
-            'longitude': d.fix.longitude,
-            'accuracyM': d.fix.accuracyM,
-            'capturedAt': d.fix.capturedAt.toUtc().toIso8601String(),
-            'isMocked': d.fix.isMocked,
-            'ackName': _facultyName.text.trim(),
-            'ackDesignation': 'Lab Technician',
-            'geofenceOverridden': d.geofenceOverridden || _overrideTaken,
-          });
+          try {
+            await _postLabLeg(api, sample.id, d);
+          } on ApiException catch (e) {
+            // BUG-9: the server recorded this hand-over but the reply was lost
+            // to weak signal. Another rider cannot get here -- the server
+            // answers them 403 before it looks at stages -- so "already
+            // recorded" is this rider's own earlier tap. Without this one such
+            // sample blocked every sample after it in the batch, for good.
+            if (e.statusCode != 409) rethrow;
+          }
           _legDone.add(sample.id);
         }
 
@@ -159,6 +157,20 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       await _submit();
     }
   }
+
+  Future<void> _postLabLeg(ApiClient api, String sampleId, SubmitDraft d) =>
+      api.post('/transport/samples/$sampleId/legs', body: {
+        'stage': 'SUBMIT_TO_LAB',
+        if (d.temperatureC != null) 'temperatureC': d.temperatureC,
+        'latitude': d.fix.latitude,
+        'longitude': d.fix.longitude,
+        'accuracyM': d.fix.accuracyM,
+        'capturedAt': d.fix.capturedAt.toUtc().toIso8601String(),
+        'isMocked': d.fix.isMocked,
+        'ackName': _facultyName.text.trim(),
+        'ackDesignation': 'Lab Technician',
+        'geofenceOverridden': d.geofenceOverridden || _overrideTaken,
+      });
 
   Future<bool> _askRecordAnyway(String reason) async {
     final ok = await showDialog<bool>(
