@@ -154,6 +154,22 @@ class CollectionDraftSnapshot {
 
   bool get isStale => DateTime.now().difference(startedAt) > DraftStore.staleAfter;
 
+  /// Whether this draft is only a leftover of a collection [patient] already
+  /// holds, and can be cleared without losing anything.
+  ///
+  /// True when the draft's own tubes sit on a trip whose collection is
+  /// recorded -- see [Sample.hasRecordedCollectionOf] -- with one exception: a
+  /// first collection this phone has started saving. Its progress names the
+  /// sample it created, and it may still have photos to send; resuming is
+  /// what finishes it. Without that progress the phone never created the
+  /// record, so a recorded collection holding these tubes was saved some other
+  /// way: a second visit whose draft 1.0.11 never cleared, or one that its
+  /// Resume reopened as a new patient and re-saved without the patient's id.
+  bool isLeftoverOf(Sample patient) {
+    final ownFirstSave = draft.sampleId == null && progress.sampleId != null;
+    return !ownFirstSave && patient.hasRecordedCollectionOf(draft.labelCodes);
+  }
+
   Map<String, dynamic> toJson() => {
         'schemaVersion': DraftStore.schemaVersion,
         'startedAt': startedAt.toIso8601String(),

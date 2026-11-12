@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/auth.dart';
-import '../core/collect_draft.dart';
 import '../core/draft_store.dart';
 import '../core/label_pool.dart';
 import '../core/local_cache.dart';
@@ -44,7 +43,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadDraft() async {
     final api = context.read<ApiClient>();
     final snap = await DraftStore.instance.load();
-    if (snap != null && await _alreadySaved(api, snap.draft)) {
+    if (snap != null && await _alreadySaved(api, snap)) {
       await DraftStore.instance.clear();
       if (mounted) setState(() => _draft = null);
       return;
@@ -52,25 +51,29 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _draft = snap);
   }
 
-  /// A second-visit draft whose visit the server already holds.
+  /// A draft whose collection the server already holds.
   ///
   /// Before 1.0.12 a second visit never cleared its draft when it saved, so
-  /// riders updating from 1.0.11 carry these cards. Resuming one would record
-  /// the visit's evidence a second time on a visit that is finished. The
-  /// server decides: if the draft's own tubes sit on a trip whose collection
-  /// is recorded, the visit was saved and the draft is only a leftover. What
+  /// riders updating from 1.0.11 carry these cards -- some with the patient's
+  /// id, and some without, because 1.0.11's Resume reopened them as a new
+  /// patient and re-saved them that way. Resuming either would record the
+  /// visit's evidence again on a visit that is finished. The server decides,
+  /// by the draft's own tubes ([CollectionDraftSnapshot.isLeftoverOf]). What
   /// such a draft could still hold -- a box photo whose upload failed -- the
   /// record screen already offers to add again (BUG-5).
   ///
-  /// Only second visits: a first collection's draft carries its saver's
-  /// progress and resumes exactly where it stopped. Unreachable means keep the
-  /// card; it is checked again next time.
-  Future<bool> _alreadySaved(ApiClient api, CollectDraft d) async {
-    if (d.sampleId == null || d.labelCodes.isEmpty) return false;
+  /// Looked up by id when the draft has one, by serial when it does not; a
+  /// patient not on file (404) is a genuine first collection. Unreachable
+  /// means keep the card; it is checked again next time.
+  Future<bool> _alreadySaved(ApiClient api, CollectionDraftSnapshot snap) async {
+    final d = snap.draft;
+    if (d.labelCodes.isEmpty) return false;
     try {
-      final json = await api.get('/transport/samples/${d.sampleId}')
+      final json = await api.get(d.sampleId != null
+          ? '/transport/samples/${d.sampleId}'
+          : '/transport/samples/by-qr/${Uri.encodeComponent(d.qrCode)}')
           as Map<String, dynamic>;
-      return Sample.fromJson(json).hasRecordedCollectionOf(d.labelCodes);
+      return snap.isLeftoverOf(Sample.fromJson(json));
     } on ApiException {
       return false;
     }

@@ -408,10 +408,27 @@ class SampleSaver {
       // Encoded, not interpolated: an NGO serial contains slashes, and raw they
       // would split into extra path segments and 404 instead of reaching the
       // handler -- on the one path that only runs when a rider is retrying.
-      final existing = await api.get(
+      final existing = Sample.fromJson(await api.get(
         '/transport/samples/by-qr/${Uri.encodeComponent(d.qrCode)}',
-      ) as Map<String, dynamic>;
-      return Sample.fromJson(existing).id;
+      ) as Map<String, dynamic>);
+
+      // A first collection claims its tubes into trip 1, always. This draft's
+      // tubes on a later trip mean they were collected on a later visit, and
+      // the draft is that visit's leftover reopened as a new patient -- which
+      // build 1.0.11 did on Resume. Adopting the record would carry on past
+      // the visit's already-recorded leg (BUG-9) and file this form's
+      // photos on a finished visit, so stop before anything is sent.
+      final laterTrip = existing.tubes.any((t) =>
+          d.labelCodes.contains(t.code) && (t.round ?? 1) > 1);
+      if (laterTrip) {
+        throw ApiException(
+          409,
+          "This patient's later visit is already recorded. "
+          'Discard this collection.',
+          code: 'DRAFT_IS_LATER_VISIT',
+        );
+      }
+      return existing.id;
     }
   }
 }
