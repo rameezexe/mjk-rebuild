@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.11",
+  "latest": "1.0.12",
   "url": "/app/MJK-Transport.apk",
-  "notes": "Stool now has four tubes, ST-1 to ST-4. If something fails to save you will now see it, and an expired session asks you to sign in again without losing your collection. You can add a missing box photo or signature from the sample screen, and record a lab hand-over when the location check is off. This update is required.",
-  "min": "1.0.11"
+  "notes": "Forgot to scan a tube before saving? Scan it now, or open the patient and tap \"Add a tube to this collection\", any time before the lab hand-over. You are asked before continuing with only one tube. Up to 9 annexure pages. Saving on weak signal no longer gets stuck, all your samples show at the lab, and old ST stool stickers are refused at scan. This update is required.",
+  "min": "1.0.12"
 }

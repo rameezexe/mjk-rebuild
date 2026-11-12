@@ -8,16 +8,18 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
-**Status at 2026-11-12, release 1.0.12 built, not deployed.** Riders started and hit a
-dead end on day one: a rider who saved a patient after scanning one tube could not
-record the patient's other tubes until the lab hand-over (BUG-8). **BUG-8, CHG-7
-(annexure limit 5 → 9) and BUG-9..13 are all BUILT on branch
-`fix-add-tubes-to-open-trip`, and `pubspec.yaml` is bumped to `1.0.12+13`. Not merged,
-not deployed, no APK, `version.json` untouched.** 104 app tests, clean
-`flutter analyze`, API typechecks (one lint error remains, `GEOFENCE_METRES` unused,
-which predates this work). Nothing run against a database or on a handset. **Part 8 is
-the plan and the handset matrix: start there.** OPS-2 (nightly backup) is still not
-installed and comes before the deploy.
+**Status at 2026-11-13, 01:30 IST. 1.0.12+17 is RELEASED and the update is FORCED**
+(`min` = `1.0.12`). The API went out first (PR #13, merge `43b6979`, `deploy.sh`, smoke
+test passed, no migrations), then the app fixes found on the owner's handset (PR #14,
+merge `b355d14`, app only: BUG-14..16 below). APK sha256 `af6472427d4f…8bef84`, matching
+on both ends (`MJK-Transport-1.0.12.apk` and `MJK-Transport.apk`); `version.json`
+published last. Owner tested on a handset (Samsung, Android 17) against the live API:
+the add-tubes flow on TST serials, a second visit, the stale-card fix, the all-or-nothing
+lab tick and the shorter GPS wait. Rollback: the 1.0.11 `version.json` is in git history
+(`min` = `1.0.11`); `MJK-Transport-1.0.11.apk` is still on the box. 119 app tests, clean
+`flutter analyze`. **Data:** the ST-1 label repair ran on 2026-11-12 (OPS-5). **Still to
+do:** OPS-2 nightly backup (owner chose to do it after the release); OPS-1 test data,
+now larger; reprint sticker sheets; SEC-1's AWS half. **Part 8 has the details.**
 
 **Status at 2026-11-08, evening. 1.0.11+12 is RELEASED and the update is FORCED**
 (`min` = `1.0.11`). Merged in #8 (`f368f12`) and deployed with `deploy.sh`, so the
@@ -848,11 +850,13 @@ correctly across app restarts.
 
 ## Part 5 — Operational follow-ups
 
-- **OPS-1 — Clean up test data.** Sample `9001-ETBIC-TST/2026` is orphaned (no collect
-  leg). Test serials `9001`/`9002` under the fake city `TST` were imported for device
-  testing. Deleting the sample must also null `sampleId` on its `SampleLabel` rows to
-  return them to stock. Prod DB mutation — blast radius, backup check and explicit go
-  required.
+- **OPS-1 — Clean up test data.** Test serials `9001`..`9004` under the fake city `TST`
+  were imported for device testing. **Updated 2026-11-13:** the old orphan was deleted
+  from the Dev console on 2026-11-12, but the 1.0.12 handset test created new TST
+  samples (9001 with two visits, both at the lab; possibly 9002). Deleting a sample
+  releases its labels by itself (the relation's default is `SET NULL`), so delete, then
+  check for orphaned old `ST` labels (OPS-5). Prod DB mutation — blast radius, backup
+  check and explicit go required.
 - **OPS-2 — Nightly DB backup is still not installed.** `deploy/mjk-backup.sh` exists
   in the repo but was never put on the box. Current recovery point is "last deploy".
   Install to `/usr/local/bin`, run once by hand, add root cron
@@ -1434,14 +1438,62 @@ leaves a sample that reappears in the lab list and then refuses to submit. **Fix
 one `$transaction`, and map `P2002` on `@@unique([sampleId, stage, round])` to the
 same 409.
 
+### BUG-14 — A saved second visit left an "Unfinished collection" card — **DONE `4804485` + `bc6b7fc`, device-tested**
+
+Found on the handset. A second visit checkpoints a draft as the rider goes, but
+`repeat_collect_screen.dart` never cleared it on save (since 1.0.9), so every second
+visit left a resume card. Resume reopened it as a **new patient**; 1.0.11's Resume also
+re-saved the draft without the patient's id. On 1.0.12, saving that form would have
+adopted the existing record and, past BUG-9's 409 handling, filed its photos on the
+finished visit.
+
+**As built.** The second-visit screen clears its own draft once saved; Resume reopens a
+second-visit draft as one; the home screen clears a draft whose tubes the server shows
+on a recorded collection (by id, or by serial for an id-less one), except a first
+collection whose own save progress names the sample. The saver refuses a "first
+collection" whose tubes are on a trip after 1 (`DRAFT_IS_LATER_VISIT`). Proven on the
+owner's phone: the stale 9001 card cleared by itself on build 15.
+
+### BUG-15 — Ticking one of a patient's tubes at the lab submitted all of them — **DONE `4c861e6` (option A), device-tested**
+
+A lab hand-over is recorded per visit, and the sign-off never sent the ticks, so the
+unticked tubes were recorded as handed over. **Owner's ruling: A now, B later.** A:
+Continue is refused while any patient has only some tubes ticked. **B (backlog):** a
+real partial hand-over, where ticked tubes are recorded and the rest stay in the lab
+list. It needs a per-tube hand-over record and a second lab leg per round (today
+`@@unique([sampleId, stage, round])`), so a migration, API, app and the admin PDF.
+
+### BUG-16 — "Getting your location…" ran the full 25 s indoors — **DONE `932dbad`, device-tested**
+
+`currentFix` waited for 40 m or 25 s, and on Android the one-off stream used the 10 s
+route-tracking interval. Now a 100 m reading ends the wait after 5 s, and one-off waits
+read every second. Trade-off: collection coordinates can be up to 100 m off, so a
+remembered pickup place (matched within 120 m) is occasionally missed.
+
+### OPS-5 — Orphaned old `ST` labels with no ST-1 — **REPAIRED 2026-11-12 18:45 UTC**
+
+CHG-1's migration kept `ST` and skipped `ST-1` for the 15 serials whose `ST` was
+claimed. All 15 samples were then deleted from the Dev console (2026-11-12 08:43–08:48
+UTC, DEVELOPER role, pre-launch test collections), which released those `ST` labels.
+That left 11 real serials (MUM 0005–0010; CHN 0010, 0017, 0018, 0023, 0024) and TST
+9001–9004 with an unused retired `ST` and no `ST-1`: the sticker sheet prints ST-1 when
+`ST` is unclaimed, and the server refused it ("not part of the issued series"). No live
+sample was affected. **Repair** (backup `prerepair-20261112-184456.dump`, local and S3):
+one transaction added `ST-1` and deleted the unused `ST` for exactly those 15, guarded by
+a count check; audit entry `ops.labels.repair-st1`. Re-check:
+`SELECT … FROM "SampleLabel" WHERE "code" LIKE '%/ST/%' AND "sampleId" IS NULL` returns 0
+rows. **Risk remains (backlog):** deleting a sample that claimed an old `ST` recreates
+the gap. Run that query after any sample delete, until "release a tube" is an admin
+action that handles it.
+
 ### Release order
 
-1. OPS-2 first: nightly backup installed and run once (owner, on the box).
-2. ~~BUG-9..13 on the branch; tests, analyze, API typecheck; bump to `1.0.12+13`.~~
-   Done 2026-11-12.
-3. PR, merge, `deploy.sh` outside riders' hours (owner).
-4. Build the APK from `transport-app/`; handset matrix below against the live API.
-5. APK to `/srv/mjk/downloads/`, then `version.json` with `min` = `1.0.12`, last.
+1. ~~OPS-2 first~~ The owner deferred the nightly backup to after the release;
+   `deploy.sh` and OPS-5 each took their own dump. **Still open.**
+2. ~~BUG-9..13 on the branch; bump to `1.0.12+13`.~~ Done 2026-11-12.
+3. ~~PR, merge, `deploy.sh`.~~ Done: PR #13, smoke test passed.
+4. ~~APK; handset matrix.~~ Done, and the handset found BUG-14..16 (PR #14, build 17).
+5. ~~APK to `/srv/mjk/downloads/`, then `version.json`.~~ Done 2026-11-13; forced.
 
 ### Handset matrix
 
@@ -1498,7 +1550,8 @@ Location, found by a second read-through the same day (not in 1.0.12):
 - One glitched fix makes the next genuine one look like an impossible jump (flagged,
   the rider can still proceed).
 
-Owner's ruling needed (each changes what the record means):
+Owner's ruling needed (each changes what the record means; the first is now ruled,
+see BUG-15):
 - Unticked tubes at the lab are not stored; ticking one tube submits the whole sample.
   Require all ticks, or store which were handed over?
 - A collect leg's `occurredAt` is the save time, not when the rider was with the
