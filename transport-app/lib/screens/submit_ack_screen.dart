@@ -54,6 +54,19 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   /// was handed over at the same place, from the same fix.
   bool _overrideTaken = false;
 
+  /// How long a position is reused before the hand-over asks for a new one.
+  /// Under the server's two-minute freshness rule with room for the save to
+  /// travel: a fix that is 100 s old when sent is 125 s old when judged.
+  static const _reuseFixFor = Duration(seconds: 90);
+
+  /// The position hand-overs are being sent with. Starts as the check-in fix
+  /// and is replaced only when it gets old -- see [_positionNow].
+  late Fix _fix = widget.draft.fix;
+
+  /// GPS failed once during this attempt. Not asked again until the next
+  /// tap: indoors it will fail again, and each try costs the rider 15 s.
+  bool _gpsGaveUp = false;
+
   @override
   void initState() {
     super.initState();
@@ -87,19 +100,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       final api = context.read<ApiClient>();
       final gps = context.read<LocationService>();
       final d = widget.draft;
-
-      // A fresh position for the hand-over itself (BUG-12). The check-in fix
-      // was taken before the rider ticked every tube and the technician
-      // signed, and the server refuses a fix older than two minutes -- so on
-      // the old fix almost every hand-over asked "Record anyway" and was
-      // stored as overridden, which made the flag mean nothing to an admin.
-      // Falls back to the check-in fix rather than failing: indoors at a lab
-      // is where GPS gives up, and the server still judges whatever is sent.
-      Fix fix = d.fix;
-      try {
-        fix = await gps.currentFix(timeout: const Duration(seconds: 15));
-      } catch (_) {}
-      if (!mounted) return;
+      _gpsGaveUp = false;
 
       // The signature is drawn on a white canvas and uploaded as-is: a GPS/time
       // stamp over the strokes only makes it unreadable, and the leg it belongs
@@ -110,6 +111,10 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
         if (_submitted.contains(sample.id)) continue;
 
         if (!_legDone.contains(sample.id)) {
+          // Asked per sample, not once per batch: twenty samples on weak
+          // signal can outlast the two-minute rule partway through.
+          final fix = await _positionNow(gps);
+          if (!mounted) return;
           try {
             await _postLabLeg(api, sample.id, d, fix);
           } on ApiException catch (e) {
@@ -171,6 +176,30 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       setState(() => _overrideTaken = true);
       await _submit();
     }
+  }
+
+  /// The position to send with the next hand-over (BUG-12).
+  ///
+  /// The check-in fix was taken before the rider ticked every tube and the
+  /// technician signed, and the server refuses one older than two minutes, so
+  /// on that fix alone almost every hand-over asked "Record anyway" and was
+  /// stored as overridden -- which made the flag mean nothing to an admin.
+  ///
+  /// Reused while young, though, rather than replaced on every tap. A fresh
+  /// reading taken deeper inside the lab can be far worse than the check-in
+  /// one, and the server refuses anything wider than 150 m; always replacing
+  /// it would flag a quick hand-over that the check-in fix would have passed.
+  /// When GPS gives up, the last position is sent anyway: the server still
+  /// judges it, and the rider can still record the hand-over.
+  Future<Fix> _positionNow(LocationService gps) async {
+    final age = DateTime.now().difference(_fix.capturedAt);
+    if (age < _reuseFixFor || _gpsGaveUp) return _fix;
+    try {
+      _fix = await gps.currentFix(timeout: const Duration(seconds: 15));
+    } catch (_) {
+      _gpsGaveUp = true;
+    }
+    return _fix;
   }
 
   Future<void> _postLabLeg(

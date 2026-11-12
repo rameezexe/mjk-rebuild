@@ -40,12 +40,29 @@ class FakeLocation extends LocationService {
       Fix(latitude: 19.07, longitude: 72.87, accuracyM: 20, capturedAt: DateTime.now(), isMocked: false);
 }
 
+/// A GPS that counts how often it is asked, and answers with a fix of a
+/// chosen age -- an old one makes every later sample in a batch ask again.
+class CountingLocation extends FakeLocation {
+  CountingLocation(super.api, {this.age = Duration.zero});
+  final Duration age;
+  int asked = 0;
+  @override
+  Future<Fix> currentFix({Duration timeout = const Duration(seconds: 25)}) async {
+    asked++;
+    return Fix(latitude: 19.07, longitude: 72.87, accuracyM: 20,
+        capturedAt: DateTime.now().subtract(age), isMocked: false);
+  }
+}
+
 /// A GPS that never gets a fix, as indoors at a lab.
 class NoFixLocation extends FakeLocation {
   NoFixLocation(super.api);
+  int asked = 0;
   @override
-  Future<Fix> currentFix({Duration timeout = const Duration(seconds: 25)}) async =>
-      throw TimeoutException('No location fix');
+  Future<Fix> currentFix({Duration timeout = const Duration(seconds: 25)}) async {
+    asked++;
+    throw TimeoutException('No location fix');
+  }
 }
 
 Widget host(ApiClient api, Widget child, {AuthController? auth, LocationService? gps}) => MultiProvider(
@@ -280,14 +297,14 @@ void main() {
   });
 
   group('BUG-12 at sign-off', () {
-    // The check-in fix is five minutes old by the time the technician signs:
-    // past the server's two-minute freshness rule.
-    SubmitDraft oldFixDraft() => SubmitDraft(
-        lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
-        fix: Fix(latitude: 19.0, longitude: 72.8, accuracyM: 30,
-            capturedAt: DateTime.now().subtract(const Duration(minutes: 5)), isMocked: false));
-
-    Future<Map<String, dynamic>> signOff(WidgetTester t, {LocationService Function(ApiClient)? gps}) async {
+    // By default the check-in fix is five minutes old by the time the
+    // technician signs: past the server's two-minute freshness rule.
+    Future<List<Map<String, dynamic>>> signOff(
+      WidgetTester t, {
+      LocationService? Function(ApiClient)? gps,
+      Duration checkInAge = const Duration(minutes: 5),
+      int samples = 1,
+    }) async {
       final legs = <Map<String, dynamic>>[];
       final api = ApiClient(client: MockClient((r) async {
         if (r.url.path.endsWith('/legs')) {
@@ -296,20 +313,27 @@ void main() {
         }
         return http.Response('{"key":"k"}', 201);
       }));
-      final sample = Sample.fromJson(jsonDecode(s3) as Map<String, dynamic>);
+      final batch = [
+        for (var i = 0; i < samples; i++)
+          Sample.fromJson({...jsonDecode(s3) as Map<String, dynamic>, 'id': 'sample-$i'}),
+      ];
+      final draft = SubmitDraft(
+          lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+          fix: Fix(latitude: 19.0, longitude: 72.8, accuracyM: 30,
+              capturedAt: DateTime.now().subtract(checkInAge), isMocked: false));
       await t.pumpWidget(host(api,
-          SubmitAckScreen(draft: oldFixDraft(), samples: [sample], ticked: {sample.id: {'STOOL_1'}}),
+          SubmitAckScreen(draft: draft, samples: batch, ticked: {for (final s in batch) s.id: {'STOOL_1'}}),
           gps: gps?.call(api)));
       await t.pump(const Duration(milliseconds: 500));
       await t.enterText(find.byType(TextField).first, 'Lab Tech');
       await sign(t);
-      await t.tap(find.textContaining('Submit 1 sample'));
+      await t.tap(find.textContaining('Submit $samples sample'));
       await settleTicking(t);
-      return legs.single;
+      return legs;
     }
 
     testWidgets('sends a position taken at sign-off, not at check-in', (t) async {
-      final leg = await signOff(t);
+      final leg = (await signOff(t)).single;
       // FakeLocation's fix, not the draft's.
       expect(leg['latitude'], 19.07);
       expect(leg['accuracyM'], 20);
@@ -318,10 +342,41 @@ void main() {
     });
 
     testWidgets('keeps the check-in position when GPS gives up indoors', (t) async {
-      final leg = await signOff(t, gps: NoFixLocation.new);
+      final leg = (await signOff(t, gps: NoFixLocation.new)).single;
       expect(leg['latitude'], 19.0);
       expect(leg['accuracyM'], 30);
       expect(find.textContaining('submitted to Bandra IRL'), findsOneWidget);
+    });
+
+    testWidgets('a young check-in fix is sent as it is, without asking GPS', (t) async {
+      // Asking again indoors could only make it worse: a reading wider than
+      // 150 m is refused where the check-in one would have passed.
+      late CountingLocation gps;
+      final leg = (await signOff(t,
+              checkInAge: const Duration(seconds: 20),
+              gps: (api) => gps = CountingLocation(api)))
+          .single;
+      expect(gps.asked, 0);
+      expect(leg['latitude'], 19.0);
+    });
+
+    testWidgets('a long batch asks again once its position gets old', (t) async {
+      // Every fix this GPS returns is already past the reuse window, standing
+      // in for time running on while a slow batch uploads.
+      late CountingLocation gps;
+      final legs = await signOff(t,
+          samples: 3,
+          gps: (api) => gps = CountingLocation(api, age: const Duration(seconds: 95)));
+      expect(legs.length, 3);
+      expect(gps.asked, 3);
+    });
+
+    testWidgets('GPS that gives up indoors is asked once, not once per sample', (t) async {
+      late NoFixLocation gps;
+      final legs = await signOff(t, samples: 3, gps: (api) => gps = NoFixLocation(api));
+      expect(gps.asked, 1);
+      expect(legs.map((l) => l['latitude']), everyElement(19.0));
+      expect(find.textContaining('3 samples submitted to Bandra IRL'), findsOneWidget);
     });
   });
 
