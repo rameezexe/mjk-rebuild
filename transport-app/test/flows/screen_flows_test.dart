@@ -8,6 +8,7 @@
 /// nor its signature. Test data only.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -39,11 +40,19 @@ class FakeLocation extends LocationService {
       Fix(latitude: 19.07, longitude: 72.87, accuracyM: 20, capturedAt: DateTime.now(), isMocked: false);
 }
 
-Widget host(ApiClient api, Widget child, {AuthController? auth}) => MultiProvider(
+/// A GPS that never gets a fix, as indoors at a lab.
+class NoFixLocation extends FakeLocation {
+  NoFixLocation(super.api);
+  @override
+  Future<Fix> currentFix({Duration timeout = const Duration(seconds: 25)}) async =>
+      throw TimeoutException('No location fix');
+}
+
+Widget host(ApiClient api, Widget child, {AuthController? auth, LocationService? gps}) => MultiProvider(
       providers: [
         Provider<ApiClient>.value(value: api),
         ChangeNotifierProvider<AuthController>.value(value: auth ?? AuthController(api)),
-        ChangeNotifierProvider<LocationService>(create: (_) => FakeLocation(api)),
+        ChangeNotifierProvider<LocationService>(create: (_) => gps ?? FakeLocation(api)),
       ],
       child: MaterialApp(home: child),
     );
@@ -267,6 +276,52 @@ void main() {
       // Its signature still goes on, so the hand-over is not left half-evidenced.
       expect(requests, contains('POST /api/transport/samples/${first.id}/photos/signature'));
       expect(find.textContaining('2 samples submitted to Bandra IRL'), findsOneWidget);
+    });
+  });
+
+  group('BUG-12 at sign-off', () {
+    // The check-in fix is five minutes old by the time the technician signs:
+    // past the server's two-minute freshness rule.
+    SubmitDraft oldFixDraft() => SubmitDraft(
+        lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+        fix: Fix(latitude: 19.0, longitude: 72.8, accuracyM: 30,
+            capturedAt: DateTime.now().subtract(const Duration(minutes: 5)), isMocked: false));
+
+    Future<Map<String, dynamic>> signOff(WidgetTester t, {LocationService Function(ApiClient)? gps}) async {
+      final legs = <Map<String, dynamic>>[];
+      final api = ApiClient(client: MockClient((r) async {
+        if (r.url.path.endsWith('/legs')) {
+          legs.add(jsonDecode(r.body) as Map<String, dynamic>);
+          return http.Response('{}', 201);
+        }
+        return http.Response('{"key":"k"}', 201);
+      }));
+      final sample = Sample.fromJson(jsonDecode(s3) as Map<String, dynamic>);
+      await t.pumpWidget(host(api,
+          SubmitAckScreen(draft: oldFixDraft(), samples: [sample], ticked: {sample.id: {'STOOL_1'}}),
+          gps: gps?.call(api)));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.enterText(find.byType(TextField).first, 'Lab Tech');
+      await sign(t);
+      await t.tap(find.textContaining('Submit 1 sample'));
+      await settleTicking(t);
+      return legs.single;
+    }
+
+    testWidgets('sends a position taken at sign-off, not at check-in', (t) async {
+      final leg = await signOff(t);
+      // FakeLocation's fix, not the draft's.
+      expect(leg['latitude'], 19.07);
+      expect(leg['accuracyM'], 20);
+      final age = DateTime.now().difference(DateTime.parse(leg['capturedAt'] as String));
+      expect(age.inSeconds, lessThan(60));
+    });
+
+    testWidgets('keeps the check-in position when GPS gives up indoors', (t) async {
+      final leg = await signOff(t, gps: NoFixLocation.new);
+      expect(leg['latitude'], 19.0);
+      expect(leg['accuracyM'], 30);
+      expect(find.textContaining('submitted to Bandra IRL'), findsOneWidget);
     });
   });
 

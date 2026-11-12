@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
 import '../core/api_client.dart';
+import '../core/location.dart';
 import '../core/models.dart';
 import '../core/submit_draft.dart';
 import '../theme.dart';
@@ -84,7 +85,21 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
     var retry = false;
     try {
       final api = context.read<ApiClient>();
+      final gps = context.read<LocationService>();
       final d = widget.draft;
+
+      // A fresh position for the hand-over itself (BUG-12). The check-in fix
+      // was taken before the rider ticked every tube and the technician
+      // signed, and the server refuses a fix older than two minutes -- so on
+      // the old fix almost every hand-over asked "Record anyway" and was
+      // stored as overridden, which made the flag mean nothing to an admin.
+      // Falls back to the check-in fix rather than failing: indoors at a lab
+      // is where GPS gives up, and the server still judges whatever is sent.
+      Fix fix = d.fix;
+      try {
+        fix = await gps.currentFix(timeout: const Duration(seconds: 15));
+      } catch (_) {}
+      if (!mounted) return;
 
       // The signature is drawn on a white canvas and uploaded as-is: a GPS/time
       // stamp over the strokes only makes it unreadable, and the leg it belongs
@@ -96,7 +111,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
         if (!_legDone.contains(sample.id)) {
           try {
-            await _postLabLeg(api, sample.id, d);
+            await _postLabLeg(api, sample.id, d, fix);
           } on ApiException catch (e) {
             // BUG-9: the server recorded this hand-over but the reply was lost
             // to weak signal. Another rider cannot get here -- the server
@@ -158,15 +173,20 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
     }
   }
 
-  Future<void> _postLabLeg(ApiClient api, String sampleId, SubmitDraft d) =>
+  Future<void> _postLabLeg(
+    ApiClient api,
+    String sampleId,
+    SubmitDraft d,
+    Fix fix,
+  ) =>
       api.post('/transport/samples/$sampleId/legs', body: {
         'stage': 'SUBMIT_TO_LAB',
         if (d.temperatureC != null) 'temperatureC': d.temperatureC,
-        'latitude': d.fix.latitude,
-        'longitude': d.fix.longitude,
-        'accuracyM': d.fix.accuracyM,
-        'capturedAt': d.fix.capturedAt.toUtc().toIso8601String(),
-        'isMocked': d.fix.isMocked,
+        'latitude': fix.latitude,
+        'longitude': fix.longitude,
+        'accuracyM': fix.accuracyM,
+        'capturedAt': fix.capturedAt.toUtc().toIso8601String(),
+        'isMocked': fix.isMocked,
         'ackName': _facultyName.text.trim(),
         'ackDesignation': 'Lab Technician',
         'geofenceOverridden': d.geofenceOverridden || _overrideTaken,
