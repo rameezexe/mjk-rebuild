@@ -170,6 +170,20 @@ export class TransportController {
     return this.samples.openRound(id, dto, req.user);
   }
 
+  /**
+   * More tubes for the trip already in the rider's bag — the rest of a
+   * patient's set, scanned after the first tube was saved. Joins the current
+   * round; no new leg or evidence.
+   */
+  @Post('samples/:id/tubes')
+  addTubes(
+    @Param('id', EntityIdPipe) id: string,
+    @Body() dto: OpenRoundDto,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.samples.addTubes(id, dto, req.user);
+  }
+
   @Post('samples/:id/legs')
   recordLeg(
     @Param('id', EntityIdPipe) id: string,

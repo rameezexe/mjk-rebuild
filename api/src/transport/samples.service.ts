@@ -61,7 +61,7 @@ export const FORM_PAGES_MIN = 4;
 export const FORM_PAGES_MAX = 5;
 
 /** Pages of the annexure kept per trip. The app asks for at least one. */
-export const ANNEXURE_PAGES_MAX = 5;
+export const ANNEXURE_PAGES_MAX = 9;
 
 /**
  * How close a rider must be to a remembered place for it to fill itself in.
@@ -1180,6 +1180,121 @@ export class SamplesService {
   }
 
   /**
+   * Adds tubes to the trip already in the rider's bag.
+   *
+   * A rider scans one tube, continues, saves the patient -- and only then
+   * reaches for the child's other tubes. `openRound` rightly refuses, because
+   * the trip is not finished, and before this existed the remaining tubes rode
+   * to the lab unrecorded. They are not a second visit: they were handed over
+   * at the same door, in the same box, under the same signature. So they join
+   * the **current** round and its collect leg stands as their evidence; no new
+   * leg, photo or signature is asked for.
+   *
+   * Open only between the collect leg and the lab leg. Before the collect leg
+   * there is no evidence for the tubes to share; after the lab leg the box has
+   * been handed over and counted, and a tube appearing in it afterwards would
+   * be a record the lab never acknowledged.
+   */
+  async addTubes(sampleId: string, dto: OpenRoundDto, actor: Actor) {
+    const sample = await this.prisma.sample.findUnique({
+      where: { id: sampleId },
+      include: {
+        legs: { select: { stage: true, round: true, courierId: true } },
+        labels: { select: { code: true, round: true } },
+      },
+    });
+    if (!sample) throw new NotFoundException('Sample not found');
+
+    if (!isEtbicSerial(sample.qrCode)) {
+      throw new BadRequestException(
+        'This patient was recorded with a legacy MJK label, which has no second tube to collect',
+      );
+    }
+
+    const round = sample.currentRound;
+    const thisRound = sample.legs.filter((l) => l.round === round);
+    const collect = thisRound.find((l) => l.stage === 'COLLECT_FROM_POINT');
+    if (!collect) {
+      throw new ConflictException(
+        'Record the collection first — there is nothing to add these tubes to yet',
+      );
+    }
+    if (thisRound.some((l) => l.stage === 'SUBMIT_TO_LAB')) {
+      throw new ConflictException(
+        'This collection has already been handed over at the lab — collect these tubes as a new visit',
+      );
+    }
+
+    // The tubes join a box that is in one rider's hands. Unlike `openRound`,
+    // possession of a fresh label is not enough here: someone else adding to
+    // it would put a tube on a handover they will not be making.
+    if (actor.role !== 'ADMIN' && collect.courierId !== actor.id) {
+      throw new ForbiddenException(
+        'Another courier collected this round — it is in their bag',
+      );
+    }
+
+    const scanned = await this.resolveEtbicLabels(
+      dto.labelCodes,
+      sample.city ?? undefined,
+    );
+    if (scanned.serial !== sample.qrCode) {
+      throw new BadRequestException(
+        'Those labels belong to a different patient — check the serial matches',
+      );
+    }
+
+    // A retried request after a lost response must not read as a failure: the
+    // tubes it carries are already on this patient. Only the rest are claimed.
+    const mine = new Set(sample.labels.map((l) => l.code));
+    const fresh = scanned.codes.filter((c) => !mine.has(c));
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (fresh.length) {
+        // Same guard as the first collection: a label already on another
+        // child's record must never be absorbed quietly.
+        const { count } = await tx.sampleLabel.updateMany({
+          where: { code: { in: fresh }, sampleId: null },
+          data: {
+            sampleId,
+            claimedAt: new Date(),
+            round,
+            claimedById: actor.id,
+          },
+        });
+        if (count !== fresh.length) {
+          throw new ConflictException(
+            'One of those labels has already been used for another sample',
+          );
+        }
+
+        await tx.sample.update({
+          where: { id: sampleId },
+          data: {
+            specimenKinds: [
+              ...new Set([...sample.specimenKinds, ...scanned.specimenKinds]),
+            ],
+          },
+        });
+      }
+
+      return tx.sample.findUniqueOrThrow({
+        where: { id: sampleId },
+        include: SAMPLE_INCLUDE,
+      });
+    });
+
+    if (fresh.length) {
+      await this.audit(actor.id, 'sample.tubes.add', sampleId, {
+        round,
+        codes: fresh,
+        specimenKinds: scanned.specimenKinds,
+      });
+    }
+    return updated;
+  }
+
+  /**
    * Record one stage. Stages must happen in order — accepting them out of order
    * would corrupt both the status and the kilometre totals used for invoicing.
    */
@@ -1267,35 +1382,56 @@ export class SamplesService {
       await this.location.recordPing(actor.id, fix, sampleId, dto.address);
     }
 
-    const leg = await this.prisma.sampleLeg.create({
-      data: {
-        sampleId,
-        stage: dto.stage,
-        round,
-        facilityId: dto.facilityId,
-        courierId: actor.id,
-        temperatureC: dto.temperatureC,
-        latitude: dto.latitude,
-        longitude: dto.longitude,
-        accuracyM: dto.accuracyM,
-        locationCheck: verdict.check,
-        distanceM: verdict.distanceM,
-        address: dto.address,
-        geofenceOverridden: dto.geofenceOverridden ?? false,
-        ackName: dto.ackName,
-        ackDesignation: dto.ackDesignation,
-        ackMobile: dto.ackMobile,
-        occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : undefined,
-      },
-    });
-
+    // The leg and the status it implies are one fact, written together
+    // (BUG-13). Apart, a restart between them -- a deploy reloading pm2 -- left
+    // a sample whose collect leg existed while its status still said
+    // otherwise: listed for the lab, then refused there.
     const nextStatus = STATUS_AFTER[dto.stage];
-    if (nextStatus) {
-      await this.prisma.sample.update({
-        where: { id: sampleId },
-        data: { status: nextStatus },
+    await this.prisma
+      .$transaction(async (tx) => {
+        await tx.sampleLeg.create({
+          data: {
+            sampleId,
+            stage: dto.stage,
+            round,
+            facilityId: dto.facilityId,
+            courierId: actor.id,
+            temperatureC: dto.temperatureC,
+            latitude: dto.latitude,
+            longitude: dto.longitude,
+            accuracyM: dto.accuracyM,
+            locationCheck: verdict.check,
+            distanceM: verdict.distanceM,
+            address: dto.address,
+            geofenceOverridden: dto.geofenceOverridden ?? false,
+            ackName: dto.ackName,
+            ackDesignation: dto.ackDesignation,
+            ackMobile: dto.ackMobile,
+            occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : undefined,
+          },
+        });
+        if (nextStatus) {
+          await tx.sample.update({
+            where: { id: sampleId },
+            data: { status: nextStatus },
+          });
+        }
+      })
+      // The `done` check above is not a lock: a double tap on a slow
+      // connection sends two requests that both pass it, and the unique index
+      // on (sampleId, stage, round) settles the race. The loser must hear the
+      // same 409 as a later retry -- which the app now treats as "already
+      // recorded" (BUG-9) -- not a 500.
+      .catch((e: unknown) => {
+        if (
+          e instanceof Error &&
+          'code' in e &&
+          (e as { code?: string }).code === 'P2002'
+        ) {
+          throw new ConflictException('That stage is already recorded');
+        }
+        throw e;
       });
-    }
 
     // First confirmed arrival fixes the site's coordinates — but only from a fix
     // that passed verification, or a spoofed one would poison the registry.

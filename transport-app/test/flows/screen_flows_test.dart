@@ -8,6 +8,7 @@
 /// nor its signature. Test data only.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -25,6 +26,7 @@ import 'package:mjk_transport/screens/auth_screens.dart';
 import 'package:mjk_transport/screens/sample_detail_screen.dart';
 import 'package:mjk_transport/screens/submit_ack_screen.dart';
 import 'package:mjk_transport/screens/submit_checkin_screen.dart';
+import 'package:mjk_transport/screens/submit_line_list_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
@@ -38,11 +40,36 @@ class FakeLocation extends LocationService {
       Fix(latitude: 19.07, longitude: 72.87, accuracyM: 20, capturedAt: DateTime.now(), isMocked: false);
 }
 
-Widget host(ApiClient api, Widget child, {AuthController? auth}) => MultiProvider(
+/// A GPS that counts how often it is asked, and answers with a fix of a
+/// chosen age -- an old one makes every later sample in a batch ask again.
+class CountingLocation extends FakeLocation {
+  CountingLocation(super.api, {this.age = Duration.zero});
+  final Duration age;
+  int asked = 0;
+  @override
+  Future<Fix> currentFix({Duration timeout = const Duration(seconds: 25)}) async {
+    asked++;
+    return Fix(latitude: 19.07, longitude: 72.87, accuracyM: 20,
+        capturedAt: DateTime.now().subtract(age), isMocked: false);
+  }
+}
+
+/// A GPS that never gets a fix, as indoors at a lab.
+class NoFixLocation extends FakeLocation {
+  NoFixLocation(super.api);
+  int asked = 0;
+  @override
+  Future<Fix> currentFix({Duration timeout = const Duration(seconds: 25)}) async {
+    asked++;
+    throw TimeoutException('No location fix');
+  }
+}
+
+Widget host(ApiClient api, Widget child, {AuthController? auth, LocationService? gps}) => MultiProvider(
       providers: [
         Provider<ApiClient>.value(value: api),
         ChangeNotifierProvider<AuthController>.value(value: auth ?? AuthController(api)),
-        ChangeNotifierProvider<LocationService>(create: (_) => FakeLocation(api)),
+        ChangeNotifierProvider<LocationService>(create: (_) => gps ?? FakeLocation(api)),
       ],
       child: MaterialApp(home: child),
     );
@@ -94,6 +121,16 @@ void main() {
       expect(find.text('Add now'), findsNWidgets(2));
     });
 
+    testWidgets('a collection still in the bag offers to add a tube, not a new visit', (t) async {
+      // Launch-day bug: one tube saved, the rest of the set never scanned.
+      final api = ApiClient(client: MockClient((r) async => http.Response(s3, 200)));
+      await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('Add a tube to this collection'), 200);
+      expect(find.text('Add a tube to this collection'), findsOneWidget);
+      expect(find.text('Collect another tube'), findsNothing);
+    });
+
     testWidgets('re-signing uploads to the collect stage, then the warning clears', (t) async {
       final requests = <String>[];
       var signed = false;
@@ -113,6 +150,8 @@ void main() {
       final addSig = find.descendant(
           of: find.ancestor(of: find.text('Signature missing'), matching: find.byType(Row)).first,
           matching: find.text('Add now'));
+      await t.ensureVisible(addSig);
+      await t.pumpAndSettle();
       await t.tap(addSig);
       await t.pumpAndSettle();
       expect(find.text('Signature — Collect from point'), findsOneWidget);
@@ -139,9 +178,12 @@ void main() {
       await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
       await t.pumpAndSettle();
       await t.scrollUntilVisible(find.text('Signature missing'), 200);
-      await t.tap(find.descendant(
+      final addSig = find.descendant(
           of: find.ancestor(of: find.text('Signature missing'), matching: find.byType(Row)).first,
-          matching: find.text('Add now')));
+          matching: find.text('Add now'));
+      await t.ensureVisible(addSig);
+      await t.pumpAndSettle();
+      await t.tap(addSig);
       await t.pumpAndSettle();
       await sign(t);
       await t.tap(find.text('Save signature'));
@@ -220,6 +262,148 @@ void main() {
       expect(bodies[0]['geofenceOverridden'], false);
       expect(bodies[1]['geofenceOverridden'], true);
       expect(find.textContaining('submitted to Bandra IRL'), findsOneWidget);
+    });
+
+    testWidgets('BUG-9: a hand-over the server already holds does not block the batch', (t) async {
+      // The first sample's leg landed on an earlier tap whose reply was lost.
+      final requests = <String>[];
+      final first = Sample.fromJson(jsonDecode(s3) as Map<String, dynamic>);
+      final second = Sample.fromJson({...jsonDecode(s3) as Map<String, dynamic>, 'id': 'other-sample'});
+      final api = ApiClient(client: MockClient((r) async {
+        requests.add('${r.method} ${r.url.path}');
+        if (r.url.path == '/api/transport/samples/${first.id}/legs') {
+          return http.Response('{"message":"That stage is already recorded"}', 409);
+        }
+        if (r.url.path.endsWith('/legs')) return http.Response('{}', 201);
+        return http.Response('{"key":"k"}', 201);
+      }));
+      final draft = SubmitDraft(
+          lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+          fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 10, capturedAt: DateTime.now(), isMocked: false));
+      await t.pumpWidget(host(api, SubmitAckScreen(
+          draft: draft,
+          samples: [first, second],
+          ticked: {first.id: {'STOOL_1'}, second.id: {'STOOL_1'}})));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.enterText(find.byType(TextField).first, 'Lab Tech');
+      await sign(t);
+      await t.tap(find.textContaining('Submit 2 samples'));
+      await settleTicking(t);
+      expect(requests, contains('POST /api/transport/samples/other-sample/legs'));
+      // Its signature still goes on, so the hand-over is not left half-evidenced.
+      expect(requests, contains('POST /api/transport/samples/${first.id}/photos/signature'));
+      expect(find.textContaining('2 samples submitted to Bandra IRL'), findsOneWidget);
+    });
+  });
+
+  group('BUG-12 at sign-off', () {
+    // By default the check-in fix is five minutes old by the time the
+    // technician signs: past the server's two-minute freshness rule.
+    Future<List<Map<String, dynamic>>> signOff(
+      WidgetTester t, {
+      LocationService? Function(ApiClient)? gps,
+      Duration checkInAge = const Duration(minutes: 5),
+      int samples = 1,
+    }) async {
+      final legs = <Map<String, dynamic>>[];
+      final api = ApiClient(client: MockClient((r) async {
+        if (r.url.path.endsWith('/legs')) {
+          legs.add(jsonDecode(r.body) as Map<String, dynamic>);
+          return http.Response('{}', 201);
+        }
+        return http.Response('{"key":"k"}', 201);
+      }));
+      final batch = [
+        for (var i = 0; i < samples; i++)
+          Sample.fromJson({...jsonDecode(s3) as Map<String, dynamic>, 'id': 'sample-$i'}),
+      ];
+      final draft = SubmitDraft(
+          lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+          fix: Fix(latitude: 19.0, longitude: 72.8, accuracyM: 30,
+              capturedAt: DateTime.now().subtract(checkInAge), isMocked: false));
+      await t.pumpWidget(host(api,
+          SubmitAckScreen(draft: draft, samples: batch, ticked: {for (final s in batch) s.id: {'STOOL_1'}}),
+          gps: gps?.call(api)));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.enterText(find.byType(TextField).first, 'Lab Tech');
+      await sign(t);
+      await t.tap(find.textContaining('Submit $samples sample'));
+      await settleTicking(t);
+      return legs;
+    }
+
+    testWidgets('sends a position taken at sign-off, not at check-in', (t) async {
+      final leg = (await signOff(t)).single;
+      // FakeLocation's fix, not the draft's.
+      expect(leg['latitude'], 19.07);
+      expect(leg['accuracyM'], 20);
+      final age = DateTime.now().difference(DateTime.parse(leg['capturedAt'] as String));
+      expect(age.inSeconds, lessThan(60));
+    });
+
+    testWidgets('keeps the check-in position when GPS gives up indoors', (t) async {
+      final leg = (await signOff(t, gps: NoFixLocation.new)).single;
+      expect(leg['latitude'], 19.0);
+      expect(leg['accuracyM'], 30);
+      expect(find.textContaining('submitted to Bandra IRL'), findsOneWidget);
+    });
+
+    testWidgets('a young check-in fix is sent as it is, without asking GPS', (t) async {
+      // Asking again indoors could only make it worse: a reading wider than
+      // 150 m is refused where the check-in one would have passed.
+      late CountingLocation gps;
+      final leg = (await signOff(t,
+              checkInAge: const Duration(seconds: 20),
+              gps: (api) => gps = CountingLocation(api)))
+          .single;
+      expect(gps.asked, 0);
+      expect(leg['latitude'], 19.0);
+    });
+
+    testWidgets('a long batch asks again once its position gets old', (t) async {
+      // Every fix this GPS returns is already past the reuse window, standing
+      // in for time running on while a slow batch uploads.
+      late CountingLocation gps;
+      final legs = await signOff(t,
+          samples: 3,
+          gps: (api) => gps = CountingLocation(api, age: const Duration(seconds: 95)));
+      expect(legs.length, 3);
+      expect(gps.asked, 3);
+    });
+
+    testWidgets('GPS that gives up indoors is asked once, not once per sample', (t) async {
+      late NoFixLocation gps;
+      final legs = await signOff(t, samples: 3, gps: (api) => gps = NoFixLocation(api));
+      expect(gps.asked, 1);
+      expect(legs.map((l) => l['latitude']), everyElement(19.0));
+      expect(find.textContaining('3 samples submitted to Bandra IRL'), findsOneWidget);
+    });
+  });
+
+  group('BUG-11 on the real hand-over list', () {
+    SubmitDraft labDraft() => SubmitDraft(
+        lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+        fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 10, capturedAt: DateTime.now(), isMocked: false));
+
+    testWidgets('asks for the whole queue, not the default page of 25', (t) async {
+      final queries = <Map<String, String>>[];
+      final api = ApiClient(client: MockClient((r) async {
+        queries.add(r.url.queryParameters);
+        return http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 1}), 200);
+      }));
+      await t.pumpWidget(host(api, SubmitLineListScreen(draft: labDraft())));
+      await t.pumpAndSettle();
+      expect(queries.single['limit'], '200');
+      expect(queries.single['status'], 'COLLECTED');
+      expect(find.textContaining('more samples are not shown'), findsNothing);
+    });
+
+    testWidgets('says so when the queue is bigger than one load', (t) async {
+      final api = ApiClient(client: MockClient((r) async =>
+          http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 201}), 200)));
+      await t.pumpWidget(host(api, SubmitLineListScreen(draft: labDraft())));
+      await t.pumpAndSettle();
+      expect(find.textContaining('200 more samples are not shown'), findsOneWidget);
     });
   });
 

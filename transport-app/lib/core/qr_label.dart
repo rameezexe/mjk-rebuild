@@ -147,6 +147,16 @@ EtbicLabel? parseEtbic(String code) {
 
 bool isEtbicLabel(String code) => _etbicPattern.hasMatch(normaliseLabel(code));
 
+/// The single `ST` stool sticker CHG-1 retired. Still parsed, because tubes
+/// collected before then carry it and a rider may scan one to open the record;
+/// never collected again, because the server deleted the unused ones and
+/// refuses them at save (BUG-10). The scanner says so before the form.
+bool isRetiredTube(EtbicLabel label) => label.specimenKind == 'STOOL';
+
+/// What the rider is told when they scan one to collect it.
+const retiredTubeMessage = 'This is an old stool sticker (ST) and is no longer '
+    'used. Use a stool sticker from the new sheet, ST-1 to ST-4.';
+
 /// `0001-ETBIC-MUM/2026` — the serial form, as stored on the sample.
 final _serialPattern = RegExp(r'^\d{4}-ETBIC-[A-Z]{3}/\d{4}$');
 

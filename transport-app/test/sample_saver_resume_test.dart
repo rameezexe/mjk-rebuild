@@ -316,4 +316,119 @@ void main() {
       expect(api.countOf('photos/form'), 0);
     });
   });
+
+  group('BUG-9: a leg the server kept although the reply was lost', () {
+    test('a first collection carries on to the photos', () async {
+      // Round 1 holds exactly the tube this draft scanned: the leg is ours.
+      final api = _LostReplyApi(serverTrip: {
+        'currentRound': 1,
+        'labels': [
+          {'code': '0001-ETBIC-MUM/ST/2026', 'specimenKind': 'STOOL', 'round': 1},
+        ],
+      });
+      final saver = SampleSaver(api: api, draft: _draft());
+
+      await saver.save(_form());
+
+      expect(saver.progress.legDone, isTrue);
+      expect(api.countOf('photos/annexure'), 1);
+      expect(api.countOf('photos/form'), 4);
+      expect(api.countOf('photos/signature'), 1);
+    });
+
+    test("refuses when the open trip is an older visit's", () async {
+      // The patient was adopted after a 409 on create, and its open trip holds
+      // other tubes. Carrying on would file this visit's annexure on that leg.
+      final api = _LostReplyApi(serverTrip: {
+        'currentRound': 1,
+        'labels': [
+          {'code': '0001-ETBIC-MUM/TS1/2026', 'specimenKind': 'SWAB_1', 'round': 1},
+        ],
+      });
+      final saver = SampleSaver(api: api, draft: _draft());
+
+      await expectLater(
+        saver.save(_form()),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 409)),
+      );
+      expect(saver.progress.legDone, isFalse);
+      expect(api.countOf('photos/'), 0);
+    });
+
+    test('a later visit is judged on its own round, not the first', () async {
+      final api = _LostReplyApi(serverTrip: {
+        'currentRound': 2,
+        'labels': [
+          {'code': '0001-ETBIC-MUM/ST/2026', 'specimenKind': 'STOOL', 'round': 1},
+          {'code': '0001-ETBIC-MUM/TS1/2026', 'specimenKind': 'SWAB_1', 'round': 2},
+        ],
+        'legs': [
+          {'id': 'l1', 'stage': 'COLLECT_FROM_POINT', 'round': 1, 'occurredAt': '2026-11-01T10:00:00.000Z'},
+          {'id': 'l2', 'stage': 'SUBMIT_TO_LAB', 'round': 1, 'occurredAt': '2026-11-01T12:00:00.000Z'},
+          {'id': 'l3', 'stage': 'COLLECT_FROM_POINT', 'round': 2, 'occurredAt': '2026-11-12T10:00:00.000Z'},
+        ],
+      });
+      final saver = SampleSaver.resume(
+        api: api,
+        draft: CollectDraft(
+          qrCode: '0001-ETBIC-MUM/2026',
+          sampleId: 's-1',
+          labelCodes: const ['0001-ETBIC-MUM/TS1/2026'],
+          pickupKind: 'HOUSE',
+          consentBy: 'SHARE_INDIA',
+          formPages: const [],
+        ),
+        from: const SaverProgress(sampleId: 's-1', roundOpened: true),
+      );
+
+      await saver.saveRound(
+        annexure: [_file('annexure-0.jpg')],
+        ackName: 'Ramesh',
+        ackRelation: 'Father',
+      );
+
+      expect(saver.progress.legDone, isTrue);
+      expect(api.countOf('photos/annexure'), 1);
+    });
+
+    test('any other refusal still stops the save', () async {
+      final api = _LostReplyApi(serverTrip: const {}, legStatus: 400);
+      final saver = SampleSaver(api: api, draft: _draft());
+
+      await expectLater(saver.save(_form()), throwsA(isA<ApiException>()));
+      expect(api.countOf('GET'), 0);
+    });
+  });
+}
+
+/// The server already holds this trip's collect leg: posting it again is
+/// refused, and reading the sample back shows what is there.
+class _LostReplyApi extends _FakeApi {
+  _LostReplyApi({required this.serverTrip, this.legStatus = 409});
+
+  final Map<String, dynamic> serverTrip;
+  final int legStatus;
+
+  @override
+  Future<dynamic> post(String path, {Object? body}) async {
+    if (path.endsWith('/legs')) {
+      calls.add('POST $path');
+      throw ApiException(legStatus, 'That stage is already recorded');
+    }
+    return super.post(path, body: body);
+  }
+
+  @override
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    calls.add('GET $path');
+    return {
+      'id': 's-1',
+      'qrCode': '0001-ETBIC-MUM/2026',
+      'status': 'COLLECTED',
+      'legs': [
+        {'id': 'l1', 'stage': 'COLLECT_FROM_POINT', 'round': 1, 'occurredAt': '2026-11-12T10:00:00.000Z'},
+      ],
+      ...serverTrip,
+    };
+  }
 }

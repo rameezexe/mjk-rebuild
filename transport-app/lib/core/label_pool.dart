@@ -19,6 +19,7 @@ class LabelPool {
     required this.cityCode,
     required this.serials,
     required this.usedSerials,
+    this.takenCodes = const {},
     this.updatedAt,
   });
 
@@ -30,6 +31,14 @@ class LabelPool {
   /// Those already claimed by a sample, as of [updatedAt].
   final Set<String> usedSerials;
 
+  /// The individual tubes already collected, by full printed code.
+  ///
+  /// Per tube, because a serial with one tube gone is a patient with eight
+  /// still to give, not a used-up label. The server has sent this alongside
+  /// [usedSerials] since rounds; empty from a cache written before this build
+  /// read it, which leaves [isTaken] false and [isUsed] still answering.
+  final Set<String> takenCodes;
+
   /// When this was last fetched — stale pools are still worth having, but the
   /// `used` flags drift as other riders collect.
   final DateTime? updatedAt;
@@ -40,19 +49,27 @@ class LabelPool {
   /// claimed a serial since, and the server is the one that decides.
   bool isUsed(String serial) => usedSerials.contains(serial);
 
+  /// This exact tube was collected, as of [updatedAt]. Advisory, like [isUsed].
+  bool isTaken(String code) => takenCodes.contains(code);
+
   static LabelPool fromJson(Map<String, dynamic> j) {
     final serials = <String>{};
     final used = <String>{};
+    final taken = <String>{};
     for (final raw in (j['serials'] as List? ?? const [])) {
       final row = raw as Map<String, dynamic>;
       final serial = row['serial'] as String;
       serials.add(serial);
       if (row['used'] == true) used.add(serial);
+      for (final c in (row['takenCodes'] as List? ?? const [])) {
+        taken.add(c as String);
+      }
     }
     return LabelPool(
       cityCode: j['cityCode'] as String,
       serials: serials,
       usedSerials: used,
+      takenCodes: taken,
       updatedAt: DateTime.tryParse(j['updatedAt'] as String? ?? ''),
     );
   }

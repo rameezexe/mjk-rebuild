@@ -6,7 +6,7 @@ import 'collect_draft.dart';
 
 /// Pages of the patient's Annexure kept per visit. At least one is required;
 /// the server holds the same ceiling (`ANNEXURE_PAGES_MAX`).
-const annexurePagesMax = 5;
+const annexurePagesMax = 9;
 
 /// Parameters the screen passes to [SampleSaver.save] once all form fields
 /// are validated. Keeps the method signature from growing indefinitely.
@@ -200,7 +200,7 @@ class SampleSaver {
 
     if (!_legDone) {
       final d = draft;
-      await api.post('/transport/samples/$sampleId/legs', body: {
+      await _postCollectLeg(sampleId, {
         'stage': 'COLLECT_FROM_POINT',
         if (d.temperatureC != null) 'temperatureC': d.temperatureC,
         if (d.fix != null) ...{
@@ -252,7 +252,7 @@ class SampleSaver {
 
     if (!_legDone) {
       final d = draft;
-      await api.post('/transport/samples/$sampleId/legs', body: {
+      await _postCollectLeg(sampleId, {
         'stage': 'COLLECT_FROM_POINT',
         if (d.temperatureC != null) 'temperatureC': d.temperatureC,
         if (d.fix != null) ...{
@@ -304,6 +304,39 @@ class SampleSaver {
     }
 
     return sampleId;
+  }
+
+  /// Records this trip's collect leg, treating "already recorded" as done when
+  /// the leg on the server is this rider's own (BUG-9).
+  ///
+  /// On weak signal the server can record the leg and the reply still time
+  /// out. The retry then gets a 409, and before this the rider was stuck on it
+  /// for good: every press of Save asked for the same leg again.
+  ///
+  /// A 409 alone does not prove the leg is ours. `_createSample` adopts an
+  /// existing patient on its own 409, and that patient's open trip may be an
+  /// older visit; carrying on there would file this visit's annexure on that
+  /// visit's leg. So the trip is checked by its tubes, which the server claimed
+  /// into the current round from exactly this draft's scan -- an older visit
+  /// never holds them. No tubes (a legacy MJK sticker, or a rescue) means
+  /// there is nothing to compare, and those only ever reach this trip.
+  /// Deliberately not by time: a phone clock that is off would decide it.
+  Future<void> _postCollectLeg(String sampleId, Map<String, dynamic> body) async {
+    try {
+      await api.post('/transport/samples/$sampleId/legs', body: body);
+    } on ApiException catch (e) {
+      if (e.statusCode != 409) rethrow;
+      final json = await api.get('/transport/samples/$sampleId')
+          as Map<String, dynamic>;
+      final sample = Sample.fromJson(json);
+      final thisTrip = sample.tubes
+          .where((t) => (t.round ?? 1) == sample.currentRound)
+          .map((t) => t.code)
+          .toSet();
+      final ours = sample.hasStage(Stage.collectFromPoint) &&
+          draft.labelCodes.every(thisTrip.contains);
+      if (!ours) rethrow;
+    }
   }
 
   Future<void> _putAnnexure(List<UploadFile> pages, String sampleId) async {

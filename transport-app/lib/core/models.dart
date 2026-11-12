@@ -352,6 +352,23 @@ class Sample {
   bool get canCollectAnotherTube =>
       isEtbicSerial(qrCode) && roundComplete && remainingSpecimenKinds.isNotEmpty;
 
+  /// True while this trip's tubes are in a bag: collected, not yet handed over
+  /// at the lab, with tubes left on the sheet.
+  ///
+  /// The state a rider is in when they saved the patient after one tube and
+  /// only then reached for the rest. Those tubes join this trip
+  /// (`POST samples/:id/tubes`) rather than opening a new one: same door, same
+  /// box, same signature. The opposite of [canCollectAnotherTube], which waits
+  /// for the trip to finish -- the two are never both true.
+  ///
+  /// Whether *this* rider holds the bag is not checked here: the app does not
+  /// know who recorded a leg, and the server refuses anyone else with a message
+  /// that says so.
+  bool get canAddTubeToCurrentTrip =>
+      isEtbicSerial(qrCode) &&
+      nextStage == Stage.submitToLab &&
+      remainingSpecimenKinds.isNotEmpty;
+
   String get statusLabel => switch (status) {
         'COLLECTED' => 'Collected — take to lab',
         'COMPLETED' => 'Submitted to lab',

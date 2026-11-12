@@ -359,7 +359,7 @@ model SampleLeg {
   ackDesignation     String?
   ackMobile          String?
   ackSignatureKey    String?
-  /// The patient's signed Annexure for this trip, page by page: one to five,
+  /// The patient's signed Annexure for this trip, page by page: one to nine,
   /// ordered as captured. Only a COLLECT_FROM_POINT leg carries any. Each
   /// visit has its own, so it lives on the visit's leg rather than the sample.
   annexurePhotoKeys  String[]      @default([])
