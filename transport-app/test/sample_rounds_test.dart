@@ -183,6 +183,71 @@ void main() {
     });
   });
 
+  group('adding tubes to the trip in the bag', () {
+    test('offered once collected and before the lab', () {
+      // The launch-day case: one tube scanned, patient saved, rest forgotten.
+      final s = Sample.fromJson(_sample(
+        legs: [_leg('COLLECT_FROM_POINT')],
+        tubes: [_tube('STOOL_1')],
+        specimenKinds: ['STOOL_1'],
+      ));
+      expect(s.canAddTubeToCurrentTrip, isTrue);
+      expect(s.canCollectAnotherTube, isFalse);
+      expect(s.remainingSpecimenKinds, contains('STOOL_2'));
+    });
+
+    test('offered mid-trip on a second visit too', () {
+      final s = Sample.fromJson(_sample(
+        currentRound: 2,
+        legs: [
+          _leg('COLLECT_FROM_POINT'),
+          _leg('SUBMIT_TO_LAB'),
+          _leg('COLLECT_FROM_POINT', round: 2),
+        ],
+        tubes: [_tube('STOOL_1'), _tube('SWAB_1', round: 2)],
+      ));
+      expect(s.canAddTubeToCurrentTrip, isTrue);
+    });
+
+    test('not offered once handed over at the lab', () {
+      // The box is counted; a new tube is a new visit.
+      final s = Sample.fromJson(_sample(
+        status: 'COMPLETED',
+        legs: [_leg('COLLECT_FROM_POINT'), _leg('SUBMIT_TO_LAB')],
+        tubes: [_tube('STOOL_1')],
+      ));
+      expect(s.canAddTubeToCurrentTrip, isFalse);
+      expect(s.canCollectAnotherTube, isTrue);
+    });
+
+    test('not offered before the collection is recorded', () {
+      // Nothing to share evidence with; the rescue path handles this.
+      final s = Sample.fromJson(_sample(tubes: [_tube('STOOL_1')]));
+      expect(s.needsCollectionRecorded, isTrue);
+      expect(s.canAddTubeToCurrentTrip, isFalse);
+    });
+
+    test('not offered when the sheet is used up', () {
+      final s = Sample.fromJson(_sample(
+        legs: [_leg('COLLECT_FROM_POINT')],
+        tubes: [
+          for (final k in ['STOOL_1', 'STOOL_2', 'STOOL_3', 'STOOL_4',
+            'SWAB_1', 'SWAB_2', 'SWAB_3', 'SWAB_4', 'SPUTUM'])
+            _tube(k),
+        ],
+      ));
+      expect(s.canAddTubeToCurrentTrip, isFalse);
+    });
+
+    test('not offered for a legacy MJK sticker', () {
+      final s = Sample.fromJson(_sample(
+        qrCode: 'MJK-7QF3K9XB-M',
+        legs: [_leg('COLLECT_FROM_POINT')],
+      ));
+      expect(s.canAddTubeToCurrentTrip, isFalse);
+    });
+  });
+
   group('a sample whose collection was never recorded', () {
     test('offers the way back', () {
       // The live example from the backlog: a sample row exists, six labels are

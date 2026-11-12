@@ -94,6 +94,16 @@ void main() {
       expect(find.text('Add now'), findsNWidgets(2));
     });
 
+    testWidgets('a collection still in the bag offers to add a tube, not a new visit', (t) async {
+      // Launch-day bug: one tube saved, the rest of the set never scanned.
+      final api = ApiClient(client: MockClient((r) async => http.Response(s3, 200)));
+      await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('Add a tube to this collection'), 200);
+      expect(find.text('Add a tube to this collection'), findsOneWidget);
+      expect(find.text('Collect another tube'), findsNothing);
+    });
+
     testWidgets('re-signing uploads to the collect stage, then the warning clears', (t) async {
       final requests = <String>[];
       var signed = false;
@@ -113,6 +123,8 @@ void main() {
       final addSig = find.descendant(
           of: find.ancestor(of: find.text('Signature missing'), matching: find.byType(Row)).first,
           matching: find.text('Add now'));
+      await t.ensureVisible(addSig);
+      await t.pumpAndSettle();
       await t.tap(addSig);
       await t.pumpAndSettle();
       expect(find.text('Signature — Collect from point'), findsOneWidget);
@@ -139,9 +151,12 @@ void main() {
       await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
       await t.pumpAndSettle();
       await t.scrollUntilVisible(find.text('Signature missing'), 200);
-      await t.tap(find.descendant(
+      final addSig = find.descendant(
           of: find.ancestor(of: find.text('Signature missing'), matching: find.byType(Row)).first,
-          matching: find.text('Add now')));
+          matching: find.text('Add now'));
+      await t.ensureVisible(addSig);
+      await t.pumpAndSettle();
+      await t.tap(addSig);
       await t.pumpAndSettle();
       await sign(t);
       await t.tap(find.text('Save signature'));

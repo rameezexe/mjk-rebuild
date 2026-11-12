@@ -61,7 +61,7 @@ export const FORM_PAGES_MIN = 4;
 export const FORM_PAGES_MAX = 5;
 
 /** Pages of the annexure kept per trip. The app asks for at least one. */
-export const ANNEXURE_PAGES_MAX = 5;
+export const ANNEXURE_PAGES_MAX = 9;
 
 /**
  * How close a rider must be to a remembered place for it to fill itself in.
@@ -1176,6 +1176,121 @@ export class SamplesService {
       codes: scanned.codes,
       specimenKinds: scanned.specimenKinds,
     });
+    return updated;
+  }
+
+  /**
+   * Adds tubes to the trip already in the rider's bag.
+   *
+   * A rider scans one tube, continues, saves the patient -- and only then
+   * reaches for the child's other tubes. `openRound` rightly refuses, because
+   * the trip is not finished, and before this existed the remaining tubes rode
+   * to the lab unrecorded. They are not a second visit: they were handed over
+   * at the same door, in the same box, under the same signature. So they join
+   * the **current** round and its collect leg stands as their evidence; no new
+   * leg, photo or signature is asked for.
+   *
+   * Open only between the collect leg and the lab leg. Before the collect leg
+   * there is no evidence for the tubes to share; after the lab leg the box has
+   * been handed over and counted, and a tube appearing in it afterwards would
+   * be a record the lab never acknowledged.
+   */
+  async addTubes(sampleId: string, dto: OpenRoundDto, actor: Actor) {
+    const sample = await this.prisma.sample.findUnique({
+      where: { id: sampleId },
+      include: {
+        legs: { select: { stage: true, round: true, courierId: true } },
+        labels: { select: { code: true, round: true } },
+      },
+    });
+    if (!sample) throw new NotFoundException('Sample not found');
+
+    if (!isEtbicSerial(sample.qrCode)) {
+      throw new BadRequestException(
+        'This patient was recorded with a legacy MJK label, which has no second tube to collect',
+      );
+    }
+
+    const round = sample.currentRound;
+    const thisRound = sample.legs.filter((l) => l.round === round);
+    const collect = thisRound.find((l) => l.stage === 'COLLECT_FROM_POINT');
+    if (!collect) {
+      throw new ConflictException(
+        'Record the collection first — there is nothing to add these tubes to yet',
+      );
+    }
+    if (thisRound.some((l) => l.stage === 'SUBMIT_TO_LAB')) {
+      throw new ConflictException(
+        'This collection has already been handed over at the lab — collect these tubes as a new visit',
+      );
+    }
+
+    // The tubes join a box that is in one rider's hands. Unlike `openRound`,
+    // possession of a fresh label is not enough here: someone else adding to
+    // it would put a tube on a handover they will not be making.
+    if (actor.role !== 'ADMIN' && collect.courierId !== actor.id) {
+      throw new ForbiddenException(
+        'Another courier collected this round — it is in their bag',
+      );
+    }
+
+    const scanned = await this.resolveEtbicLabels(
+      dto.labelCodes,
+      sample.city ?? undefined,
+    );
+    if (scanned.serial !== sample.qrCode) {
+      throw new BadRequestException(
+        'Those labels belong to a different patient — check the serial matches',
+      );
+    }
+
+    // A retried request after a lost response must not read as a failure: the
+    // tubes it carries are already on this patient. Only the rest are claimed.
+    const mine = new Set(sample.labels.map((l) => l.code));
+    const fresh = scanned.codes.filter((c) => !mine.has(c));
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (fresh.length) {
+        // Same guard as the first collection: a label already on another
+        // child's record must never be absorbed quietly.
+        const { count } = await tx.sampleLabel.updateMany({
+          where: { code: { in: fresh }, sampleId: null },
+          data: {
+            sampleId,
+            claimedAt: new Date(),
+            round,
+            claimedById: actor.id,
+          },
+        });
+        if (count !== fresh.length) {
+          throw new ConflictException(
+            'One of those labels has already been used for another sample',
+          );
+        }
+
+        await tx.sample.update({
+          where: { id: sampleId },
+          data: {
+            specimenKinds: [
+              ...new Set([...sample.specimenKinds, ...scanned.specimenKinds]),
+            ],
+          },
+        });
+      }
+
+      return tx.sample.findUniqueOrThrow({
+        where: { id: sampleId },
+        include: SAMPLE_INCLUDE,
+      });
+    });
+
+    if (fresh.length) {
+      await this.audit(actor.id, 'sample.tubes.add', sampleId, {
+        round,
+        codes: fresh,
+        specimenKinds: scanned.specimenKinds,
+      });
+    }
     return updated;
   }
 

@@ -6,7 +6,7 @@ import 'collect_draft.dart';
 
 /// Pages of the patient's Annexure kept per visit. At least one is required;
 /// the server holds the same ceiling (`ANNEXURE_PAGES_MAX`).
-const annexurePagesMax = 5;
+const annexurePagesMax = 9;
 
 /// Parameters the screen passes to [SampleSaver.save] once all form fields
 /// are validated. Keeps the method signature from growing indefinitely.

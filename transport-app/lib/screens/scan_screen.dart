@@ -27,7 +27,8 @@ import 'sample_detail_screen.dart';
 /// Which tubes a patient gives is not known in advance, a scan can misfire, and
 /// a rider who cannot undo one would have to abandon the collection.
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key, this.repeatFor});
+  const ScanScreen({super.key, this.repeatFor, this.addTo})
+      : assert(repeatFor == null || addTo == null);
 
   /// Set when the rider came here from a patient already on file, to collect
   /// another tube from the same sheet — stool on the first visit, a swab now.
@@ -37,6 +38,15 @@ class ScanScreen extends StatefulWidget {
   /// outright instead of offering to open that patient, because the rider came
   /// here for *this* child.
   final Sample? repeatFor;
+
+  /// Set when the rider came here from a patient whose collection is in their
+  /// bag right now, to add tubes they forgot to scan before saving.
+  ///
+  /// Unlike [repeatFor] nothing new is recorded about the trip: the tubes are
+  /// attached to it (`POST samples/:id/tubes`) and the rider goes straight back
+  /// to the record. The same mode is entered mid-scan when a tube's patient
+  /// turns out to be in that state; see `_addTo` in the state.
+  final Sample? addTo;
 
   bool get isRepeat => repeatFor != null;
 
@@ -78,6 +88,14 @@ class _ScanScreenState extends State<ScanScreen> {
 
   /// Tubes accepted so far, in scan order. All share one serial.
   final List<EtbicLabel> _scanned = [];
+
+  /// The patient whose trip in progress these tubes are being added to, or
+  /// null for any other scan. Held in state rather than read from the widget
+  /// because a scan from the home screen can switch into this mode once the
+  /// first tube's patient is looked up.
+  late Sample? _addTo = widget.addTo;
+
+  bool get _adding => _addTo != null;
 
   /// Suppresses the repeat reads `normal` produces while a rider holds the
   /// camera over one label, so a rejection is said once rather than strobed.
@@ -157,6 +175,10 @@ class _ScanScreenState extends State<ScanScreen> {
       }
       // A legacy MJK sticker. It identifies the whole sample on its own, so it
       // cannot be mixed into a set of tubes.
+      if (_adding) {
+        _say('That is an old MJK sticker, not a tube from this patient\'s sheet.');
+        return;
+      }
       if (_scanned.isNotEmpty) {
         _say('That is an old MJK sticker. Finish these tubes first.');
         return;
@@ -202,8 +224,9 @@ class _ScanScreenState extends State<ScanScreen> {
     // Collecting another tube for a known patient: the identity question is
     // already answered, so the only thing left to check is that the rider has
     // not picked up a different child's tube.
-    if (widget.isRepeat) {
-      final patient = widget.repeatFor!;
+    final known = widget.repeatFor ?? _addTo;
+    if (known != null) {
+      final patient = known;
       if (tube.serial != patient.qrCode) {
         _say('That tube belongs to a different patient (${tube.serial}). '
             'This is ${patient.qrCode}.');
@@ -252,6 +275,28 @@ class _ScanScreenState extends State<ScanScreen> {
           as Map<String, dynamic>;
       if (!mounted) return;
       final patient = Sample.fromJson(json);
+
+      // The patient's collection is in a bag right now and this tube is not on
+      // it: almost certainly the rest of the set, scanned after the first tube
+      // was saved. Offered as an addition to that trip, not a new visit -- it
+      // was handed over at the same door. Asked, because the rider may only be
+      // looking the record up.
+      final missed = first.isNotEmpty &&
+          patient.canAddTubeToCurrentTrip &&
+          !patient.tubes.any((t) => t.code == first.first.code);
+      if (missed) {
+        final add = await _askAddToTrip(patient, first.first);
+        if (!mounted) return;
+        if (add) {
+          setState(() {
+            _addTo = patient;
+            _handling = false;
+          });
+          _accept(first.first);
+          await _controller.start();
+          return;
+        }
+      }
 
       // The patient is on file and this tube has not been collected. That is a
       // repeat collection — stool last time, this tube now — and it is the
@@ -342,6 +387,109 @@ class _ScanScreenState extends State<ScanScreen> {
     return answer ?? false;
   }
 
+  /// Asks a rider continuing with a single tube whether there are others.
+  /// True means stay and scan more; dismissing the dialog counts as that too,
+  /// since going back to the camera loses nothing.
+  Future<bool> _askScanMore() async {
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.help_outline, color: AppColors.accent, size: 30),
+        title: const Text('Only 1 tube scanned'),
+        content: Text(
+          'Does this patient have more tubes? Scan all of them before '
+          'continuing.\n\nScanned: ${_tubeName(_scanned.first)}',
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Only this one'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Scan more'),
+          ),
+        ],
+      ),
+    );
+    return answer ?? true;
+  }
+
+  /// Asks whether a tube missing from a trip still in progress belongs to it.
+  Future<bool> _askAddToTrip(Sample patient, EtbicLabel tube) async {
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.add_box_outlined,
+            color: AppColors.accent, size: 30),
+        title: Text(patient.patientName ?? 'Patient already on file'),
+        content: Text(
+          'This patient\'s collection is saved but not yet at the lab. '
+          'Add ${_tubeName(tube)} to it?',
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Just open the record'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Add it'),
+          ),
+        ],
+      ),
+    );
+    return answer ?? false;
+  }
+
+  /// Attaches the scanned tubes to the trip in progress, then shows the record.
+  ///
+  /// Online only. Queuing this would mean a rider believes a tube is recorded
+  /// when it is not, and that is exactly the failure this screen exists to
+  /// fix. The list stays on screen after a failure, so retrying is one tap.
+  /// A retry after a lost response is safe: the server skips tubes that are
+  /// already on this patient.
+  Future<void> _addToTrip() async {
+    final patient = _addTo!;
+    final api = context.read<ApiClient>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final codes = _scanned.map((l) => l.code).toList();
+    final names = _scanned.map(_tubeName).join(', ');
+    setState(() => _handling = true);
+    await _controller.stop();
+    try {
+      await api.post(
+        '/transport/samples/${patient.id}/tubes',
+        body: {'labelCodes': codes},
+      );
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Added to the collection: $names')),
+      );
+      if (widget.addTo != null) {
+        // Came from the record; it reloads when we return.
+        navigator.pop(true);
+      } else {
+        await navigator.pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => SampleDetailScreen(sampleId: patient.id),
+          ),
+        );
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _say(e.statusCode == 0
+          ? 'No signal — nothing was added. Try again when you have signal.'
+          : e.message);
+      await _resumeScanning();
+    }
+  }
+
   /// Accepts a first tube without the server's verdict, when the cached pool
   /// vouches for it.
   Future<void> _continueOffline(
@@ -412,7 +560,21 @@ class _ScanScreenState extends State<ScanScreen> {
   }
 
   Future<void> _continue() async {
-    if (_scanned.isEmpty) return;
+    if (_scanned.isEmpty || _handling) return;
+
+    // No draft, no new trip: these tubes join one already recorded.
+    if (_adding) {
+      await _addToTrip();
+      return;
+    }
+
+    // Launch day: riders scanned one tube, filled in the patient and only then
+    // reached for the rest. One tube is a real answer -- some patients give
+    // one -- so this asks rather than blocks, and only at exactly one.
+    if (_scanned.length == 1) {
+      final more = await _askScanMore();
+      if (!mounted || more) return;
+    }
 
     // One draft at a time. Walking into a new collection with an unfinished one
     // on disk would overwrite it, and the overwritten one is a patient whose
@@ -548,9 +710,11 @@ class _ScanScreenState extends State<ScanScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(_scanned.isEmpty
-            ? 'Scan sample'
-            : 'Scan tubes (${_scanned.length})'),
+        title: Text(_adding
+            ? 'Add tubes (${_scanned.length})'
+            : _scanned.isEmpty
+                ? 'Scan sample'
+                : 'Scan tubes (${_scanned.length})'),
         actions: [
           IconButton(
             icon: const Icon(Icons.flash_on),
@@ -610,7 +774,10 @@ class _ScanScreenState extends State<ScanScreen> {
                 if (_scanned.isNotEmpty) _scanList(),
                 Text(
                   _scanned.isEmpty
-                      ? 'Point the camera at the label on the tube'
+                      ? (_adding
+                          ? 'Scan the tubes to add to '
+                              '${_addTo!.patientName ?? _addTo!.qrCode}'
+                          : 'Point the camera at the label on the tube')
                       : 'Scan the next tube, or continue',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
@@ -632,8 +799,12 @@ class _ScanScreenState extends State<ScanScreen> {
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(46),
                     ),
-                    child: Text('Continue with ${_scanned.length} '
-                        '${_scanned.length == 1 ? "tube" : "tubes"}'),
+                    child: Text(_adding
+                        ? 'Add ${_scanned.length} '
+                            '${_scanned.length == 1 ? "tube" : "tubes"} '
+                            'to the collection'
+                        : 'Continue with ${_scanned.length} '
+                            '${_scanned.length == 1 ? "tube" : "tubes"}'),
                   ),
                 ],
               ],

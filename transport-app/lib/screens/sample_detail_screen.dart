@@ -201,6 +201,16 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
     if (mounted) await _load();
   }
 
+  /// Sends the rider to the scanner for tubes missed from the trip in their
+  /// bag — saved after one tube, the rest forgotten. They join this trip; no
+  /// new photo or signature is asked for.
+  Future<void> _addTubeToTrip(Sample s) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ScanScreen(addTo: s)),
+    );
+    if (mounted) await _load();
+  }
+
   /// Records the collection for a sample that never got one.
   ///
   /// Creating a sample and recording its collect leg are two calls, and until
@@ -352,6 +362,17 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                               .map((k) => specimenName(k))
                               .toList(),
                           onTap: () => _collectAnotherTube(s),
+                        ),
+                      ],
+
+                      if (s.canAddTubeToCurrentTrip) ...[
+                        const SizedBox(height: 14),
+                        _AnotherTubeCard(
+                          title: 'Add a tube to this collection',
+                          remaining: s.remainingSpecimenKinds
+                              .map((k) => specimenName(k))
+                              .toList(),
+                          onTap: () => _addTubeToTrip(s),
                         ),
                       ],
 
@@ -580,10 +601,15 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
 /// has a tube in a bag somewhere, and starting another collection before it
 /// reaches the lab would leave two rounds both waiting on a handover.
 class _AnotherTubeCard extends StatelessWidget {
-  const _AnotherTubeCard({required this.remaining, required this.onTap});
+  const _AnotherTubeCard({
+    required this.remaining,
+    required this.onTap,
+    this.title = 'Collect another tube',
+  });
 
   final List<String> remaining;
   final VoidCallback onTap;
+  final String title;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -601,9 +627,9 @@ class _AnotherTubeCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Collect another tube',
-                        style: TextStyle(
+                      Text(
+                        title,
+                        style: const TextStyle(
                             fontSize: 15, fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 2),

@@ -8,6 +8,16 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-12, release 1.0.12 in progress.** Riders started and hit a dead
+end on day one: a rider who saved a patient after scanning one tube could not record
+the patient's other tubes until the lab hand-over (BUG-8). **BUG-8 and CHG-7 (annexure
+limit 5 → 9) are BUILT and committed on branch `fix-add-tubes-to-open-trip`; not
+merged, not deployed, no APK, `pubspec.yaml` not bumped.** 89 app tests, clean
+`flutter analyze`, API typechecks. Nothing run against a database or on a handset. A
+read-through of the whole system the same day found BUG-9..13, which go into the same
+release and are **not built**. **Part 8 is the plan: start there.** OPS-2 (nightly
+backup) is still not installed and comes before the deploy.
+
 **Status at 2026-11-08, evening. 1.0.11+12 is RELEASED and the update is FORCED**
 (`min` = `1.0.11`). Merged in #8 (`f368f12`) and deployed with `deploy.sh`, so the
 CHG-1 migration has run on the box. The owner installed the APK over 1.0.10 on a
@@ -1311,6 +1321,143 @@ built `7bf5aca`, deployed → ~~CHG-3
 + CHG-2 (both on the sticker page)~~ done `c9e7d88` → CHG-4 (built on branch), released in one APK together with CHG-5's
 app part → CHG-1 (built on branch). CHG-1 also changes CHG-3's sticker
 groups.
+
+---
+
+## Part 8 — Release 1.0.12 (planned 2026-11-12, after launch day)
+
+One API deploy and one forced APK. Branch `fix-add-tubes-to-open-trip`. Everything in
+this part was found by reading the code, not by reproducing it. Owner's facts: the
+same rider always collects and submits a patient's tubes; the update is forced.
+
+### BUG-8 — Tubes scanned after the patient is saved cannot be recorded — **BUILT, not device-tested**
+
+**What riders hit.** Scan one tube, tap "Continue with 1 tube", fill in the patient,
+save. Scanning the patient's next tube then only opens the record: the app offered
+another tube only when the trip was finished (`models.dart` `canCollectAnotherTube`),
+and `openRound` refuses while a trip is open. The other tubes rode to the lab
+unrecorded.
+
+**As built.**
+- API: `POST /transport/samples/:id/tubes` (`addTubes` in `samples.service.ts`, body is
+  `OpenRoundDto`). Claims the tubes into the **current** round; no leg, photo or
+  signature. Only between the collect leg and the lab leg, only by the rider who
+  recorded the collect leg (or an admin). Same serial/issued/claim guards as
+  `openRound`. A retry skips tubes already on the patient. Audit `sample.tubes.add`.
+  No migration.
+- App: `Sample.canAddTubeToCurrentTrip`; `ScanScreen(addTo:)` and the same mode entered
+  mid-scan after an "Add Stool 2 to it?" question; an "Add a tube to this collection"
+  card on the record. Online only: with no signal nothing is added and the rider is
+  told so.
+- App: tapping Continue with exactly one tube asks "Only 1 tube scanned" first.
+- Two existing flow tests now scroll their "Add now" button into view; the new card
+  pushed it off the 600 px test screen.
+
+**Known limits.** An added tube records no place or time of its own beyond
+`claimedAt`/`claimedById`. Once the trip is handed over at the lab the endpoint
+refuses, and a later tube is a new visit. A wrongly added tube cannot be removed by
+the rider (see the backlog below).
+
+### CHG-7 — Annexure limit 5 → 9 pages per visit — **BUILT**
+
+`ANNEXURE_PAGES_MAX` (`samples.service.ts`) and `annexurePagesMax`
+(`sample_saver.dart`). The schema comment is updated; no migration. The API must deploy
+before the APK, or a sixth page is refused.
+
+### BUG-9 — A timed-out save leaves the rider stuck on a 409 — **NOT BUILT**
+
+If the server records a leg but the reply times out, the retry gets "That stage is
+already recorded" and nothing treats that as success. `sample_saver.dart` (`save` and
+`saveRound`, the collect-leg post) and `submit_ack_screen.dart` (the lab post, where
+one such sample blocks the rest of the batch).
+
+**Fix.** Collect: on 409, re-fetch the sample; if the current trip's collect leg
+exists **and its `occurredAt` is at or after the draft's `startedAt`**, mark the leg
+done and continue to the photos; otherwise rethrow. The time check matters:
+`_createSample` adopts an existing patient on a 409, and without it annexure pages
+could land on an old visit's leg. Lab: a 409 on `SUBMIT_TO_LAB` marks that sample done
+and the batch continues. Tests in `test/sample_saver_resume_test.dart`.
+
+### BUG-10 — Bad tubes are caught at save, not at scan — **NOT BUILT**
+
+- The retired single `ST` sticker still parses and its serial is in the pool, so the
+  scanner accepts it and the server refuses it after the form is filled in. Sheets
+  are not reprinted yet. **Fix:** refuse specimen kind `STOOL` in `scan_screen.dart`
+  `_handle` with a message pointing at ST-1..ST-4.
+- Offline, `LabelPool` reads only the per-serial `used` flag and ignores the
+  `takenCodes` the server already sends, so a second visit or an add-tube scan is told
+  "already used for another sample". **Fix:** parse `takenCodes`, add `isTaken(code)`,
+  and split the message in `_continueOffline` into "already collected" and "patient
+  already on file, needs signal". Offline second visits stay impossible (they need the
+  patient record); only the message changes.
+
+### BUG-11 — The lab hand-over list stops at 25 samples — **NOT BUILT**
+
+`submit_line_list_screen.dart` sends no `limit`; the server default is 25, maximum
+200. **Fix:** send `limit: 200`.
+
+### BUG-12 — Most lab hand-overs will be flagged "overridden" — **NOT BUILT**
+
+`RULES.freshnessSeconds` is 120 (`location.service.ts`), but the hand-over reuses the
+fix taken at check-in, before ticking and signing. **Fix:** take a fresh `currentFix()`
+at the top of `_submit` in `submit_ack_screen.dart`, falling back to the check-in fix.
+A wrong phone clock has the same effect and is not addressed.
+
+### BUG-13 — A leg and its status are written in two steps — **NOT BUILT**
+
+`recordLeg` creates the leg, then updates `Sample.status`. A restart between them
+leaves a sample that reappears in the lab list and then refuses to submit. **Fix:**
+one `$transaction`, and map `P2002` on `@@unique([sampleId, stage, round])` to the
+same 409.
+
+### Release order
+
+1. OPS-2 first: nightly backup installed and run once (owner, on the box).
+2. BUG-9..13 on the branch; tests, analyze, API typecheck; bump to `1.0.12+13`.
+3. PR, merge, `deploy.sh` outside riders' hours (owner).
+4. Build the APK from `transport-app/`; handset matrix below against the live API.
+5. APK to `/srv/mjk/downloads/`, then `version.json` with `min` = `1.0.12`, last.
+
+### Handset matrix
+
+| # | Scenario | Expected |
+|---|---|---|
+| 1 | Scan 1 tube, Continue | "Only 1 tube scanned"; Scan more keeps the tube |
+| 2 | Scan 3 tubes, Continue, save | No question; record shows 3 tubes |
+| 3 | Save with 1 tube, scan a 2nd from home | "Add … to it?" → record shows 2 tubes |
+| 4 | Same, via the record's "Add a tube to this collection" | Returns to the refreshed record |
+| 5 | Add mode, another patient's tube | Refused |
+| 6 | Add mode, a tube already on the patient | Refused |
+| 7 | Airplane mode, "Add N tubes" | "No signal — nothing was added"; works once back |
+| 8 | After the lab hand-over, scan another tube | New visit offered, not add |
+| 9 | Second rider scans a tube of rider 1's open collection | Refused: in their bag |
+| 10 | Old MJK sticker in add mode | Refused |
+| 11 | Airplane mode straight after Save, then retry (BUG-9) | Carries on to the photos |
+| 12 | Old `ST` sticker (BUG-10) | Refused at scan |
+| 13 | Lab hand-over taking over 2 minutes (BUG-12) | No override question |
+| 14 | A 6th to 9th annexure page (CHG-7) | Accepted; a 10th is not offered |
+
+### Found the same day, not in 1.0.12
+
+Backlog:
+- No way to deactivate a rider: no flag on `User`, deleting one with samples fails on
+  the foreign key, and a signed-in phone stays valid for 30 days (pairs with SEC-3).
+- The forced update is checked only at app start (`main.dart`) and the server never
+  checks the version, so a rider who keeps the app open stays on the old build.
+- A draft is not tied to a rider; after a forced sign-out another rider on that phone
+  would see it.
+- Admin panel: no "release a tube" or "edit patient details" outside the Dev console;
+  no date filter, CSV export or "collected over 24 hours ago, not at the lab" view.
+- City is not pre-filled from the label, so a mismatch is only caught at save.
+- Admin dates use the browser's time zone.
+
+Owner's ruling needed (each changes what the record means):
+- Unticked tubes at the lab are not stored; ticking one tube submits the whole sample.
+  Require all ticks, or store which were handed over?
+- A collect leg's `occurredAt` is the save time, not when the rider was with the
+  patient. Send the draft's start time instead?
+- Nothing warns when a Nikshay ID is already on file under another serial. Warn, or
+  block?
 
 ---
 
