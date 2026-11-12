@@ -28,6 +28,10 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
   bool _loading = true;
   String? _error;
 
+  /// Samples in the queue beyond the ones loaded, which this hand-over cannot
+  /// show. Zero in practice; said out loud if not, rather than left out.
+  int _notShown = 0;
+
   @override
   void initState() {
     super.initState();
@@ -38,9 +42,13 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
     setState(() { _loading = true; _error = null; });
     try {
       final api = context.read<ApiClient>();
+      // The server pages at 25 by default, and a rider carrying more than
+      // that could not see or hand over the rest (BUG-11). 200 is the
+      // server's ceiling -- far more than a box holds.
       final resp = await api.get('/transport/samples',
-          query: {'status': 'COLLECTED'}) as Map<String, dynamic>;
+          query: {'status': 'COLLECTED', 'limit': 200}) as Map<String, dynamic>;
       final list = resp['items'] as List;
+      final total = (resp['total'] as num?)?.toInt() ?? list.length;
       if (!mounted) return;
       final samples = list
           .map((s) => Sample.fromJson(s as Map<String, dynamic>))
@@ -52,6 +60,7 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
           .where((s) => s.hasStage(Stage.collectFromPoint))
           .toList();
       setState(() {
+        _notShown = total - list.length;
         _samples = samples;
         for (final s in samples) {
           _ticked[s.id] ??= {};
@@ -142,9 +151,19 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
                       onRefresh: _load,
                       child: ListView.separated(
                         padding: const EdgeInsets.all(16),
-                        itemCount: _samples.length,
+                        itemCount: _samples.length + (_notShown > 0 ? 1 : 0),
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, i) {
+                          if (_notShown > 0) {
+                            if (i == 0) {
+                              return Text(
+                                '$_notShown more samples are not shown. Hand '
+                                'these over, then open this screen again.',
+                                style: const TextStyle(color: AppColors.warn),
+                              );
+                            }
+                            i -= 1;
+                          }
                           final s = _samples[i];
                           return _SampleCheckCard(
                             sample: s,

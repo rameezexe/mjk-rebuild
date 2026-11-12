@@ -25,6 +25,7 @@ import 'package:mjk_transport/screens/auth_screens.dart';
 import 'package:mjk_transport/screens/sample_detail_screen.dart';
 import 'package:mjk_transport/screens/submit_ack_screen.dart';
 import 'package:mjk_transport/screens/submit_checkin_screen.dart';
+import 'package:mjk_transport/screens/submit_line_list_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
@@ -266,6 +267,33 @@ void main() {
       // Its signature still goes on, so the hand-over is not left half-evidenced.
       expect(requests, contains('POST /api/transport/samples/${first.id}/photos/signature'));
       expect(find.textContaining('2 samples submitted to Bandra IRL'), findsOneWidget);
+    });
+  });
+
+  group('BUG-11 on the real hand-over list', () {
+    SubmitDraft labDraft() => SubmitDraft(
+        lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+        fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 10, capturedAt: DateTime.now(), isMocked: false));
+
+    testWidgets('asks for the whole queue, not the default page of 25', (t) async {
+      final queries = <Map<String, String>>[];
+      final api = ApiClient(client: MockClient((r) async {
+        queries.add(r.url.queryParameters);
+        return http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 1}), 200);
+      }));
+      await t.pumpWidget(host(api, SubmitLineListScreen(draft: labDraft())));
+      await t.pumpAndSettle();
+      expect(queries.single['limit'], '200');
+      expect(queries.single['status'], 'COLLECTED');
+      expect(find.textContaining('more samples are not shown'), findsNothing);
+    });
+
+    testWidgets('says so when the queue is bigger than one load', (t) async {
+      final api = ApiClient(client: MockClient((r) async =>
+          http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 201}), 200)));
+      await t.pumpWidget(host(api, SubmitLineListScreen(draft: labDraft())));
+      await t.pumpAndSettle();
+      expect(find.textContaining('200 more samples are not shown'), findsOneWidget);
     });
   });
 
