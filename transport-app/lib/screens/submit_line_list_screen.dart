@@ -99,6 +99,20 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
       );
       return;
     }
+
+    // All or nothing per patient. A hand-over is recorded per visit, not per
+    // tube, so ticking one of three tubes used to submit all three -- the two
+    // unticked ones were recorded as handed over and left the rider's list.
+    // Until the lab can take part of a visit (backlog: partial hand-over),
+    // a patient is handed over with every tube of this visit or not at all.
+    final partial = _samples
+        .where((s) => (_ticked[s.id]?.isNotEmpty ?? false) && !_isSampleDone(s))
+        .toList();
+    if (partial.isNotEmpty) {
+      _explainPartial(partial);
+      return;
+    }
+
     final toSubmit = _samples
         .where((s) => (_ticked[s.id]?.isNotEmpty ?? false))
         .toList();
@@ -109,6 +123,32 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
         ticked: Map.of(_ticked),
       ),
     ));
+  }
+
+  /// Names the patients with only some tubes ticked, and the two ways on.
+  void _explainPartial(List<Sample> partial) {
+    String nameOf(Sample s) =>
+        s.patientName?.isNotEmpty == true ? s.patientName! : s.qrCode;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.checklist, color: AppColors.warn, size: 30),
+        title: const Text('Tick every tube'),
+        content: Text(
+          'Not every tube is ticked for: ${partial.map(nameOf).join(', ')}.\n\n'
+          'A patient is handed over with all of their tubes. Tick the rest, '
+          'or untick all of this patient\'s tubes to hand them over later.',
+          textAlign: TextAlign.center,
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override

@@ -248,6 +248,75 @@ void main() {
     });
   });
 
+  group('a leftover second-visit draft', () {
+    // The visit that scanned TS1: round 2 of a patient whose stool was round 1.
+    const swab = ['0001-ETBIC-MUM/SWAB_1/2026'];
+
+    test('is recognised once its visit is saved', () {
+      final s = Sample.fromJson(_sample(
+        currentRound: 2,
+        legs: [
+          _leg('COLLECT_FROM_POINT'),
+          _leg('SUBMIT_TO_LAB'),
+          _leg('COLLECT_FROM_POINT', round: 2),
+        ],
+        tubes: [_tube('STOOL_1'), _tube('SWAB_1', round: 2)],
+      ));
+      expect(s.hasRecordedCollectionOf(swab), isTrue);
+    });
+
+    test('still counts after that visit reached the lab', () {
+      final s = Sample.fromJson(_sample(
+        currentRound: 2,
+        status: 'COMPLETED',
+        legs: [
+          _leg('COLLECT_FROM_POINT'),
+          _leg('SUBMIT_TO_LAB'),
+          _leg('COLLECT_FROM_POINT', round: 2),
+          _leg('SUBMIT_TO_LAB', round: 2),
+        ],
+        tubes: [_tube('STOOL_1'), _tube('SWAB_1', round: 2)],
+      ));
+      expect(s.hasRecordedCollectionOf(swab), isTrue);
+    });
+
+    test('is not, while its tubes are claimed but the collection is not', () {
+      // Interrupted between opening the round and recording the leg: the
+      // draft is the only way back and must be kept.
+      final s = Sample.fromJson(_sample(
+        currentRound: 2,
+        legs: [_leg('COLLECT_FROM_POINT'), _leg('SUBMIT_TO_LAB')],
+        tubes: [_tube('STOOL_1'), _tube('SWAB_1', round: 2)],
+      ));
+      expect(s.hasRecordedCollectionOf(swab), isFalse);
+    });
+
+    test('is not, when its tubes were never claimed', () {
+      // Killed before the round opened.
+      final s = Sample.fromJson(_sample(
+        legs: [_leg('COLLECT_FROM_POINT'), _leg('SUBMIT_TO_LAB')],
+        tubes: [_tube('STOOL_1')],
+      ));
+      expect(s.hasRecordedCollectionOf(swab), isFalse);
+    });
+
+    test('needs every one of its tubes, and at least one', () {
+      final s = Sample.fromJson(_sample(
+        currentRound: 2,
+        legs: [
+          _leg('COLLECT_FROM_POINT'),
+          _leg('SUBMIT_TO_LAB'),
+          _leg('COLLECT_FROM_POINT', round: 2),
+        ],
+        tubes: [_tube('STOOL_1'), _tube('SWAB_1', round: 2)],
+      ));
+      expect(
+          s.hasRecordedCollectionOf([...swab, '0001-ETBIC-MUM/SWAB_2/2026']),
+          isFalse);
+      expect(s.hasRecordedCollectionOf(const []), isFalse);
+    });
+  });
+
   group('a sample whose collection was never recorded', () {
     test('offers the way back', () {
       // The live example from the backlog: a sample row exists, six labels are

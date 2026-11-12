@@ -11,6 +11,7 @@ import '../core/label_pool.dart';
 import '../core/local_cache.dart';
 import '../core/location.dart';
 import '../core/models.dart';
+import '../core/qr_label.dart';
 import '../core/reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -40,8 +41,42 @@ class _HomeScreenState extends State<HomeScreen> {
   CollectionDraftSnapshot? _draft;
 
   Future<void> _loadDraft() async {
+    final api = context.read<ApiClient>();
     final snap = await DraftStore.instance.load();
+    if (snap != null && await _alreadySaved(api, snap)) {
+      await DraftStore.instance.clear();
+      if (mounted) setState(() => _draft = null);
+      return;
+    }
     if (mounted) setState(() => _draft = snap);
+  }
+
+  /// A draft whose collection the server already holds.
+  ///
+  /// Before 1.0.12 a second visit never cleared its draft when it saved, so
+  /// riders updating from 1.0.11 carry these cards -- some with the patient's
+  /// id, and some without, because 1.0.11's Resume reopened them as a new
+  /// patient and re-saved them that way. Resuming either would record the
+  /// visit's evidence again on a visit that is finished. The server decides,
+  /// by the draft's own tubes ([CollectionDraftSnapshot.isLeftoverOf]). What
+  /// such a draft could still hold -- a box photo whose upload failed -- the
+  /// record screen already offers to add again (BUG-5).
+  ///
+  /// Looked up by id when the draft has one, by serial when it does not; a
+  /// patient not on file (404) is a genuine first collection. Unreachable
+  /// means keep the card; it is checked again next time.
+  Future<bool> _alreadySaved(ApiClient api, CollectionDraftSnapshot snap) async {
+    final d = snap.draft;
+    if (d.labelCodes.isEmpty) return false;
+    try {
+      final json = await api.get(d.sampleId != null
+          ? '/transport/samples/${d.sampleId}'
+          : '/transport/samples/by-qr/${Uri.encodeComponent(d.qrCode)}')
+          as Map<String, dynamic>;
+      return snap.isLeftoverOf(Sample.fromJson(json));
+    } on ApiException {
+      return false;
+    }
   }
 
   /// Reopens the unfinished collection at the step it reached.
@@ -58,6 +93,13 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => CollectScreen(
           qrCode: d.qrCode,
           labelCodes: d.labelCodes,
+          // A second visit resumes as one. Without these it reopened as a new
+          // patient: the full patient form, for a child already on file.
+          existingSampleId: d.sampleId,
+          tubeNames: [
+            for (final c in d.labelCodes)
+              if (parseEtbic(c) case final t?) specimenName(t.specimenKind),
+          ],
         ),
       ),
     );

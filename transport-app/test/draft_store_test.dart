@@ -264,4 +264,63 @@ void main() {
       expect(snap().isStale, isFalse);
     });
   });
+
+  group('a leftover draft', () {
+    // Patient on file: stool on trip 1, then TS1 on trip 2, both recorded.
+    final patient = Sample.fromJson({
+      'id': 's-1',
+      'qrCode': '0001-ETBIC-MUM/2026',
+      'status': 'COLLECTED',
+      'currentRound': 2,
+      'legs': [
+        for (final (stage, round) in [
+          ('COLLECT_FROM_POINT', 1),
+          ('SUBMIT_TO_LAB', 1),
+          ('COLLECT_FROM_POINT', 2),
+        ])
+          {'id': '$stage-$round', 'stage': stage, 'round': round, 'occurredAt': '2026-11-12T18:48:00.000Z'},
+      ],
+      'labels': [
+        {'code': '0001-ETBIC-MUM/ST-1/2026', 'specimenKind': 'STOOL_1', 'round': 1},
+        {'code': '0001-ETBIC-MUM/TS1/2026', 'specimenKind': 'SWAB_1', 'round': 2},
+      ],
+    });
+
+    CollectionDraftSnapshot snap(
+            {String? sampleId, String? savedAs, List<String> tubes = const ['0001-ETBIC-MUM/TS1/2026']}) =>
+        CollectionDraftSnapshot(
+          startedAt: DateTime(2026, 11, 13, 0, 18),
+          step: 1,
+          draft: CollectDraft(
+            qrCode: '0001-ETBIC-MUM/2026',
+            sampleId: sampleId,
+            labelCodes: tubes,
+            pickupKind: 'HOUSE',
+            consentBy: 'SHARE_INDIA',
+            formPages: const [],
+          ),
+          progress: SaverProgress(sampleId: savedAs),
+        );
+
+    test("a saved second visit's draft is a leftover", () {
+      expect(snap(sampleId: 's-1').isLeftoverOf(patient), isTrue);
+    });
+
+    test('so is one that 1.0.11 Resume re-saved without the patient id', () {
+      expect(snap().isLeftoverOf(patient), isTrue);
+    });
+
+    test("a first collection this phone is part-way through saving is not", () {
+      // Its leg is in but its photos may not be; resuming is what sends them.
+      expect(
+          snap(savedAs: 's-1', tubes: const ['0001-ETBIC-MUM/ST-1/2026'])
+              .isLeftoverOf(patient),
+          isFalse);
+    });
+
+    test('a visit whose tubes are not recorded is not', () {
+      expect(snap(tubes: const ['0001-ETBIC-MUM/TS2/2026']).isLeftoverOf(patient), isFalse);
+    });
+  });
 }
+

@@ -97,6 +97,8 @@ SampleFormData _form({int annexurePages = 1}) => SampleFormData(
     );
 
 void main() {
+  _onFileTests();
+
   group('a fresh save', () {
     test('creates the sample, records the leg, uploads every photo', () async {
       final api = _FakeApi();
@@ -432,3 +434,64 @@ class _LostReplyApi extends _FakeApi {
     };
   }
 }
+
+/// The patient is already on file: creating it is refused, and reading it back
+/// by serial shows which trip the draft's tubes were claimed on.
+class _OnFileApi extends _FakeApi {
+  _OnFileApi({required this.tubeRound});
+  final int tubeRound;
+
+  @override
+  Future<dynamic> post(String path, {Object? body}) async {
+    if (path == '/transport/samples') {
+      calls.add('POST $path');
+      throw ApiException(409, 'That QR code is already in use');
+    }
+    return super.post(path, body: body);
+  }
+
+  @override
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    calls.add('GET $path');
+    return {
+      'id': 's-1',
+      'qrCode': '0001-ETBIC-MUM/2026',
+      'status': 'COLLECTED',
+      'currentRound': tubeRound,
+      'legs': <dynamic>[],
+      'labels': [
+        {'code': '0001-ETBIC-MUM/ST/2026', 'specimenKind': 'STOOL', 'round': tubeRound},
+      ],
+    };
+  }
+}
+
+void _onFileTests() {
+  group('a "first collection" for a patient already on file', () {
+    test("is refused when its tubes are on a later visit's trip", () async {
+      // A second visit's leftover draft, reopened by 1.0.11's Resume as a new
+      // patient. Adopting the record would file its photos on that visit.
+      final api = _OnFileApi(tubeRound: 2);
+      final saver = SampleSaver(api: api, draft: _draft());
+
+      await expectLater(
+        saver.save(_form()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.code, 'code', 'DRAFT_IS_LATER_VISIT')),
+      );
+      expect(api.countOf('/legs'), 0);
+      expect(api.countOf('UPLOAD'), 0);
+    });
+
+    test('is adopted when its tubes are on trip 1, as after a lost reply', () async {
+      final api = _OnFileApi(tubeRound: 1);
+      final saver = SampleSaver(api: api, draft: _draft());
+
+      await saver.save(_form());
+
+      expect(saver.progress.sampleId, 's-1');
+      expect(api.countOf('/legs'), 1);
+    });
+  });
+}
+

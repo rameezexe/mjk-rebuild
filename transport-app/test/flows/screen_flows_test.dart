@@ -398,6 +398,31 @@ void main() {
       expect(find.textContaining('more samples are not shown'), findsNothing);
     });
 
+    testWidgets('a patient with only some tubes ticked is not handed over', (t) async {
+      // The fixture is one child with Stool 1 and Swab 1 on this visit.
+      final api = ApiClient(client: MockClient((r) async =>
+          http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 1}), 200)));
+      await t.pumpWidget(host(api, SubmitLineListScreen(draft: labDraft())));
+      await t.pumpAndSettle();
+
+      await t.tap(find.text('Stool 1'));
+      await t.pump();
+      await t.tap(find.text('Continue to sign-off'));
+      await t.pumpAndSettle();
+      expect(find.text('Tick every tube'), findsOneWidget);
+      expect(find.textContaining('Not every tube is ticked for: Test Child'), findsOneWidget);
+      expect(find.byType(SubmitAckScreen), findsNothing);
+
+      // Every tube ticked: through to the sign-off.
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Swab 1'));
+      await t.pump();
+      await t.tap(find.text('Continue to sign-off'));
+      await t.pumpAndSettle();
+      expect(find.byType(SubmitAckScreen), findsOneWidget);
+    });
+
     testWidgets('says so when the queue is bigger than one load', (t) async {
       final api = ApiClient(client: MockClient((r) async =>
           http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 201}), 200)));

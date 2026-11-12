@@ -112,6 +112,21 @@ class LocationService extends ChangeNotifier {
   /// way, and accepting one is how "verified" arrivals ended up 2 km out.
   static const _wantedAccuracyM = 40.0;
 
+  /// After [_settleFor], a reading this good is taken instead of waiting on.
+  ///
+  /// Indoors, or just after the phone wakes, the chip often never reaches
+  /// [_wantedAccuracyM], and riders sat through the whole timeout only to be
+  /// handed the reading they had after five seconds. 100 m is well inside what
+  /// anything downstream needs: the server accepts up to 150 m and the lab
+  /// radius is 400 m.
+  static const _goodEnoughM = 100.0;
+  static const _settleFor = Duration(seconds: 5);
+
+  /// Whether a reading this accurate, this far into the wait, ends it.
+  static bool settles(double accuracyM, Duration waited) =>
+      accuracyM <= _wantedAccuracyM ||
+      (waited >= _settleFor && accuracyM <= _goodEnoughM);
+
   /// A single fresh, high-accuracy fix — used when confirming arrival.
   ///
   /// getCurrentPosition returns the *first* thing the platform produces, which
@@ -124,9 +139,11 @@ class LocationService extends ChangeNotifier {
     await ensurePermission();
 
     final done = Completer<Position>();
+    final clock = Stopwatch()..start();
     Position? best;
     StreamSubscription<Position>? sub;
     Timer? deadline;
+    Timer? settle;
 
     void finish() {
       if (done.isCompleted) return;
@@ -143,11 +160,14 @@ class LocationService extends ChangeNotifier {
       locationSettings: _settings(
         accuracy: LocationAccuracy.bestForNavigation,
         distanceFilter: 0,
+        // A reading a second while waiting. The 10 s route-tracking interval
+        // meant a 25 s wait only ever saw two or three readings.
+        interval: const Duration(seconds: 1),
       ),
     ).listen(
       (p) {
         if (best == null || p.accuracy < best!.accuracy) best = p;
-        if (p.accuracy <= _wantedAccuracyM) finish();
+        if (settles(best!.accuracy, clock.elapsed)) finish();
       },
       onError: (Object e) {
         if (best == null && !done.isCompleted) done.completeError(e);
@@ -156,6 +176,12 @@ class LocationService extends ChangeNotifier {
     );
 
     deadline = Timer(timeout, finish);
+    // A good-enough reading already in hand ends the wait at the five-second
+    // mark, rather than at whenever the next one happens to arrive.
+    settle = Timer(_settleFor, () {
+      final b = best;
+      if (b != null && settles(b.accuracy, clock.elapsed)) finish();
+    });
 
     try {
       final position = await done.future;
@@ -165,6 +191,7 @@ class LocationService extends ChangeNotifier {
       return fix;
     } finally {
       deadline.cancel();
+      settle.cancel();
       await sub.cancel();
     }
   }
@@ -180,6 +207,7 @@ class LocationService extends ChangeNotifier {
     required LocationAccuracy accuracy,
     required int distanceFilter,
     bool foreground = false,
+    Duration interval = const Duration(seconds: 10),
   }) {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
@@ -188,7 +216,7 @@ class LocationService extends ChangeNotifier {
         // Google Play services gives noticeably better fixes than the bare
         // platform LocationManager where it is available.
         forceLocationManager: false,
-        intervalDuration: const Duration(seconds: 10),
+        intervalDuration: interval,
         foregroundNotificationConfig: foreground
             ? const ForegroundNotificationConfig(
                 notificationTitle: 'MJK Transport',
