@@ -62,4 +62,34 @@ void main() {
       expect(cityNameFor(c), isNotNull, reason: c);
     }
   });
+
+  group('per-tube flags (BUG-10)', () {
+    // A patient with stool collected still has swabs to give: the serial is
+    // in use, the swab is not taken.
+    Map<String, dynamic> perTube() => {
+          'cityCode': 'MUM',
+          'serials': [
+            {
+              'serial': '0002-ETBIC-MUM/2026',
+              'used': true,
+              'takenCodes': ['0002-ETBIC-MUM/ST-1/2026'],
+            },
+          ],
+        };
+
+    test('tells a collected tube from the rest of its sheet', () {
+      final p = LabelPool.fromJson(perTube());
+      expect(p.isUsed('0002-ETBIC-MUM/2026'), isTrue);
+      expect(p.isTaken('0002-ETBIC-MUM/ST-1/2026'), isTrue);
+      expect(p.isTaken('0002-ETBIC-MUM/TS1/2026'), isFalse);
+    });
+
+    test('a pool cached before per-tube flags still answers per serial', () {
+      final p = LabelPool.fromJson(response());
+      expect(p.takenCodes, isEmpty);
+      expect(p.isTaken('0002-ETBIC-MUM/TS3/2026'), isFalse);
+      expect(p.isUsed('0002-ETBIC-MUM/2026'), isTrue);
+    });
+  });
 }
+

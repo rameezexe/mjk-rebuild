@@ -225,6 +225,16 @@ class _ScanScreenState extends State<ScanScreen> {
     // already answered, so the only thing left to check is that the rider has
     // not picked up a different child's tube.
     final known = widget.repeatFor ?? _addTo;
+
+    // An old `ST` sticker joining a set is always being collected, and the
+    // server would refuse it only after the whole form (BUG-10). A first scan
+    // is let through to the lookup below: it may be a tube already on file,
+    // scanned to open the record, which is still a fine thing to do.
+    if (isRetiredTube(tube) && (_scanned.isNotEmpty || known != null)) {
+      _say(retiredTubeMessage);
+      return;
+    }
+
     if (known != null) {
       final patient = known;
       if (tube.serial != patient.qrCode) {
@@ -261,6 +271,11 @@ class _ScanScreenState extends State<ScanScreen> {
   }) async {
     setState(() => _handling = true);
 
+    // An old `ST` sticker is only ever looked up here, never collected: one
+    // already on this patient opens the record, and anything else is refused
+    // before the form rather than by the server after it (BUG-10).
+    final retired = first.isNotEmpty && isRetiredTube(first.first);
+
     // Capture navigation handles up front — everything below is asynchronous.
     final api = context.read<ApiClient>();
     final navigator = Navigator.of(context);
@@ -282,6 +297,7 @@ class _ScanScreenState extends State<ScanScreen> {
       // was handed over at the same door. Asked, because the rider may only be
       // looking the record up.
       final missed = first.isNotEmpty &&
+          !retired &&
           patient.canAddTubeToCurrentTrip &&
           !patient.tubes.any((t) => t.code == first.first.code);
       if (missed) {
@@ -304,6 +320,7 @@ class _ScanScreenState extends State<ScanScreen> {
       // seen before. Asked rather than assumed: they may equally have scanned
       // it to look the record up.
       final fresh = first.isNotEmpty &&
+          !retired &&
           patient.canCollectAnotherTube &&
           !patient.tubes.any((t) => t.code == first.first.code);
       if (fresh) {
@@ -321,6 +338,12 @@ class _ScanScreenState extends State<ScanScreen> {
       }
 
       if (!mounted) return;
+      if (retired && !patient.tubes.any((t) => t.code == first.first.code)) {
+        // Not this patient's tube, and not one that can be collected now.
+        _say(retiredTubeMessage);
+        await _resumeScanning();
+        return;
+      }
       await navigator.pushReplacement(
         MaterialPageRoute(
           builder: (_) => SampleDetailScreen(sampleId: patient.id),
@@ -328,7 +351,12 @@ class _ScanScreenState extends State<ScanScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.statusCode == 404) {
+      if (retired && (e.statusCode == 404 || e.statusCode == 0)) {
+        // No patient behind it, or no signal to find one: either way it would
+        // be collected, and it cannot be.
+        _say(retiredTubeMessage);
+        await _resumeScanning();
+      } else if (e.statusCode == 404) {
         if (first.isEmpty) {
           // Legacy sticker: it is the whole sample, so go straight on.
           await navigator.pushReplacement(
@@ -504,8 +532,17 @@ class _ScanScreenState extends State<ScanScreen> {
       await _resumeScanning();
       return;
     }
+    // Two different answers, which the old message ran together (BUG-10). A
+    // patient with one tube gone still has a sheet of tubes to give; what they
+    // need is the record, which only the server has.
+    if (pool.isTaken(tube.code)) {
+      _say('${_tubeName(tube)} was already collected for this patient.');
+      await _resumeScanning();
+      return;
+    }
     if (pool.isUsed(tube.serial)) {
-      _say('That label was already used for another sample.');
+      _say('This patient is already on file. You need signal to add a tube '
+          'or record a new visit.');
       await _resumeScanning();
       return;
     }
@@ -620,7 +657,7 @@ class _ScanScreenState extends State<ScanScreen> {
           textCapitalization: TextCapitalization.characters,
           autocorrect: false,
           decoration: const InputDecoration(
-            hintText: 'e.g. 0001-ETBIC-MUM/ST/2026',
+            hintText: 'e.g. 0001-ETBIC-MUM/ST-1/2026',
           ),
         ),
         actions: [

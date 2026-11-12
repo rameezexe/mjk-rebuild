@@ -138,4 +138,19 @@ void main() {
       );
     });
   });
+
+  test('only the single ST sticker is retired (BUG-10)', () {
+    // Still parsed: collected tubes carry it and are scanned to open records.
+    final old = parseEtbic('0001-ETBIC-MUM/ST/2026')!;
+    expect(isRetiredTube(old), isTrue);
+    for (final code in [
+      '0001-ETBIC-MUM/ST-1/2026',
+      '0001-ETBIC-MUM/ST-4/2026',
+      '0001-ETBIC-MUM/TS1/2026',
+      '0001-ETBIC-MUM/SPUTUM-GA-GL/2026',
+    ]) {
+      expect(isRetiredTube(parseEtbic(code)!), isFalse, reason: code);
+    }
+  });
 }
+
