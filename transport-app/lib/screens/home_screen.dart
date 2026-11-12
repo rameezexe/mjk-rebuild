@@ -6,11 +6,13 @@ import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
 import '../core/auth.dart';
+import '../core/collect_draft.dart';
 import '../core/draft_store.dart';
 import '../core/label_pool.dart';
 import '../core/local_cache.dart';
 import '../core/location.dart';
 import '../core/models.dart';
+import '../core/qr_label.dart';
 import '../core/reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -40,8 +42,38 @@ class _HomeScreenState extends State<HomeScreen> {
   CollectionDraftSnapshot? _draft;
 
   Future<void> _loadDraft() async {
+    final api = context.read<ApiClient>();
     final snap = await DraftStore.instance.load();
+    if (snap != null && await _alreadySaved(api, snap.draft)) {
+      await DraftStore.instance.clear();
+      if (mounted) setState(() => _draft = null);
+      return;
+    }
     if (mounted) setState(() => _draft = snap);
+  }
+
+  /// A second-visit draft whose visit the server already holds.
+  ///
+  /// Before 1.0.12 a second visit never cleared its draft when it saved, so
+  /// riders updating from 1.0.11 carry these cards. Resuming one would record
+  /// the visit's evidence a second time on a visit that is finished. The
+  /// server decides: if the draft's own tubes sit on a trip whose collection
+  /// is recorded, the visit was saved and the draft is only a leftover. What
+  /// such a draft could still hold -- a box photo whose upload failed -- the
+  /// record screen already offers to add again (BUG-5).
+  ///
+  /// Only second visits: a first collection's draft carries its saver's
+  /// progress and resumes exactly where it stopped. Unreachable means keep the
+  /// card; it is checked again next time.
+  Future<bool> _alreadySaved(ApiClient api, CollectDraft d) async {
+    if (d.sampleId == null || d.labelCodes.isEmpty) return false;
+    try {
+      final json = await api.get('/transport/samples/${d.sampleId}')
+          as Map<String, dynamic>;
+      return Sample.fromJson(json).hasRecordedCollectionOf(d.labelCodes);
+    } on ApiException {
+      return false;
+    }
   }
 
   /// Reopens the unfinished collection at the step it reached.
@@ -58,6 +90,13 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => CollectScreen(
           qrCode: d.qrCode,
           labelCodes: d.labelCodes,
+          // A second visit resumes as one. Without these it reopened as a new
+          // patient: the full patient form, for a child already on file.
+          existingSampleId: d.sampleId,
+          tubeNames: [
+            for (final c in d.labelCodes)
+              if (parseEtbic(c) case final t?) specimenName(t.specimenKind),
+          ],
         ),
       ),
     );

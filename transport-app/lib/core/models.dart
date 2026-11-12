@@ -364,6 +364,24 @@ class Sample {
   /// Whether *this* rider holds the bag is not checked here: the app does not
   /// know who recorded a leg, and the server refuses anyone else with a message
   /// that says so.
+  /// Whether these tubes are on this patient and the trip they were claimed on
+  /// has its collection recorded -- i.e. the visit that scanned them is saved.
+  ///
+  /// What tells a leftover second-visit draft from an unfinished one. Only the
+  /// draft's own tubes can answer it: they are claimed into exactly one round,
+  /// so a later visit of the same patient never matches.
+  bool hasRecordedCollectionOf(Iterable<String> codes) {
+    if (codes.isEmpty) return false;
+    final rounds = <int>{};
+    for (final code in codes) {
+      final tube = tubes.where((t) => t.code == code).firstOrNull;
+      if (tube == null) return false;
+      rounds.add(tube.round ?? 1);
+    }
+    return rounds.every((r) => legs.any(
+        (l) => l.stage == Stage.collectFromPoint && l.round == r));
+  }
+
   bool get canAddTubeToCurrentTrip =>
       isEtbicSerial(qrCode) &&
       nextStage == Stage.submitToLab &&

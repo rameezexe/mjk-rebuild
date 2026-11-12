@@ -7,6 +7,7 @@ import 'package:signature/signature.dart';
 
 import '../core/api_client.dart';
 import '../core/collect_draft.dart';
+import '../core/draft_store.dart';
 import '../core/models.dart';
 import '../core/photos.dart';
 import '../core/sample_saver.dart';
@@ -159,6 +160,12 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
         signatureBytes: await _signature.toPngBytes(),
       );
 
+      // The visit is on the server; its draft is done. The first collection's
+      // screen always did this and this one never did, so every second visit
+      // left an "Unfinished collection" card behind -- and resuming it reopened
+      // the visit as a new patient. A rescue keeps no draft to clear.
+      if (!widget.rescue) await _clearOwnDraft();
+
       if (!mounted) return;
       // The same confirmation a first collection gets, for the same reason: the
       // rider is standing in front of a family and "it saved" is the one thing
@@ -180,6 +187,15 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       if (mounted) await showErrorDialog(context, e.message);
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Clears the draft on disk, but only if it is this visit's. Another
+  /// patient's unfinished collection is not ours to throw away.
+  Future<void> _clearOwnDraft() async {
+    final snap = await DraftStore.instance.load();
+    if (snap != null && snap.draft.qrCode == widget.draft.qrCode) {
+      await DraftStore.instance.clear();
     }
   }
 
