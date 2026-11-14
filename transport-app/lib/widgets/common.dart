@@ -172,6 +172,28 @@ Future<void> showErrorDialog(BuildContext context, String message) {
   );
 }
 
+/// Something the rider still has to fill in before moving on.
+///
+/// Kept apart from [showErrorDialog]: "That didn't go through" reads as a
+/// network failure, and a missing field is not one.
+Future<void> showMissingDialog(BuildContext context, String message) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.edit_note, color: AppColors.accent, size: 32),
+      title: const Text('One thing missing'),
+      content: Text(message, textAlign: TextAlign.center),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
+}
+
 /// The full stop at the end of a collection. Dismissed before the app moves on,
 /// so the courier knows the sample is recorded and not still in their hands.
 Future<void> showThankYouDialog(BuildContext context, String message) {
@@ -215,15 +237,36 @@ Future<bool> showDiscardDialog(
           color: AppColors.warn, size: 32),
       title: Text(title),
       content: Text(message, textAlign: TextAlign.center),
-      actionsAlignment: MainAxisAlignment.center,
+      // Stacked full width, as on the scan screen: the theme's full-width
+      // FilledButton otherwise pushes the discard choice into a small link.
+      // Leaving is outlined in red so it reads as the destructive choice.
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(discardLabel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: const Text('Keep editing'),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep editing'),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                side: const BorderSide(color: AppColors.danger, width: 1.5),
+                minimumSize: const Size.fromHeight(54),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: const TextStyle(
+                  fontFamily: 'DMSans',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(discardLabel, textAlign: TextAlign.center),
+            ),
+          ],
         ),
       ],
     ),

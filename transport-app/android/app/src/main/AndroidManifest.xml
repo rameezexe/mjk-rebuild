@@ -40,7 +40,7 @@
          largeHeap: photo capture pushes memory, and a bigger heap makes Android
          less likely to kill this process while the camera is in front. -->
     <application
-        android:label="MJK Transport"
+        android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:networkSecurityConfig="@xml/network_security_config"

@@ -543,7 +543,6 @@ class _TodayCard extends StatelessWidget {
               children: [
                 _Stat(value: '${run.collected}', label: 'Collected'),
                 _Stat(value: '${run.submitted}', label: 'Submitted'),
-                _Stat(value: '${run.kilometers}', label: 'KM'),
               ],
             ),
             if (span.isNotEmpty) ...[

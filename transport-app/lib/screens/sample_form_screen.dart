@@ -15,6 +15,7 @@ import '../core/qr_label.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/collection_steps.dart';
 import '../widgets/page_strip.dart';
 import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
@@ -45,7 +46,9 @@ class SampleFormScreen extends StatefulWidget {
 
 class _SampleFormScreenState extends State<SampleFormScreen>
     with WidgetsBindingObserver {
-  final _form = GlobalKey<FormState>();
+  final _pageForms = List.generate(4, (_) => GlobalKey<FormState>());
+  final _scroll = ScrollController();
+  int _page = 0;
 
   /// True for an NGO collection, where the scanned tubes already say what was
   /// collected. Asking again would be a second, contradictable answer: a rider
@@ -129,19 +132,19 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
   /// Every text field, so one listener covers them all.
   List<TextEditingController> get _fields => [
-        _name,
-        _ageYears,
-        _ageMonths,
-        _nikshayId,
-        _projectId,
-        _fatherName,
-        _fatherMobile,
-        _motherName,
-        _motherMobile,
-        _guardianName,
-        _guardianMobile,
-        _specimenOther,
-      ];
+    _name,
+    _ageYears,
+    _ageMonths,
+    _nikshayId,
+    _projectId,
+    _fatherName,
+    _fatherMobile,
+    _motherName,
+    _motherMobile,
+    _guardianName,
+    _guardianMobile,
+    _specimenOther,
+  ];
 
   @override
   void initState() {
@@ -199,6 +202,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     final f = snap.form;
     setState(() {
       _startedAt = snap.startedAt;
+      _page = snap.uiPage.clamp(0, 3);
       _progress = snap.progress;
       _saver = SampleSaver.resume(
         api: context.read<ApiClient>(),
@@ -228,9 +232,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
         _city = city;
         _district = f.tbDistrict == null
             ? null
-            : city.districts
-                .where((d) => d.id == f.tbDistrict!.id)
-                .firstOrNull;
+            : city.districts.where((d) => d.id == f.tbDistrict!.id).firstOrNull;
       }
       _treatmentUnit = f.treatmentUnit;
       _fatherName.text = f.fatherName ?? '';
@@ -259,43 +261,55 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     _debounce = Timer(const Duration(seconds: 2), _checkpoint);
   }
 
+  /// A tapped choice (dropdown, chip) changes state and is checkpointed like
+  /// typed text. Without this a choice reached the draft only on a step
+  /// change or app pause, so a kill in the foreground lost it.
+  void _choose(VoidCallback change) {
+    setState(change);
+    _checkpointSoon();
+  }
+
   Future<void> _checkpoint() async {
     if (!_draftable) return;
-    await DraftStore.instance.save(CollectionDraftSnapshot(
-      startedAt: _startedAt,
-      step: 2,
-      draft: widget.draft,
-      progress: _progress,
-      form: FormDraft(
-        annexure: List.of(_annexure),
-        name: _name.text,
-        sex: _sex,
-        ageYears: _ageYears.text,
-        ageMonths: _ageMonths.text,
-        nikshayId: _nikshayId.text,
-        projectId: _projectId.text,
-        city: _city,
-        tbDistrict: _district,
-        treatmentUnit: _treatmentUnit,
-        fatherName: _fatherName.text,
-        fatherMobile: _fatherMobile.text,
-        motherName: _motherName.text,
-        motherMobile: _motherMobile.text,
-        guardianName: _guardianName.text,
-        guardianMobile: _guardianMobile.text,
-        specimens: Set.of(_specimens),
-        specimenOther: _specimenOther.text,
-        patientType: _patientType,
-        irlLabId: _irlLabId,
-        ackRelation: _ackRelation,
-        signaturePoints: List.of(_signature.points),
+    await DraftStore.instance.save(
+      CollectionDraftSnapshot(
+        startedAt: _startedAt,
+        step: 2,
+        uiPage: _page,
+        draft: widget.draft,
+        progress: _progress,
+        form: FormDraft(
+          annexure: List.of(_annexure),
+          name: _name.text,
+          sex: _sex,
+          ageYears: _ageYears.text,
+          ageMonths: _ageMonths.text,
+          nikshayId: _nikshayId.text,
+          projectId: _projectId.text,
+          city: _city,
+          tbDistrict: _district,
+          treatmentUnit: _treatmentUnit,
+          fatherName: _fatherName.text,
+          fatherMobile: _fatherMobile.text,
+          motherName: _motherName.text,
+          motherMobile: _motherMobile.text,
+          guardianName: _guardianName.text,
+          guardianMobile: _guardianMobile.text,
+          specimens: Set.of(_specimens),
+          specimenOther: _specimenOther.text,
+          patientType: _patientType,
+          irlLabId: _irlLabId,
+          ackRelation: _ackRelation,
+          signaturePoints: List.of(_signature.points),
+        ),
       ),
-    ));
+    );
   }
 
   @override
   void dispose() {
     _clock?.cancel();
+    _scroll.dispose();
     _debounce?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     for (final c in [
@@ -341,9 +355,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
             final district = _district;
             _district = district == null
                 ? null
-                : match.districts
-                    .where((d) => d.id == district.id)
-                    .firstOrNull;
+                : match.districts.where((d) => d.id == district.id).firstOrNull;
             if (_treatmentUnit != null &&
                 !(_district?.units.contains(_treatmentUnit) ?? false)) {
               _treatmentUnit = null;
@@ -366,8 +378,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       longitude: d.fix?.longitude,
       accuracyM: d.fix?.accuracyM,
       place: d.pickupName,
-      edit: (bytes) async =>
-          mounted ? PhotoEditScreen.open(context, bytes, 'Annexure photo') : null,
+      edit: (bytes) async => mounted
+          ? PhotoEditScreen.open(context, bytes, 'Annexure photo')
+          : null,
     );
     if (shot == null || !mounted) return;
     // To disk before anything else — see CollectScreen._captureBox. Named by
@@ -375,7 +388,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     // name would land on a page that is still in the list.
     final saved = _draftable
         ? await DraftStore.instance.writePhoto(
-            'annexure-${DateTime.now().millisecondsSinceEpoch}.jpg', shot.file)
+            'annexure-${DateTime.now().millisecondsSinceEpoch}.jpg',
+            shot.file,
+          )
         : shot.file;
     if (!mounted) return;
     setState(() => _annexure.add(saved));
@@ -401,13 +416,11 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   /// The people who could have signed: only the contacts above that actually
   /// have a name, so the list never offers a blank "Mother".
   Map<String, String> get _signerOptions => {
-        if (_fatherName.text.trim().isNotEmpty)
-          'Father': _fatherName.text.trim(),
-        if (_motherName.text.trim().isNotEmpty)
-          'Mother': _motherName.text.trim(),
-        if (_guardianName.text.trim().isNotEmpty)
-          'Guardian': _guardianName.text.trim(),
-      };
+    if (_fatherName.text.trim().isNotEmpty) 'Father': _fatherName.text.trim(),
+    if (_motherName.text.trim().isNotEmpty) 'Mother': _motherName.text.trim(),
+    if (_guardianName.text.trim().isNotEmpty)
+      'Guardian': _guardianName.text.trim(),
+  };
 
   String? get _ackName => _signerOptions[_ackRelation];
 
@@ -442,11 +455,70 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     return null;
   }
 
+  String? _pageBlocker(int page) {
+    if (page == 0 && _annexure.isEmpty) return 'Photograph the annexure.';
+    if (page == 1) {
+      if (_sex == null) return "Choose the child's sex.";
+      if (_ageYears.text.trim().isEmpty && _ageMonths.text.trim().isEmpty) {
+        return "Enter the child's age.";
+      }
+      if (_city == null) return 'Choose the city.';
+      if (_district == null) return 'Choose the TB district.';
+    }
+    if (page == 2) {
+      if (!_hasContact) {
+        return 'Enter a name and mobile for the father, mother or guardian.';
+      }
+      if (!_fromLabels && _specimens.isEmpty) {
+        return 'Choose what was collected.';
+      }
+      if (_specimens.contains('OTHER') && _specimenOther.text.trim().isEmpty) {
+        return 'Name the other specimen.';
+      }
+      if (_irlLabId == null) return 'Choose the lab.';
+    }
+    if (page == 3) {
+      if (_ackRelation == null) return 'Choose who signed for the collection.';
+      if (_signature.isEmpty) return 'Take their signature.';
+    }
+    return null;
+  }
+
+  void _changePage(int page) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _debounce?.cancel();
+    setState(() => _page = page);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _checkpoint();
+  }
+
+  Future<bool> _validatePage(int page) async {
+    final valid = _pageForms[page].currentState?.validate() ?? false;
+    final blocker = _pageBlocker(page);
+    if (!valid || blocker != null) {
+      _changePage(page);
+      await showMissingDialog(
+        context,
+        blocker ?? 'Check the highlighted fields on this step.',
+      );
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _nextPage() async {
+    if (await _validatePage(_page) && mounted) _changePage(_page + 1);
+  }
+
   Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
+    // All pages remain mounted. Validate every original field, including
+    // hidden optional contact fields, before the unchanged save pipeline runs.
+    for (var page = 0; page < _pageForms.length; page++) {
+      if (!await _validatePage(page) || !mounted) return;
+    }
     final blocker = _blocker;
     if (blocker != null) {
-      await showErrorDialog(context, blocker);
+      await showMissingDialog(context, blocker);
       return;
     }
 
@@ -454,31 +526,51 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
     try {
       final signatureBytes = await _buildSignatureImage();
-      final sampleId = await _saver.save(SampleFormData(
-        annexure: List.of(_annexure),
-        name: _name.text.trim(),
-        sex: _sex!,
-        ageYears: int.tryParse(_ageYears.text.trim()),
-        ageMonths: int.tryParse(_ageMonths.text.trim()),
-        nikshayId: _nikshayId.text.trim().isEmpty ? null : _nikshayId.text.trim(),
-        projectId: _projectId.text.trim().isEmpty ? null : _projectId.text.trim(),
-        city: _city!,
-        tbDistrict: _district!,
-        treatmentUnit: _treatmentUnit,
-        fatherName: _fatherName.text.trim().isEmpty ? null : _fatherName.text.trim(),
-        fatherMobile: _fatherMobile.text.trim().isEmpty ? null : _fatherMobile.text.trim(),
-        motherName: _motherName.text.trim().isEmpty ? null : _motherName.text.trim(),
-        motherMobile: _motherMobile.text.trim().isEmpty ? null : _motherMobile.text.trim(),
-        guardianName: _guardianName.text.trim().isEmpty ? null : _guardianName.text.trim(),
-        guardianMobile: _guardianMobile.text.trim().isEmpty ? null : _guardianMobile.text.trim(),
-        specimens: Set.of(_specimens),
-        specimenOther: _specimens.contains('OTHER') ? _specimenOther.text.trim() : null,
-        patientType: _patientType,
-        irlLabId: _irlLabId!,
-        ackName: _ackName!,
-        ackRelation: _ackRelation!,
-        signatureBytes: signatureBytes,
-      ));
+      final sampleId = await _saver.save(
+        SampleFormData(
+          annexure: List.of(_annexure),
+          name: _name.text.trim(),
+          sex: _sex!,
+          ageYears: int.tryParse(_ageYears.text.trim()),
+          ageMonths: int.tryParse(_ageMonths.text.trim()),
+          nikshayId: _nikshayId.text.trim().isEmpty
+              ? null
+              : _nikshayId.text.trim(),
+          projectId: _projectId.text.trim().isEmpty
+              ? null
+              : _projectId.text.trim(),
+          city: _city!,
+          tbDistrict: _district!,
+          treatmentUnit: _treatmentUnit,
+          fatherName: _fatherName.text.trim().isEmpty
+              ? null
+              : _fatherName.text.trim(),
+          fatherMobile: _fatherMobile.text.trim().isEmpty
+              ? null
+              : _fatherMobile.text.trim(),
+          motherName: _motherName.text.trim().isEmpty
+              ? null
+              : _motherName.text.trim(),
+          motherMobile: _motherMobile.text.trim().isEmpty
+              ? null
+              : _motherMobile.text.trim(),
+          guardianName: _guardianName.text.trim().isEmpty
+              ? null
+              : _guardianName.text.trim(),
+          guardianMobile: _guardianMobile.text.trim().isEmpty
+              ? null
+              : _guardianMobile.text.trim(),
+          specimens: Set.of(_specimens),
+          specimenOther: _specimens.contains('OTHER')
+              ? _specimenOther.text.trim()
+              : null,
+          patientType: _patientType,
+          irlLabId: _irlLabId!,
+          ackName: _ackName!,
+          ackRelation: _ackRelation!,
+          signatureBytes: signatureBytes,
+        ),
+      );
 
       // Saved. The draft has done its job and must go, or the home screen
       // offers a resume for a collection that is already in the system.
@@ -497,7 +589,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       if (!mounted) return;
       Navigator.of(context).popUntil((route) => route.isFirst);
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => SampleDetailScreen(sampleId: sampleId)),
+        MaterialPageRoute(
+          builder: (_) => SampleDetailScreen(sampleId: sampleId),
+        ),
       );
     } on ApiException catch (e) {
       if (mounted) await showErrorDialog(context, e.message);
@@ -511,37 +605,6 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     // unreadable. The date, position and signer are already recorded alongside.
     return _signature.toPngBytes();
   }
-
-  /// Whether anything has been entered on *this* screen.
-  ///
-  /// Step one is still on the stack behind this one, so going back returns to
-  /// it with the scan, box photo, temperature and form pages intact. Only what
-  /// is typed here is at stake, which is why this does not look at the draft.
-  ///
-  /// [_patientType] defaults to PUBLIC and the city and district are filled in
-  /// by [_loadGeography], so none of the three means the rider did anything.
-  bool get _hasWork =>
-      _annexure.isNotEmpty ||
-      _sex != null ||
-      _treatmentUnit != null ||
-      _irlLabId != null ||
-      _ackRelation != null ||
-      _specimens.isNotEmpty ||
-      _signature.isNotEmpty ||
-      [
-        _name,
-        _ageYears,
-        _ageMonths,
-        _nikshayId,
-        _projectId,
-        _fatherName,
-        _fatherMobile,
-        _motherName,
-        _motherMobile,
-        _guardianName,
-        _guardianMobile,
-        _specimenOther,
-      ].any((c) => c.text.trim().isNotEmpty);
 
   /// Confirms a back gesture, and refuses one outright mid-save.
   ///
@@ -557,20 +620,21 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       await showMessage(context, 'Saving — please wait.');
       return;
     }
-    final leave = await showDiscardDialog(
-      context,
-      title: 'Go back to step one?',
-      message: 'The details entered here will be lost. The scan, box photo '
-          'and form pages are kept.',
-      discardLabel: 'Go back',
-    );
-    if (leave && mounted) Navigator.of(context).pop();
+    if (_page > 0) {
+      _changePage(_page - 1);
+      return;
+    }
+    // Keep the complete form on disk when revisiting pickup/consent. The
+    // collection screen preserves these fields when it hands back to us.
+    _debounce?.cancel();
+    await _checkpoint();
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_saving && !_hasWork,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
       child: _scaffold(context),
     );
@@ -583,320 +647,578 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     // Never hand the dropdown a value it has no item for — that trips an
     // assertion. _onContactsChanged normally keeps these in step; this is the
     // belt to its braces.
-    final signer = _signerOptions.containsKey(_ackRelation) ? _ackRelation : null;
+    final signer = _signerOptions.containsKey(_ackRelation)
+        ? _ackRelation
+        : null;
 
+    const titles = [
+      'The paperwork for this visit',
+      'A few details about the child',
+      'Family, specimens & destination',
+      'Check once. Send with confidence.',
+    ];
+    const hints = [
+      'Photograph every annexure page. Start with the QR sticker page.',
+      'Enter the child’s details and programme registration.',
+      'Add at least one family contact, then confirm the specimens and lab.',
+      'Review the collection and take the acknowledgement before saving.',
+    ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Sample details')),
+      appBar: AppBar(title: const Text('Collect sample')),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: FilledButton(
-            onPressed: _saving ? null : _save,
-            child: _saving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : const Text('Save and start run'),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _saving ? null : () => _confirmLeave(false),
+                  child: const Text('Back'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: _saving
+                      ? null
+                      : _page == 3
+                      ? _save
+                      : _nextPage,
+                  child: _saving
+                      ? const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(width: 10),
+                            Text('Saving…'),
+                          ],
+                        )
+                      : Text(_page == 3 ? 'Save and start run' : 'Continue'),
+                ),
+              ),
+            ],
           ),
         ),
       ),
-      body: Form(
-        key: _form,
+      body: AbsorbPointer(
+        absorbing: _saving,
         child: ListView(
+          controller: _scroll,
           padding: const EdgeInsets.all(16),
           children: [
-            SectionHeader(
-              'Annexure — ${_annexure.length} of $annexurePagesMax',
-              trailing: Text(
-                _annexure.isEmpty ? 'at least 1' : '${_annexure.length} added',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.inkFaint,
-                ),
-              ),
+            CollectionSteps(
+              current: _page + 2,
+              labels: collectionStepLabels,
+              title: titles[_page],
+              subtitle: hints[_page],
             ),
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text(
-                "Start with the page carrying this sample's QR sticker.",
-                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
-              ),
-            ),
-            PageStrip(
-              pages: _annexure,
-              max: annexurePagesMax,
-              onAdd: _captureAnnexure,
-              onRemove: _annexureSent
-                  ? null
-                  : (i) {
-                      setState(() => _annexure.removeAt(i));
-                      _checkpoint();
-                    },
-            ),
-
-            const SizedBox(height: 22),
-            const SectionHeader('Child'),
-            TextFormField(
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Name *'),
-              validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
-            ),
-            const SizedBox(height: 14),
-            _ChoiceRow(
-              label: 'Sex *',
-              value: _sex,
-              options: const {
-                'MALE': 'Male',
-                'FEMALE': 'Female',
-                'OTHER': 'Other',
-              },
-              onChanged: (v) => setState(() => _sex = v),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _ageYears,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    maxLength: 2,
-                    decoration: const InputDecoration(
-                        labelText: 'Age — years *', counterText: ''),
-                    validator: (v) {
-                      final value = v?.trim() ?? '';
-                      if (value.isEmpty) return null;
-                      final n = int.tryParse(value);
-                      return (n == null || n > 18)
-                          ? 'This programme collects from children'
-                          : null;
-                    },
+            // Same patient card as steps 1–2, so the serial stays put across
+            // the whole flow.
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.qr_code_2, color: AppColors.accent),
+                title: Text(
+                  widget.draft.qrCode,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontFamily: 'monospace',
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _ageMonths,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    maxLength: 2,
-                    decoration: const InputDecoration(
-                        labelText: 'Months', counterText: ''),
-                    validator: (v) {
-                      final value = v?.trim() ?? '';
-                      if (value.isEmpty) return null;
-                      final n = int.tryParse(value);
-                      return (n == null || n > 11) ? '0–11' : null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            TextFormField(
-              controller: _nikshayId,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Nikshay ID',
-                helperText:
-                    'Optional — links this sample to the patient record.',
-                helperMaxLines: 2,
-              ),
-              validator: (v) {
-                final value = v?.trim() ?? '';
-                if (value.isEmpty) return null;
-                return RegExp(r'^\d{6,12}$').hasMatch(value)
-                    ? null
-                    : 'Must be 6-12 digits';
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _projectId,
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'Project ID *'),
-              validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null,
-            ),
-
-            const SizedBox(height: 22),
-            const SectionHeader('Where the child is registered'),
-            DropdownButtonFormField<ProgrammeCity>(
-              initialValue: _city,
-              decoration: const InputDecoration(labelText: 'City *'),
-              items: _cities
-                  .map((c) => DropdownMenuItem(value: c, child: Text(c.name)))
-                  .toList(),
-              // Changing city invalidates everything under it — a Mumbai
-              // district on a Delhi sample would be nonsense, and the IRL
-              // belongs to the city too.
-              onChanged: (v) => setState(() {
-                _city = v;
-                _district = null;
-                _treatmentUnit = null;
-                _irlLabId = null;
-              }),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<ProgrammeTbDistrict>(
-              initialValue: _district,
-              decoration: InputDecoration(
-                labelText: 'TB district *',
-                helperText: _city == null
-                    ? 'Choose a city first.'
-                    : (_city!.districts.isEmpty
-                        ? 'No districts on file for ${_city!.name} yet — an admin adds them.'
-                        : null),
-                helperMaxLines: 2,
-              ),
-              items: (_city?.districts ?? [])
-                  .map((d) => DropdownMenuItem(value: d, child: Text(d.name)))
-                  .toList(),
-              onChanged: (v) => setState(() {
-                _district = v;
-                _treatmentUnit = null;
-              }),
-            ),
-            if (units.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _treatmentUnit,
-                decoration: const InputDecoration(labelText: 'Treatment unit'),
-                items: units
-                    .map((u) => DropdownMenuItem(value: u, child: Text(u)))
-                    .toList(),
-                onChanged: (v) => setState(() => _treatmentUnit = v),
-              ),
-            ],
-
-            const SizedBox(height: 22),
-            SectionHeader(
-              'Parent or guardian',
-              trailing: Text(
-                _hasContact ? 'ok' : 'one required',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: _hasContact ? AppColors.ok : AppColors.warn,
+                subtitle: Text(
+                  widget.draft.labelCodes.isEmpty
+                      ? 'Scanned code'
+                      : '${widget.draft.labelCodes.length} '
+                            '${widget.draft.labelCodes.length == 1 ? "tube" : "tubes"} '
+                            'scanned',
+                  style: const TextStyle(fontSize: 12),
                 ),
               ),
             ),
-            _ContactPair(
-              title: 'Father',
-              name: _fatherName,
-              mobile: _fatherMobile,
-              onChanged: _onContactsChanged,
-            ),
-            _ContactPair(
-              title: 'Mother',
-              name: _motherName,
-              mobile: _motherMobile,
-              onChanged: _onContactsChanged,
-            ),
-            _ContactPair(
-              title: 'Guardian',
-              name: _guardianName,
-              mobile: _guardianMobile,
-              onChanged: _onContactsChanged,
-            ),
-
-            const SizedBox(height: 10),
-            const SectionHeader('Specimen'),
-            if (_fromLabels)
-              _ScannedSpecimens(names: _labelSpecimens)
-            else ...[
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final e in _specimenOptions.entries)
-                    FilterChip(
-                      label: Text(e.value),
-                      selected: _specimens.contains(e.key),
-                      onSelected: (on) => setState(() {
-                        if (on) {
-                          _specimens.add(e.key);
-                        } else {
-                          _specimens.remove(e.key);
-                        }
-                      }),
-                    ),
-                ],
-              ),
-              if (_specimens.contains('OTHER')) ...[
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _specimenOther,
-                  decoration:
-                      const InputDecoration(labelText: 'Which other specimen?'),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ],
-            ],
-
-            const SizedBox(height: 18),
-            _ChoiceRow(
-              label: 'Type of patient *',
-              value: _patientType,
-              options: const {'PUBLIC': 'Public', 'PRIVATE': 'Private'},
-              onChanged: (v) => setState(() => _patientType = v!),
-            ),
-
-            const SizedBox(height: 22),
-            const SectionHeader('Lab'),
-            DropdownButtonFormField<int>(
-              initialValue: _irlLabId,
-              decoration: InputDecoration(
-                labelText: 'IRL *',
-                helperText: _city == null ? 'Choose a city first.' : null,
-              ),
-              items: labs
-                  .map((l) =>
-                      DropdownMenuItem(value: l.id, child: Text(l.name)))
-                  .toList(),
-              onChanged: (v) => setState(() => _irlLabId = v),
-            ),
-
-            const SizedBox(height: 22),
-            const SectionHeader('Acknowledgement'),
-            // One field, not three. The person signing is always one of the
-            // contacts recorded above, so picking them carries the name and the
-            // relation across together and there is nothing left to mistype.
-            DropdownButtonFormField<String>(
-              initialValue: signer,
-              decoration: InputDecoration(
-                labelText: 'Who signed for the collection? *',
-                helperText: _signerOptions.isEmpty
-                    ? 'Enter a parent or guardian above first.'
-                    : null,
-                helperMaxLines: 2,
-              ),
-              items: [
-                for (final e in _signerOptions.entries)
-                  DropdownMenuItem(
-                    value: e.key,
-                    child: Text('${e.key} — ${e.value}'),
-                  ),
-              ],
-              onChanged: (v) => setState(() => _ackRelation = v),
-            ),
-
             const SizedBox(height: 16),
-            _SignaturePad(
-              controller: _signature,
-              now: _now,
-              onCleared: () => setState(() {}),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    CollectionPage(
+                      visible: _page == 0,
+                      formKey: _pageForms[0],
+                      children: [
+                        SectionHeader(
+                          'Annexure — ${_annexure.length} of $annexurePagesMax',
+                          trailing: Text(
+                            _annexure.isEmpty
+                                ? 'at least 1'
+                                : '${_annexure.length} added',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.inkFaint,
+                            ),
+                          ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            "Start with the page carrying this sample's QR sticker.",
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                        PageStrip(
+                          pages: _annexure,
+                          max: annexurePagesMax,
+                          onAdd: _captureAnnexure,
+                          onRemove: _annexureSent
+                              ? null
+                              : (i) {
+                                  setState(() => _annexure.removeAt(i));
+                                  _checkpoint();
+                                },
+                        ),
+                      ],
+                    ),
+                    CollectionPage(
+                      visible: _page == 1,
+                      formKey: _pageForms[1],
+                      children: [
+                        const SizedBox(height: 22),
+                        const SectionHeader('Child'),
+                        TextFormField(
+                          controller: _name,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'Name *',
+                          ),
+                          validator: (v) =>
+                              (v?.trim().isEmpty ?? true) ? 'Required' : null,
+                        ),
+                        const SizedBox(height: 14),
+                        _ChoiceRow(
+                          label: 'Sex *',
+                          value: _sex,
+                          options: const {
+                            'MALE': 'Male',
+                            'FEMALE': 'Female',
+                            'OTHER': 'Other',
+                          },
+                          onChanged: (v) => _choose(() => _sex = v),
+                        ),
+                        const SizedBox(height: 14),
+                        // The caption carries "Age", so each half-width box
+                        // needs only a one-word label that fits at large
+                        // phone font sizes.
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Age *',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _ageYears,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                maxLength: 2,
+                                decoration: const InputDecoration(
+                                  labelText: 'Years',
+                                  counterText: '',
+                                ),
+                                validator: (v) {
+                                  final value = v?.trim() ?? '';
+                                  if (value.isEmpty) return null;
+                                  final n = int.tryParse(value);
+                                  return (n == null || n > 18)
+                                      ? 'This programme collects from children'
+                                      : null;
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _ageMonths,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                maxLength: 2,
+                                decoration: const InputDecoration(
+                                  labelText: 'Months',
+                                  counterText: '',
+                                ),
+                                validator: (v) {
+                                  final value = v?.trim() ?? '';
+                                  if (value.isEmpty) return null;
+                                  final n = int.tryParse(value);
+                                  return (n == null || n > 11) ? '0–11' : null;
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        TextFormField(
+                          controller: _nikshayId,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Nikshay ID',
+                            helperText:
+                                'Optional — links this sample to the patient record.',
+                            helperMaxLines: 2,
+                          ),
+                          validator: (v) {
+                            final value = v?.trim() ?? '';
+                            if (value.isEmpty) return null;
+                            return RegExp(r'^\d{6,12}$').hasMatch(value)
+                                ? null
+                                : 'Must be 6-12 digits';
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _projectId,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Project ID *',
+                          ),
+                          validator: (v) =>
+                              (v?.trim().isEmpty ?? true) ? 'Required' : null,
+                        ),
+
+                        const SizedBox(height: 22),
+                        const SectionHeader('Where the child is registered'),
+                        DropdownButtonFormField<ProgrammeCity>(
+                          initialValue: _city,
+                          decoration: const InputDecoration(
+                            labelText: 'City *',
+                          ),
+                          items: _cities
+                              .map(
+                                (c) => DropdownMenuItem(
+                                  value: c,
+                                  child: Text(c.name),
+                                ),
+                              )
+                              .toList(),
+                          // Changing city invalidates everything under it — a Mumbai
+                          // district on a Delhi sample would be nonsense, and the IRL
+                          // belongs to the city too.
+                          onChanged: (v) => _choose(() {
+                            _city = v;
+                            _district = null;
+                            _treatmentUnit = null;
+                            _irlLabId = null;
+                          }),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<ProgrammeTbDistrict>(
+                          initialValue: _district,
+                          decoration: InputDecoration(
+                            labelText: 'TB district *',
+                            helperText: _city == null
+                                ? 'Choose a city first.'
+                                : (_city!.districts.isEmpty
+                                      ? 'No districts on file for ${_city!.name} yet — an admin adds them.'
+                                      : null),
+                            helperMaxLines: 2,
+                          ),
+                          items: (_city?.districts ?? [])
+                              .map(
+                                (d) => DropdownMenuItem(
+                                  value: d,
+                                  child: Text(d.name),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) => _choose(() {
+                            _district = v;
+                            _treatmentUnit = null;
+                          }),
+                        ),
+                        if (units.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: _treatmentUnit,
+                            decoration: const InputDecoration(
+                              labelText: 'Treatment unit',
+                            ),
+                            items: units
+                                .map(
+                                  (u) => DropdownMenuItem(
+                                    value: u,
+                                    child: Text(u),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) => _choose(() => _treatmentUnit = v),
+                          ),
+                        ],
+                      ],
+                    ),
+                    CollectionPage(
+                      visible: _page == 2,
+                      formKey: _pageForms[2],
+                      children: [
+                        const SizedBox(height: 22),
+                        SectionHeader(
+                          'Parent or guardian',
+                          trailing: Text(
+                            _hasContact ? 'ok' : 'one required',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: _hasContact
+                                  ? AppColors.ok
+                                  : AppColors.warn,
+                            ),
+                          ),
+                        ),
+                        _ContactPair(
+                          title: 'Father',
+                          name: _fatherName,
+                          mobile: _fatherMobile,
+                          onChanged: _onContactsChanged,
+                        ),
+                        _ContactPair(
+                          title: 'Mother',
+                          name: _motherName,
+                          mobile: _motherMobile,
+                          onChanged: _onContactsChanged,
+                        ),
+                        _ContactPair(
+                          title: 'Guardian',
+                          name: _guardianName,
+                          mobile: _guardianMobile,
+                          onChanged: _onContactsChanged,
+                        ),
+
+                        const SizedBox(height: 10),
+                        const SectionHeader('Specimen'),
+                        if (_fromLabels)
+                          _ScannedSpecimens(names: _labelSpecimens)
+                        else ...[
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final e in _specimenOptions.entries)
+                                FilterChip(
+                                  label: Text(e.value),
+                                  selected: _specimens.contains(e.key),
+                                  onSelected: (on) => _choose(() {
+                                    if (on) {
+                                      _specimens.add(e.key);
+                                    } else {
+                                      _specimens.remove(e.key);
+                                    }
+                                  }),
+                                ),
+                            ],
+                          ),
+                          if (_specimens.contains('OTHER')) ...[
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _specimenOther,
+                              decoration: const InputDecoration(
+                                labelText: 'Which other specimen?',
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                          ],
+                        ],
+
+                        const SizedBox(height: 18),
+                        _ChoiceRow(
+                          label: 'Type of patient *',
+                          value: _patientType,
+                          options: const {
+                            'PUBLIC': 'Public',
+                            'PRIVATE': 'Private',
+                          },
+                          onChanged: (v) => _choose(() => _patientType = v!),
+                        ),
+
+                        const SizedBox(height: 22),
+                        const SectionHeader('Lab'),
+                        DropdownButtonFormField<int>(
+                          initialValue: _irlLabId,
+                          decoration: InputDecoration(
+                            labelText: 'IRL *',
+                            helperText: _city == null
+                                ? 'Choose a city first.'
+                                : null,
+                          ),
+                          items: labs
+                              .map(
+                                (l) => DropdownMenuItem(
+                                  value: l.id,
+                                  child: Text(l.name),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) => _choose(() => _irlLabId = v),
+                        ),
+                      ],
+                    ),
+                    CollectionPage(
+                      visible: _page == 3,
+                      formKey: _pageForms[3],
+                      children: [
+                        _reviewSummary(),
+                        const SizedBox(height: 24),
+                        const SizedBox(height: 22),
+                        const SectionHeader('Acknowledgement'),
+                        // One field, not three. The person signing is always one of the
+                        // contacts recorded above, so picking them carries the name and the
+                        // relation across together and there is nothing left to mistype.
+                        DropdownButtonFormField<String>(
+                          initialValue: signer,
+                          decoration: InputDecoration(
+                            labelText: 'Signed by *',
+                            helperText: _signerOptions.isEmpty
+                                ? 'Enter a parent or guardian above first.'
+                                : null,
+                            helperMaxLines: 2,
+                          ),
+                          items: [
+                            for (final e in _signerOptions.entries)
+                              DropdownMenuItem(
+                                value: e.key,
+                                child: Text('${e.key} — ${e.value}'),
+                              ),
+                          ],
+                          onChanged: (v) => _choose(() => _ackRelation = v),
+                        ),
+
+                        const SizedBox(height: 16),
+                        _SignaturePad(
+                          controller: _signature,
+                          now: _now,
+                          onCleared: () => setState(() {}),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Your entries are kept when you move between steps.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
             ),
           ],
         ),
       ),
     );
   }
-}
 
+  static String _pages(int n, String kind) =>
+      '$n $kind ${n == 1 ? 'page' : 'pages'}';
+
+  Widget _reviewSummary() {
+    final labs = _city?.labs ?? const <IrlLabOption>[];
+    final labName =
+        labs.where((l) => l.id == _irlLabId).firstOrNull?.name ?? '—';
+    final values = <String, String>{
+      'Child': _name.text,
+      'Age':
+          '${_ageYears.text.isEmpty ? "0" : _ageYears.text} years · ${_ageMonths.text.isEmpty ? "0" : _ageMonths.text} months',
+      'Sex':
+          const {'MALE': 'Male', 'FEMALE': 'Female', 'OTHER': 'Other'}[_sex] ??
+          '—',
+      'Nikshay ID': _nikshayId.text.isEmpty ? 'Not provided' : _nikshayId.text,
+      'Project ID': _projectId.text,
+      'Registration': [
+        _city?.name,
+        _district?.name,
+        _treatmentUnit,
+      ].whereType<String>().join(' · '),
+      'Patient type': _patientType == 'PUBLIC' ? 'Public' : 'Private',
+      'Lab': labName,
+      'Specimens': (_fromLabels ? _labelSpecimens : _specimens)
+          .map(specimenName)
+          .join(', '),
+      if (_specimens.contains('OTHER')) 'Other specimen': _specimenOther.text,
+      if (_fatherName.text.isNotEmpty || _fatherMobile.text.isNotEmpty)
+        'Father': '${_fatherName.text} · ${_fatherMobile.text}',
+      if (_motherName.text.isNotEmpty || _motherMobile.text.isNotEmpty)
+        'Mother': '${_motherName.text} · ${_motherMobile.text}',
+      if (_guardianName.text.isNotEmpty || _guardianMobile.text.isNotEmpty)
+        'Guardian': '${_guardianName.text} · ${_guardianMobile.text}',
+      'Pickup': widget.draft.pickupKind == 'HOUSE'
+          ? "Patient’s house"
+          : widget.draft.pickupName ?? 'Hospital',
+      'Box temperature': widget.draft.temperatureC == null
+          ? 'Not provided'
+          : '${widget.draft.temperatureC} °C',
+      'Consent taken by': widget.draft.consentBy == 'SHARE_INDIA'
+          ? 'Share India Team'
+          : 'MJK Ngo',
+      'Documents':
+          '${_pages(_annexure.length, 'annexure')} · ${_pages(widget.draft.formPages.length, 'consent')}',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionHeader('Collection summary'),
+        for (final entry in values.entries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.key,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.inkSoft,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  entry.value,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        TextButton(
+          onPressed: () => _changePage(1),
+          child: const Text('Edit patient details'),
+        ),
+        TextButton(
+          onPressed: () => _changePage(2),
+          child: const Text('Edit contacts, specimens or lab'),
+        ),
+      ],
+    );
+  }
+}
 
 /// A labelled row of chips.
 class _ChoiceRow extends StatelessWidget {
@@ -917,8 +1239,10 @@ class _ChoiceRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: const TextStyle(fontSize: 13, color: AppColors.inkSoft)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -953,37 +1277,35 @@ class _ContactPair extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Stacked, not side by side: at a large phone font size two half-width
+    // boxes clipped both the "… name" label and a 10-digit mobile.
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            flex: 3,
-            child: TextFormField(
-              controller: name,
-              textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(labelText: '$title name'),
-              onChanged: (_) => onChanged(),
-            ),
+          TextFormField(
+            controller: name,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(labelText: '$title name'),
+            onChanged: (_) => onChanged(),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            flex: 2,
-            child: TextFormField(
-              controller: mobile,
-              keyboardType: TextInputType.phone,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              maxLength: 10,
-              decoration:
-                  const InputDecoration(labelText: 'Mobile', counterText: ''),
-              onChanged: (_) => onChanged(),
-              validator: (v) {
-                final value = v?.trim() ?? '';
-                if (value.isEmpty) return null;
-                return value.length == 10 ? null : '10 digits';
-              },
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: mobile,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 10,
+            decoration: InputDecoration(
+              labelText: '$title mobile',
+              counterText: '',
             ),
+            onChanged: (_) => onChanged(),
+            validator: (v) {
+              final value = v?.trim() ?? '';
+              if (value.isEmpty) return null;
+              return value.length == 10 ? null : '10 digits';
+            },
           ),
         ],
       ),
@@ -1008,8 +1330,10 @@ class _SignaturePad extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Signature *',
-            style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
+        const Text(
+          'Signature *',
+          style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
+        ),
         const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(12),
@@ -1055,7 +1379,6 @@ class _SignaturePad extends StatelessWidget {
     );
   }
 }
-
 
 /// What the scanned NGO tubes say was collected, shown rather than asked.
 ///

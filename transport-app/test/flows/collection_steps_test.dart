@@ -1,0 +1,436 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:signature/signature.dart';
+
+import 'package:mjk_transport/core/api_client.dart';
+import 'package:mjk_transport/core/collect_draft.dart';
+import 'package:mjk_transport/core/draft_store.dart';
+import 'package:mjk_transport/core/location.dart';
+import 'package:mjk_transport/core/models.dart';
+import 'package:mjk_transport/core/sample_saver.dart';
+import 'package:mjk_transport/screens/collect_screen.dart';
+import 'package:mjk_transport/screens/sample_form_screen.dart';
+import 'package:mjk_transport/theme.dart';
+
+class TestLocation extends LocationService {
+  TestLocation(super.api);
+  @override
+  Future<Fix> currentFix({
+    Duration timeout = const Duration(seconds: 25),
+  }) async => Fix(
+    latitude: 19,
+    longitude: 72,
+    accuracyM: 10,
+    capturedAt: DateTime.now(),
+    isMocked: false,
+  );
+}
+
+const geography = [
+  {
+    'id': 1,
+    'name': 'Test city',
+    'districts': [
+      {
+        'id': 11,
+        'name': 'Test district',
+        'units': [
+          {'name': 'TU-1'},
+        ],
+      },
+    ],
+    'labs': [
+      {'id': 5, 'name': 'Test lab'},
+    ],
+  },
+];
+
+Future<void> settle(WidgetTester t) async {
+  await t.runAsync(() async {
+    for (var i = 0; i < 8; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 70));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+  });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory temp;
+  late ApiClient api;
+  late CollectDraft draft;
+  late List<http.Request> posts;
+  final boundaryKey = GlobalKey();
+
+  setUpAll(() async {
+    final icons = FontLoader('MaterialIcons')
+      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+    await icons.load();
+    for (final family in ['DMSans', 'Manrope']) {
+      final loader = FontLoader(family)
+        ..addFont(rootBundle.load('assets/fonts/$family.ttf'));
+      await loader.load();
+    }
+  });
+
+  setUp(() async {
+    temp = Directory.systemTemp.createTempSync('mjk-ui-test-');
+    FlutterSecureStorage.setMockInitialValues({'mjk.token': 'test'});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => temp.path,
+        );
+    posts = [];
+    api = ApiClient(
+      client: MockClient((req) async {
+        if (req.method == 'POST') posts.add(req);
+        final path = req.url.path;
+        dynamic result = <String, dynamic>{};
+        if (path.endsWith('programme-geography')) result = geography;
+        if (path.endsWith('pickup-nearby')) {
+          result = {'match': null, 'facilities': [], 'remembered': []};
+        }
+        if (path.endsWith('/samples') && req.method == 'POST') {
+          result = {
+            'id': 'sample-test',
+            'qrCode': '9005-ETBIC-TST/2026',
+            'status': 'COLLECTED',
+          };
+        }
+        return http.Response(
+          jsonEncode(result),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final image = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    final photo = await DraftStore.instance.writePhoto(
+      'test.png',
+      UploadFile('test.png', image),
+    );
+    draft = CollectDraft(
+      qrCode: '9005-ETBIC-TST/2026',
+      labelCodes: ['9005-ETBIC-TST/ST-1/2026'],
+      pickupKind: 'HOUSE',
+      boxPhoto: photo,
+      temperatureC: 4.2,
+      consentBy: 'MJK_NGO',
+      formPages: [photo],
+    );
+  });
+  tearDown(() async {
+    await DraftStore.instance.clear();
+    if (temp.existsSync()) temp.deleteSync(recursive: true);
+  });
+
+  Future<void> seed({
+    int page = 0,
+    SaverProgress progress = const SaverProgress(),
+  }) async {
+    final city = ProgrammeCity.fromJson(geography.single);
+    await DraftStore.instance.save(
+      CollectionDraftSnapshot(
+        startedAt: DateTime.now(),
+        step: 2,
+        uiPage: page,
+        draft: draft,
+        progress: progress,
+        form: FormDraft(
+          annexure: [draft.boxPhoto!, draft.boxPhoto!],
+          name: 'Test Child',
+          sex: 'FEMALE',
+          ageYears: '1',
+          ageMonths: '4',
+          nikshayId: '12345678',
+          projectId: 'TST-5',
+          city: city,
+          tbDistrict: city.districts.single,
+          treatmentUnit: 'TU-1',
+          fatherName: 'Father Test',
+          fatherMobile: '9000000001',
+          motherName: 'Mother Test',
+          motherMobile: '9000000002',
+          guardianName: 'Guardian Test',
+          guardianMobile: '9000000003',
+          patientType: 'PRIVATE',
+          irlLabId: 5,
+          ackRelation: 'Mother',
+          signaturePoints: [
+            Point(const Offset(10, 10), PointType.tap, 1),
+            Point(const Offset(40, 30), PointType.move, 1),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget host(Widget child) => MultiProvider(
+    providers: [
+      Provider<ApiClient>.value(value: api),
+      ChangeNotifierProvider<LocationService>(create: (_) => TestLocation(api)),
+    ],
+    child: MaterialApp(
+      theme: buildTheme(),
+      home: RepaintBoundary(key: boundaryKey, child: child),
+    ),
+  );
+
+  Finder input(String label) => find.byWidgetPredicate(
+    (w) => w is TextField && w.decoration?.labelText == label,
+  );
+
+  test(
+    'rapid checkpoints retain the latest page and clear waits for pending writes',
+    () async {
+      await Future.wait(
+        List.generate(
+          12,
+          (i) => DraftStore.instance.save(
+            CollectionDraftSnapshot(
+              startedAt: DateTime.now(),
+              step: 2,
+              uiPage: i,
+              draft: draft,
+              form: FormDraft(name: 'Draft $i'),
+            ),
+          ),
+        ),
+      );
+      final latest = await DraftStore.instance.load();
+      expect(latest!.uiPage, 11);
+      expect(latest.form!.name, 'Draft 11');
+      final pending = DraftStore.instance.save(latest);
+      await DraftStore.instance.clear();
+      await pending;
+      expect(await DraftStore.instance.exists(), isFalse);
+      final oldJson = latest.toJson()..remove('uiPage');
+      expect((await CollectionDraftSnapshot.fromJson(oldJson)).uiPage, 0);
+    },
+  );
+
+  testWidgets(
+    'all original values survive step navigation and reach the save payload',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.runAsync(() => seed());
+      expect(
+        (await t.runAsync(() => DraftStore.instance.load()))?.form?.name,
+        'Test Child',
+      );
+      await t.runAsync(
+        () => t.pumpWidget(host(SampleFormScreen(draft: draft))),
+      );
+      await settle(t);
+      expect(find.text('The paperwork for this visit'), findsOneWidget);
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      expect(input('Name *'), findsOneWidget);
+      await t.enterText(input('Name *'), 'Edited Child');
+      expect(t.widget<TextField>(input('Months')).controller!.text, '4');
+      expect(
+        t.widget<TextField>(input('Nikshay ID')).controller!.text,
+        '12345678',
+      );
+      expect(
+        t.widget<TextField>(input('Project ID *')).controller!.text,
+        'TST-5',
+      );
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      for (final relation in ['Father', 'Mother', 'Guardian']) {
+        expect(input('$relation name'), findsOneWidget);
+      }
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      expect(find.text('Check once. Send with confidence.'), findsOneWidget);
+      expect(find.text('Edited Child'), findsOneWidget);
+      await t.runAsync(() => t.tap(find.text('Back')));
+      await settle(t);
+      expect(
+        t.widget<TextField>(input('Mother name')).controller!.text,
+        'Mother Test',
+      );
+      await t.runAsync(() => t.tap(find.text('Back')));
+      await settle(t);
+      expect(
+        t.widget<TextField>(input('Name *')).controller!.text,
+        'Edited Child',
+      );
+      // Save a render for visual inspection of the phone-size native form.
+      await t.runAsync(() async {
+        final b =
+            boundaryKey.currentContext!.findRenderObject()
+                as RenderRepaintBoundary;
+        final png = await (await b.toImage(
+          pixelRatio: 2,
+        )).toByteData(format: ui.ImageByteFormat.png);
+        await File(
+          '/private/tmp/mjk-native-child.png',
+        ).writeAsBytes(png!.buffer.asUint8List());
+      });
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      await t.runAsync(() => t.tap(find.text('Save and start run')));
+      await settle(t);
+      expect(find.text('Thank you'), findsOneWidget);
+      final payload = jsonDecode(
+        posts.firstWhere((r) => r.url.path.endsWith('/samples')).body,
+      );
+      expect(payload['patientName'], 'Edited Child');
+      expect(payload['ageYears'], 1);
+      expect(payload['ageMonths'], 4);
+      expect(payload['nikshayId'], '12345678');
+      expect(payload['projectId'], 'TST-5');
+      expect(payload['treatmentUnit'], 'TU-1');
+      expect(payload['patientType'], 'PRIVATE');
+      expect(payload['fatherMobile'], '9000000001');
+      expect(payload['motherMobile'], '9000000002');
+      expect(payload['guardianMobile'], '9000000003');
+      final leg = jsonDecode(
+        posts.firstWhere((r) => r.url.path.endsWith('/legs')).body,
+      );
+      expect(leg['ackName'], 'Mother Test');
+      expect(leg['ackDesignation'], 'Mother');
+      expect(
+        posts.where((r) => r.url.path.endsWith('/photos/annexure')).length,
+        2,
+      );
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    },
+  );
+
+  /// A home page with one button that pushes [screen], so the screen has a
+  /// route beneath it to pop back to.
+  Widget launcher(Widget screen) => Builder(
+    builder: (ctx) => Scaffold(
+      body: Center(
+        child: TextButton(
+          onPressed: () => Navigator.of(
+            ctx,
+          ).push(MaterialPageRoute<void>(builder: (_) => screen)),
+          child: const Text('open'),
+        ),
+      ),
+    ),
+  );
+
+  Future<void> discardFromPickup(WidgetTester t) async {
+    await t.runAsync(
+      () => t.pumpWidget(
+        host(
+          launcher(
+            CollectScreen(qrCode: draft.qrCode, labelCodes: draft.labelCodes),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('open'));
+    await settle(t);
+    expect(find.text('A safe journey starts here.'), findsOneWidget);
+    // Android back: PopScope blocks it and asks first.
+    await t.runAsync(() => t.binding.handlePopRoute());
+    await settle(t);
+    expect(find.text('Discard this collection?'), findsOneWidget);
+    await t.tap(find.text('Discard'));
+    await settle(t);
+    expect(find.text('open'), findsOneWidget);
+  }
+
+  testWidgets('Discard on the pickup step deletes this patient\'s draft', (
+    t,
+  ) async {
+    await t.runAsync(
+      () => DraftStore.instance.save(
+        CollectionDraftSnapshot(
+          startedAt: DateTime.now(),
+          step: 1,
+          draft: draft,
+        ),
+      ),
+    );
+    await discardFromPickup(t);
+    expect(await t.runAsync(() => DraftStore.instance.exists()), isFalse);
+    await t.pumpWidget(const SizedBox.shrink());
+    await settle(t);
+  });
+
+  testWidgets('Discard on the pickup step leaves another patient\'s draft', (
+    t,
+  ) async {
+    final other = CollectDraft(
+      qrCode: '9006-ETBIC-TST/2026',
+      labelCodes: ['9006-ETBIC-TST/ST-1/2026'],
+      pickupKind: 'HOUSE',
+      consentBy: 'MJK_NGO',
+      formPages: [],
+    );
+    await t.runAsync(
+      () => DraftStore.instance.save(
+        CollectionDraftSnapshot(
+          startedAt: DateTime.now(),
+          step: 1,
+          draft: other,
+        ),
+      ),
+    );
+    await discardFromPickup(t);
+    final kept = await t.runAsync(() => DraftStore.instance.load());
+    expect(kept?.draft.qrCode, '9006-ETBIC-TST/2026');
+    await t.pumpWidget(const SizedBox.shrink());
+    await settle(t);
+  });
+
+  testWidgets(
+    'resuming through pickup retains the patient form, page and upload progress',
+    (t) async {
+      await t.runAsync(
+        () => seed(
+          page: 3,
+          progress: const SaverProgress(
+            sampleId: 'sample-test',
+            legDone: true,
+            uploaded: {'annexure-0'},
+          ),
+        ),
+      );
+      await t.runAsync(
+        () => t.pumpWidget(
+          host(
+            CollectScreen(qrCode: draft.qrCode, labelCodes: draft.labelCodes),
+          ),
+        ),
+      );
+      await settle(t);
+      await settle(t);
+      expect(find.text('Check once. Send with confidence.'), findsOneWidget);
+      expect(find.text('Test Child'), findsOneWidget);
+      final saved = await t.runAsync(() => DraftStore.instance.load());
+      expect(saved!.uiPage, 3);
+      expect(saved.form!.ageMonths, '4');
+      expect(saved.progress.sampleId, 'sample-test');
+      expect(saved.progress.uploaded, {'annexure-0'});
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    },
+  );
+}

@@ -1,34 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// The palette the couriers already know.
-///
-/// The old MJK app was built around a sky blue (~#4A9CBB) header with a white
-/// sheet under it, and that is what the NGO recognises as "their" app. The blue
-/// is kept as the identity and deepened slightly so white text on it clears the
-/// 4.5:1 contrast line, which the original did not.
+/// Care in motion: the approved preview palette, shared by the courier app.
 class AppColors {
-  static const canvas = Color(0xFFF1F5F8);
+  static const canvas = Color(0xFFF6F8F9);
   static const surface = Color(0xFFFFFFFF);
-  static const muted = Color(0xFFF2F6F9);
-  static const line = Color(0xFFE0E8EE);
+  static const muted = Color(0xFFF1F5F7);
+  static const line = Color(0xFFE4EBEE);
 
-  static const ink = Color(0xFF12303D);
-  static const inkSoft = Color(0xFF4C6675);
-  static const inkFaint = Color(0xFF83979F);
+  static const ink = Color(0xFF19343E);
+  static const inkSoft = Color(0xFF647983);
+  static const inkFaint = Color(0xFF647983);
 
   /// Brand blue — headers, primary buttons, selected state.
-  static const accent = Color(0xFF2C8FB4);
-  static const accentHover = Color(0xFF227896);
-  static const accentSoft = Color(0xFFE6F2F8);
+  static const accent = Color(0xFF126B82);
+  static const accentHover = Color(0xFF0B5266);
+  static const accentSoft = Color(0xFFEAF4F6);
 
   /// Header gradient: the top of the screen darkens slightly, which reads as
   /// depth without a drop shadow.
-  static const brandTop = Color(0xFF2C8FB4);
-  static const brandBottom = Color(0xFF3AA3C6);
+  static const brandTop = Color(0xFF126B82);
+  static const brandBottom = Color(0xFF247E94);
 
-  static const ok = Color(0xFF12805A);
-  static const okSoft = Color(0xFFE4F4EE);
+  static const ok = Color(0xFF24765A);
+  static const okSoft = Color(0xFFEDF6F0);
   static const warn = Color(0xFF9A5B0B);
   static const warnSoft = Color(0xFFFCF1E1);
   static const danger = Color(0xFFB4302A);
@@ -36,7 +31,20 @@ class AppColors {
 }
 
 ThemeData buildTheme() {
-  final base = ThemeData.light(useMaterial3: true);
+  final base = ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.light,
+    fontFamily: 'DMSans',
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: AppColors.accent,
+      primary: AppColors.accent,
+      secondary: AppColors.accent,
+      primaryContainer: AppColors.accentSoft,
+      secondaryContainer: AppColors.accentSoft,
+      onPrimaryContainer: AppColors.ink,
+      onSecondaryContainer: AppColors.ink,
+    ),
+  );
 
   return base.copyWith(
     scaffoldBackgroundColor: AppColors.canvas,
@@ -48,8 +56,7 @@ ThemeData buildTheme() {
       onPrimary: Colors.white,
       onSurface: AppColors.ink,
     ),
-    // Blue bar, white centred title — the shape of the old app, which is what
-    // makes it read as theirs rather than as generic software.
+    // Preserve the familiar header shape with the approved deeper blue.
     appBarTheme: const AppBarTheme(
       backgroundColor: AppColors.accent,
       foregroundColor: Colors.white,
@@ -58,6 +65,7 @@ ThemeData buildTheme() {
       centerTitle: true,
       iconTheme: IconThemeData(color: Colors.white),
       titleTextStyle: TextStyle(
+        fontFamily: 'Manrope',
         color: Colors.white,
         fontSize: 18,
         fontWeight: FontWeight.w600,
@@ -98,11 +106,13 @@ ThemeData buildTheme() {
         backgroundColor: AppColors.accent,
         foregroundColor: Colors.white,
         minimumSize: const Size.fromHeight(54),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: const TextStyle(
-            fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.1),
+          fontFamily: 'DMSans',
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.1,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -110,9 +120,7 @@ ThemeData buildTheme() {
         foregroundColor: AppColors.ink,
         side: const BorderSide(color: AppColors.line),
         minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     ),
     dividerTheme: const DividerThemeData(
@@ -149,7 +157,11 @@ ThemeData buildTheme() {
       color: AppColors.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 3,
-      textStyle: const TextStyle(fontSize: 15, color: AppColors.ink),
+      textStyle: const TextStyle(
+        fontFamily: 'DMSans',
+        fontSize: 15,
+        color: AppColors.ink,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: const BorderSide(color: AppColors.line),
@@ -158,7 +170,10 @@ ThemeData buildTheme() {
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.ink,
-      contentTextStyle: const TextStyle(color: Colors.white),
+      contentTextStyle: const TextStyle(
+        fontFamily: 'DMSans',
+        color: Colors.white,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
   );

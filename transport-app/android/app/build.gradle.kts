@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Local phone-test build; normal release identity stays unchanged.
+val previewApp = providers.gradleProperty("previewApp").orNull == "true"
+
 android {
     namespace = "in.mjkngo.mjk_transport"
     compileSdk = flutter.compileSdkVersion
@@ -21,6 +24,8 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "in.mjkngo.mjk_transport"
+        if (previewApp) applicationIdSuffix = ".preview"
+        manifestPlaceholders["appLabel"] = if (previewApp) "MJK Preview" else "MJK Transport"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

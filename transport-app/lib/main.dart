@@ -55,7 +55,9 @@ class _RootState extends State<_Root> {
     // Check once on launch; a sideloaded APK has no other way to learn a newer
     // build exists. Never blocks — failures are swallowed inside the check.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) promptUpdateIfAvailable(context);
+      if (mounted && !const bool.fromEnvironment('UI_PREVIEW')) {
+        promptUpdateIfAvailable(context);
+      }
     });
   }
 
@@ -77,8 +79,8 @@ class _RootState extends State<_Root> {
 
     return switch (auth.status) {
       AuthStatus.unknown => const Scaffold(
-          body: Center(child: CircularProgressIndicator(color: AppColors.accent)),
-        ),
+        body: Center(child: CircularProgressIndicator(color: AppColors.accent)),
+      ),
       AuthStatus.signedOut => const SignInScreen(),
       AuthStatus.pendingApproval => const PendingApprovalScreen(),
       AuthStatus.signedIn => const HomeScreen(),
