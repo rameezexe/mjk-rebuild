@@ -8,9 +8,11 @@ import '../core/collect_draft.dart';
 import '../core/draft_store.dart';
 import '../core/location.dart';
 import '../core/photos.dart';
+import '../core/sample_saver.dart';
 import '../core/temperature_ocr.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/collection_steps.dart';
 import '../widgets/page_strip.dart';
 import 'photo_edit_screen.dart';
 import 'repeat_collect_screen.dart';
@@ -76,6 +78,9 @@ class CollectScreen extends StatefulWidget {
 class _CollectScreenState extends State<CollectScreen>
     with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
+  final _scroll = ScrollController();
+  int _page = 0;
+  bool _childOpen = false;
 
   Fix? _fix;
   String? _fixError;
@@ -97,6 +102,11 @@ class _CollectScreenState extends State<CollectScreen>
   late DateTime _startedAt;
 
   Timer? _debounce;
+
+  /// Set once the rider confirms Discard, so no late checkpoint (a pending
+  /// debounce, or the `inactive` that leaving the screen delivers) writes the
+  /// draft back after it has been deleted.
+  bool _discarded = false;
 
   /// A rescue records a leg on a sample that already exists, and the draft is
   /// here to protect the *creation* of one. Persisting a rescue would offer the
@@ -122,6 +132,7 @@ class _CollectScreenState extends State<CollectScreen>
   @override
   void dispose() {
     _debounce?.cancel();
+    _scroll.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _pickupName.dispose();
     _temperature.dispose();
@@ -156,6 +167,11 @@ class _CollectScreenState extends State<CollectScreen>
     final d = snap.draft;
     setState(() {
       _startedAt = snap.startedAt;
+      _page = widget.isRepeat
+          ? 0
+          : snap.step == 2
+          ? 1
+          : snap.uiPage.clamp(0, 1);
       _pickupKind = d.pickupKind;
       if (d.pickupName != null) _pickupName.text = d.pickupName!;
       _pickupLocationId = d.pickupLocationId;
@@ -186,18 +202,30 @@ class _CollectScreenState extends State<CollectScreen>
     _debounce = Timer(const Duration(seconds: 2), _checkpoint);
   }
 
+  /// A tapped choice is checkpointed like typed text, so a kill in the
+  /// foreground does not lose it.
+  void _choose(VoidCallback change) {
+    setState(change);
+    _checkpointSoon();
+  }
+
   /// Rewrites `meta.json`. Photos are already on disk from their capture, so
   /// this stays a few kilobytes however many pages the rider has taken.
   Future<void> _checkpoint() async {
-    if (!_draftable) return;
-    // Nothing worth offering a resume for yet, and writing one would put a card
-    // on the home screen for a collection the rider has not started.
-    if (!_hasWork) return;
-    await DraftStore.instance.save(CollectionDraftSnapshot(
-      startedAt: _startedAt,
-      step: 1,
-      draft: _buildDraft(),
-    ));
+    if (!_draftable || !_hasWork || _childOpen || _discarded) return;
+    final previous = await DraftStore.instance.load();
+    if (!mounted || _childOpen) return;
+    final own = previous?.draft.qrCode == widget.qrCode ? previous : null;
+    await DraftStore.instance.save(
+      CollectionDraftSnapshot(
+        startedAt: _startedAt,
+        step: 1,
+        uiPage: _page,
+        draft: _buildDraft(),
+        form: own?.form,
+        progress: own?.progress ?? const SaverProgress(),
+      ),
+    );
   }
 
   Future<void> _locate() async {
@@ -227,10 +255,12 @@ class _CollectScreenState extends State<CollectScreen>
   Future<void> _lookupPlace(Fix fix) async {
     try {
       final api = context.read<ApiClient>();
-      final json = await api.get('/transport/pickup-nearby', query: {
-        'lat': fix.latitude,
-        'lng': fix.longitude,
-      }) as Map<String, dynamic>;
+      final json =
+          await api.get(
+                '/transport/pickup-nearby',
+                query: {'lat': fix.latitude, 'lng': fix.longitude},
+              )
+              as Map<String, dynamic>;
       if (!mounted) return;
 
       final match = json['match'] as Map<String, dynamic>?;
@@ -305,8 +335,10 @@ class _CollectScreenState extends State<CollectScreen>
     // Named by position in the list, so a resumed draft keeps the pages in the
     // order the rider photographed them — which is the order the form reads in.
     final saved = _draftable
-        ? await DraftStore.instance
-            .writePhoto('form-${_formPages.length}.jpg', shot.file)
+        ? await DraftStore.instance.writePhoto(
+            'form-${_formPages.length}.jpg',
+            shot.file,
+          )
         : shot.file;
     if (!mounted) return;
     setState(() => _formPages.add(saved));
@@ -354,21 +386,20 @@ class _CollectScreenState extends State<CollectScreen>
   /// mid-collection checkpoint falls back to HOUSE. [_blocker] will not let the
   /// rider past step one without making the choice for real.
   CollectDraft _buildDraft() => CollectDraft(
-        qrCode: widget.qrCode,
-        sampleId: widget.existingSampleId,
-        labelCodes: widget.labelCodes,
-        pickupKind: _pickupKind ?? 'HOUSE',
-        pickupName:
-            _pickupKind == 'HOSPITAL' ? _pickupName.text.trim() : null,
-        pickupLocationId: _pickupLocationId,
-        fix: _fix,
-        boxPhoto: _boxPhoto,
-        temperatureC: double.tryParse(_temperature.text.trim()),
-        // Consent belongs to the episode and is already on the record; a repeat
-        // trip has no column to write a second answer to.
-        consentBy: _consentBy ?? 'SHARE_INDIA',
-        formPages: List.of(_formPages),
-      );
+    qrCode: widget.qrCode,
+    sampleId: widget.existingSampleId,
+    labelCodes: widget.labelCodes,
+    pickupKind: _pickupKind ?? 'HOUSE',
+    pickupName: _pickupKind == 'HOSPITAL' ? _pickupName.text.trim() : null,
+    pickupLocationId: _pickupLocationId,
+    fix: _fix,
+    boxPhoto: _boxPhoto,
+    temperatureC: double.tryParse(_temperature.text.trim()),
+    // Consent belongs to the episode and is already on the record; a repeat
+    // trip has no column to write a second answer to.
+    consentBy: _consentBy ?? 'SHARE_INDIA',
+    formPages: List.of(_formPages),
+  );
 
   /// Confirms a back gesture that would discard the collection.
   ///
@@ -378,6 +409,12 @@ class _CollectScreenState extends State<CollectScreen>
   /// everything they have gathered.
   Future<void> _confirmLeave(bool didPop) async {
     if (didPop) return;
+    if (_page > 0) {
+      setState(() => _page = 0);
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      _checkpoint();
+      return;
+    }
     final leave = await showDiscardDialog(
       context,
       title: 'Discard this collection?',
@@ -386,57 +423,95 @@ class _CollectScreenState extends State<CollectScreen>
           : 'The tubes you scanned and everything on this screen will be lost.',
       discardLabel: 'Discard',
     );
-    if (leave && mounted) Navigator.of(context).pop();
+    if (!leave || !mounted) return;
+    // The dialog promises the work is gone, so delete the draft rather than
+    // leave it for the home screen to offer back. Only this patient's: the
+    // store holds one draft, and somebody else's is not ours to throw away.
+    _discarded = true;
+    _debounce?.cancel();
+    final snap = await DraftStore.instance.load();
+    if (snap?.draft.qrCode == widget.qrCode) {
+      await DraftStore.instance.clear();
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
-  void _continue() {
+  Future<void> _continue() async {
+    if (_childOpen) return;
     if (!_form.currentState!.validate()) return;
+    final pickupBlocker = _pickupKind == null
+        ? 'Choose where you collected this from.'
+        : _pickupKind == 'HOSPITAL' && _pickupName.text.trim().isEmpty
+        ? 'Name the hospital.'
+        : _boxPhoto == null
+        ? 'Photograph the sample box.'
+        : null;
+    if (pickupBlocker != null) {
+      await showMissingDialog(context, pickupBlocker);
+      return;
+    }
+    if (!widget.isRepeat && _page == 0) {
+      setState(() => _page = 1);
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      await _checkpoint();
+      return;
+    }
     final blocker = _blocker;
     if (blocker != null) {
-      showErrorDialog(context, blocker);
+      await showMissingDialog(context, blocker);
       return;
     }
-
     final draft = _buildDraft();
-
-    // Step one is done. Checkpoint before leaving so a kill on the next screen
-    // resumes into step two rather than back here.
-    if (_draftable) {
-      DraftStore.instance.save(CollectionDraftSnapshot(
-        startedAt: _startedAt,
-        step: 2,
-        draft: draft,
-      ));
-    }
-
-    if (widget.isRepeat) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => RepeatCollectScreen(
+    _debounce?.cancel();
+    setState(() => _childOpen = true);
+    try {
+      // Preserve the existing patient form and upload progress on resume and
+      // when returning from an edit to pickup. Never replace them with a blank
+      // step-two snapshot before SampleFormScreen can restore them.
+      if (_draftable) {
+        final previous = await DraftStore.instance.load();
+        final own = previous?.draft.qrCode == widget.qrCode ? previous : null;
+        await DraftStore.instance.save(
+          CollectionDraftSnapshot(
+            startedAt: _startedAt,
+            step: 2,
+            uiPage: own?.step == 2 ? own!.uiPage : 0,
             draft: draft,
-            sampleId: widget.existingSampleId!,
-            patientName: widget.patientName,
-            tubeNames: widget.tubeNames,
-            rescue: widget.rescue,
+            form: own?.form,
+            progress: own?.progress ?? const SaverProgress(),
           ),
+        );
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => widget.isRepeat
+              ? RepeatCollectScreen(
+                  draft: draft,
+                  sampleId: widget.existingSampleId!,
+                  patientName: widget.patientName,
+                  tubeNames: widget.tubeNames,
+                  rescue: widget.rescue,
+                )
+              : SampleFormScreen(draft: draft),
         ),
       );
-      return;
+    } catch (_) {
+      if (mounted) {
+        await showErrorDialog(
+          context,
+          'Could not keep this draft on the phone. Please try Continue again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _childOpen = false);
     }
-
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => SampleFormScreen(
-          draft: draft,
-        ),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_hasWork,
+      canPop: !_hasWork && _page == 0,
       onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
       child: _scaffold(context),
     );
@@ -449,29 +524,60 @@ class _CollectScreenState extends State<CollectScreen>
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: FilledButton(
-            onPressed: _continue,
-            child: const Text('Continue'),
+          child: Row(
+            children: [
+              if (_page > 0) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _confirmLeave(false),
+                    child: const Text('Back'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: _childOpen ? null : _continue,
+                  child: const Text('Continue'),
+                ),
+              ),
+            ],
           ),
         ),
       ),
       body: Form(
         key: _form,
         child: ListView(
+          controller: _scroll,
           padding: const EdgeInsets.all(16),
           children: [
+            CollectionSteps(
+              current: _page,
+              labels: widget.isRepeat ? repeatStepLabels : collectionStepLabels,
+              title: _page == 0
+                  ? 'A safe journey starts here.'
+                  : 'Consent & paperwork',
+              subtitle: _page == 0
+                  ? 'Confirm the pickup and photograph the sample box.'
+                  : 'Record who took consent. Add the form pages if available.',
+            ),
             Card(
               child: ListTile(
                 leading: const Icon(Icons.qr_code_2, color: AppColors.accent),
-                title: Text(widget.qrCode,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontFamily: 'monospace')),
+                title: Text(
+                  widget.qrCode,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontFamily: 'monospace',
+                  ),
+                ),
                 subtitle: Text(
                   widget.labelCodes.isEmpty
                       ? 'Scanned code'
                       : '${widget.labelCodes.length} '
-                          '${widget.labelCodes.length == 1 ? "tube" : "tubes"} '
-                          'scanned',
+                            '${widget.labelCodes.length == 1 ? "tube" : "tubes"} '
+                            'scanned',
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -486,160 +592,176 @@ class _CollectScreenState extends State<CollectScreen>
               ),
               const SizedBox(height: 18),
             ],
-            const SectionHeader('Your location'),
-            _FixCard(
-              fix: _fix,
-              locating: _locating,
-              error: _fixError,
-              onRetry: _locate,
-            ),
-
-            const SizedBox(height: 22),
-            const SectionHeader('Collected from'),
-            Row(
+            CollectionPage(
+              visible: _page == 0,
               children: [
-                Expanded(
-                  child: _KindTile(
-                    icon: Icons.home_outlined,
-                    label: "Patient's house",
-                    selected: _pickupKind == 'HOUSE',
-                    onTap: () => setState(() {
-                      _pickupKind = 'HOUSE';
-                      // A house is not a remembered place, so drop any match
-                      // that filled itself in from a nearby hospital.
-                      _pickupLocationId = null;
-                      _pickupName.clear();
-                    }),
-                  ),
+                const SectionHeader('Your location'),
+                _FixCard(
+                  fix: _fix,
+                  locating: _locating,
+                  error: _fixError,
+                  onRetry: _locate,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _KindTile(
-                    icon: Icons.local_hospital_outlined,
-                    label: 'Hospital',
-                    selected: _pickupKind == 'HOSPITAL',
-                    onTap: () => setState(() => _pickupKind = 'HOSPITAL'),
-                  ),
-                ),
-              ],
-            ),
 
-            if (_pickupKind == 'HOSPITAL') ...[
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _pickupName,
-                textCapitalization: TextCapitalization.words,
-                decoration: InputDecoration(
-                  labelText: 'Hospital name',
-                  helperText: _pickupLocationId != null
-                      ? 'Filled in from a previous visit here. Change it if this is somewhere else.'
-                      : 'Type it once — the next visit here fills itself in.',
-                  helperMaxLines: 3,
-                  suffixIcon: _pickupLocationId != null
-                      ? const Icon(Icons.history, color: AppColors.ok, size: 20)
-                      : null,
-                ),
-                // Typing over a matched name means this is a different place,
-                // so the link to the remembered one has to go with it.
-                onChanged: (_) {
-                  if (_pickupLocationId != null) {
-                    setState(() => _pickupLocationId = null);
-                  }
-                },
-              ),
-              if (_suggestions.isNotEmpty && _pickupLocationId == null) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                const SizedBox(height: 22),
+                const SectionHeader('Collected from'),
+                Row(
                   children: [
-                    for (final s in _suggestions)
-                      ActionChip(
-                        label: Text('${s.name}  ·  ${s.distanceM} m'),
-                        labelStyle: const TextStyle(fontSize: 12),
-                        onPressed: () =>
-                            setState(() => _pickupName.text = s.name),
+                    Expanded(
+                      child: _KindTile(
+                        icon: Icons.home_outlined,
+                        label: "Patient's house",
+                        selected: _pickupKind == 'HOUSE',
+                        onTap: () => _choose(() {
+                          _pickupKind = 'HOUSE';
+                          // A house is not a remembered place, so drop any match
+                          // that filled itself in from a nearby hospital.
+                          _pickupLocationId = null;
+                          _pickupName.clear();
+                        }),
                       ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _KindTile(
+                        icon: Icons.local_hospital_outlined,
+                        label: 'Hospital',
+                        selected: _pickupKind == 'HOSPITAL',
+                        onTap: () => _choose(() => _pickupKind = 'HOSPITAL'),
+                      ),
+                    ),
                   ],
                 ),
+
+                if (_pickupKind == 'HOSPITAL') ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _pickupName,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: 'Hospital name',
+                      helperText: _pickupLocationId != null
+                          ? 'Filled in from a previous visit here. Change it if this is somewhere else.'
+                          : 'Type it once — the next visit here fills itself in.',
+                      helperMaxLines: 3,
+                      suffixIcon: _pickupLocationId != null
+                          ? const Icon(
+                              Icons.history,
+                              color: AppColors.ok,
+                              size: 20,
+                            )
+                          : null,
+                    ),
+                    // Typing over a matched name means this is a different place,
+                    // so the link to the remembered one has to go with it.
+                    onChanged: (_) {
+                      if (_pickupLocationId != null) {
+                        setState(() => _pickupLocationId = null);
+                      }
+                    },
+                  ),
+                  if (_suggestions.isNotEmpty && _pickupLocationId == null) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final s in _suggestions)
+                          ActionChip(
+                            label: Text('${s.name}  ·  ${s.distanceM} m'),
+                            labelStyle: const TextStyle(fontSize: 12),
+                            onPressed: () =>
+                                setState(() => _pickupName.text = s.name),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+
+                const SizedBox(height: 22),
+                const SectionHeader('Sample box'),
+                PhotoTile(
+                  label: 'Photo of the sample box',
+                  hint: 'Date, time and position are stamped onto the photo.',
+                  done: _boxPhoto != null,
+                  onTap: _captureBox,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _temperature,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Box temperature',
+                    suffixText: '°C',
+                    helperText: _readingTemperature
+                        ? 'Reading the photo…'
+                        : 'Read from the photo where possible — check it, and type it if blank.',
+                    helperMaxLines: 3,
+                  ),
+                  validator: (v) {
+                    final value = v?.trim() ?? '';
+                    if (value.isEmpty) return null;
+                    final parsed = double.tryParse(value);
+                    if (parsed == null) return 'Numbers only, e.g. 4.2';
+                    return parsed < -30 || parsed > 60
+                        ? 'That is outside anything a sample box reads'
+                        : null;
+                  },
+                ),
               ],
-            ],
-
-            const SizedBox(height: 22),
-            const SectionHeader('Sample box'),
-            PhotoTile(
-              label: 'Photo of the sample box',
-              hint: 'Date, time and position are stamped onto the photo.',
-              done: _boxPhoto != null,
-              onTap: _captureBox,
             ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _temperature,
-              keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true, signed: true),
-              decoration: InputDecoration(
-                labelText: 'Box temperature',
-                suffixText: '°C',
-                helperText: _readingTemperature
-                    ? 'Reading the photo…'
-                    : 'Read from the photo where possible — check it, and type it if blank.',
-                helperMaxLines: 3,
-              ),
-              validator: (v) {
-                final value = v?.trim() ?? '';
-                if (value.isEmpty) return null;
-                final parsed = double.tryParse(value);
-                if (parsed == null) return 'Numbers only, e.g. 4.2';
-                return parsed < -30 || parsed > 60
-                    ? 'That is outside anything a sample box reads'
-                    : null;
-              },
-            ),
-
             // Consent and the referral form are filed once for the episode, on
             // the first visit. A repeat trip collects a tube, not paperwork.
-            if (!widget.isRepeat) ...[
-            const SizedBox(height: 22),
-            const SectionHeader('Consent'),
-            _ConsentTile(
-              label: 'Consent form taken by Share India Team',
-              selected: _consentBy == 'SHARE_INDIA',
-              onTap: () => setState(() => _consentBy = 'SHARE_INDIA'),
-            ),
-            const SizedBox(height: 8),
-            _ConsentTile(
-              label: 'Consent form taken by MJK Ngo',
-              selected: _consentBy == 'MJK_NGO',
-              onTap: () => setState(() => _consentBy = 'MJK_NGO'),
-            ),
+            if (!widget.isRepeat)
+              CollectionPage(
+                visible: _page == 1,
+                children: [
+                  const SizedBox(height: 22),
+                  const SectionHeader('Consent'),
+                  _ConsentTile(
+                    label: 'Consent form taken by Share India Team',
+                    selected: _consentBy == 'SHARE_INDIA',
+                    onTap: () => _choose(() => _consentBy = 'SHARE_INDIA'),
+                  ),
+                  const SizedBox(height: 8),
+                  _ConsentTile(
+                    label: 'Consent form taken by MJK Ngo',
+                    selected: _consentBy == 'MJK_NGO',
+                    onTap: () => _choose(() => _consentBy = 'MJK_NGO'),
+                  ),
 
-            const SizedBox(height: 22),
-            SectionHeader(
-              'Consent form — ${_formPages.length} of $formPagesMax',
-              trailing: Text(
-                _formPages.isEmpty ? 'optional' : '${_formPages.length} added',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.inkFaint,
-                ),
+                  const SizedBox(height: 22),
+                  SectionHeader(
+                    'Consent form — ${_formPages.length} of $formPagesMax',
+                    trailing: Text(
+                      _formPages.isEmpty
+                          ? 'optional'
+                          : '${_formPages.length} added',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkFaint,
+                      ),
+                    ),
+                  ),
+                  PageStrip(
+                    pages: _formPages,
+                    max: formPagesMax,
+                    onAdd: _captureFormPage,
+                    onRemove: (i) {
+                      setState(() => _formPages.removeAt(i));
+                      // The file stays on disk until the draft is cleared --
+                      // harmless, and `meta.json` no longer points at it. The
+                      // checkpoint is what matters: without it a resume would
+                      // bring back a page the rider deliberately removed.
+                      _checkpoint();
+                    },
+                  ),
+                ],
               ),
-            ),
-            PageStrip(
-              pages: _formPages,
-              max: formPagesMax,
-              onAdd: _captureFormPage,
-              onRemove: (i) {
-                setState(() => _formPages.removeAt(i));
-                // The file stays on disk until the draft is cleared --
-                // harmless, and `meta.json` no longer points at it. The
-                // checkpoint is what matters: without it a resume would
-                // bring back a page the rider deliberately removed.
-                _checkpoint();
-              },
-            ),
-            ],
           ],
         ),
       ),
@@ -666,51 +788,59 @@ class _RepeatBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.muted,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.accent, width: 1.2),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: AppColors.muted,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: AppColors.accent, width: 1.2),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          rescue ? Icons.history : Icons.replay,
+          size: 18,
+          color: AppColors.accent,
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(rescue ? Icons.history : Icons.replay,
-                size: 18, color: AppColors.accent),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    rescue
-                        ? 'This collection was never recorded'
-                        : 'Another collection for a patient already on file',
-                    style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.inkSoft),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    patientName ?? 'This patient',
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                  if (tubeNames.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      'Collecting ${tubeNames.join(', ')}',
-                      style: const TextStyle(
-                          fontSize: 13, color: AppColors.inkSoft),
-                    ),
-                  ],
-                ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                rescue
+                    ? 'This collection was never recorded'
+                    : 'Another collection for a patient already on file',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.inkSoft,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                patientName ?? 'This patient',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (tubeNames.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Collecting ${tubeNames.join(', ')}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.inkSoft,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 /// A nearby facility offered as a name, with how far away it is.
@@ -743,11 +873,15 @@ class _FixCard extends StatelessWidget {
             width: 22,
             height: 22,
             child: CircularProgressIndicator(
-                strokeWidth: 2, color: AppColors.accent),
+              strokeWidth: 2,
+              color: AppColors.accent,
+            ),
           ),
           title: Text('Finding you…'),
-          subtitle: Text('Waiting for an accurate fix',
-              style: TextStyle(fontSize: 12)),
+          subtitle: Text(
+            'Waiting for an accurate fix',
+            style: TextStyle(fontSize: 12),
+          ),
         ),
       );
     }
@@ -755,11 +889,15 @@ class _FixCard extends StatelessWidget {
     if (fix == null) {
       return Card(
         child: ListTile(
-          leading: const Icon(Icons.location_off_outlined,
-              color: AppColors.danger),
+          leading: const Icon(
+            Icons.location_off_outlined,
+            color: AppColors.danger,
+          ),
           title: const Text('No location'),
-          subtitle: Text(error ?? 'Turn on location and try again.',
-              style: const TextStyle(fontSize: 12)),
+          subtitle: Text(
+            error ?? 'Turn on location and try again.',
+            style: const TextStyle(fontSize: 12),
+          ),
           trailing: TextButton(onPressed: onRetry, child: const Text('Retry')),
         ),
       );
@@ -770,8 +908,10 @@ class _FixCard extends StatelessWidget {
     final rough = fix!.accuracyM > 100;
     return Card(
       child: ListTile(
-        leading: Icon(Icons.my_location,
-            color: rough ? AppColors.warn : AppColors.ok),
+        leading: Icon(
+          Icons.my_location,
+          color: rough ? AppColors.warn : AppColors.ok,
+        ),
         title: Text(
           '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
           style: const TextStyle(fontSize: 14, fontFamily: 'monospace'),
@@ -822,9 +962,11 @@ class _KindTile extends StatelessWidget {
         ),
         child: Column(
           children: [
-            Icon(icon,
-                size: 26,
-                color: selected ? AppColors.accent : AppColors.inkSoft),
+            Icon(
+              icon,
+              size: 26,
+              color: selected ? AppColors.accent : AppColors.inkSoft,
+            ),
             const SizedBox(height: 8),
             Text(
               label,

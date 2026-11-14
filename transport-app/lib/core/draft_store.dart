@@ -56,6 +56,19 @@ class DraftStore {
 
   Directory? _dir;
 
+  // Navigation, typing and saver progress can checkpoint together. Keep their
+  // atomic renames in order, and let clear wait for all pending checkpoints.
+  Future<void> _writes = Future<void>.value();
+
+  Future<void> _writeInOrder(Future<void> Function() action) {
+    final operation = _writes.then((_) => action());
+    _writes = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return operation;
+  }
+
   Future<Directory> _directory() async {
     final existing = _dir;
     if (existing != null) return existing;
@@ -65,7 +78,8 @@ class DraftStore {
     return _dir = dir;
   }
 
-  Future<File> _meta() async => File(p.join((await _directory()).path, 'meta.json'));
+  Future<File> _meta() async =>
+      File(p.join((await _directory()).path, 'meta.json'));
 
   Future<bool> exists() async => (await _meta()).exists();
 
@@ -85,11 +99,14 @@ class DraftStore {
   /// Written to a temporary file and renamed, because rename is atomic on the
   /// filesystem: a kill halfway through a direct write would leave truncated
   /// JSON, and a draft that cannot be parsed is a draft that is gone.
-  Future<void> save(CollectionDraftSnapshot snapshot) async {
-    final meta = await _meta();
-    final tmp = File('${meta.path}.tmp');
-    await tmp.writeAsString(jsonEncode(snapshot.toJson()), flush: true);
-    await tmp.rename(meta.path);
+  Future<void> save(CollectionDraftSnapshot snapshot) {
+    final json = jsonEncode(snapshot.toJson());
+    return _writeInOrder(() async {
+      final meta = await _meta();
+      final tmp = File('${meta.path}.tmp');
+      await tmp.writeAsString(json, flush: true);
+      await tmp.rename(meta.path);
+    });
   }
 
   /// Reads the draft back, or null when there is none.
@@ -98,10 +115,12 @@ class DraftStore {
   /// written by an older build, and clears it on the way out. The caller's job
   /// is to offer a resume, and there is nothing here to offer.
   Future<CollectionDraftSnapshot?> load() async {
+    await _writes;
     final meta = await _meta();
     if (!await meta.exists()) return null;
     try {
-      final json = jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
+      final json =
+          jsonDecode(await meta.readAsString()) as Map<String, dynamic>;
       if (json['schemaVersion'] != schemaVersion) {
         await clear();
         return null;
@@ -115,11 +134,11 @@ class DraftStore {
 
   /// Removes the draft and every photo with it. Called on a successful save and
   /// when the rider discards.
-  Future<void> clear() async {
+  Future<void> clear() => _writeInOrder(() async {
     final dir = await _directory();
     if (await dir.exists()) await dir.delete(recursive: true);
     _dir = null;
-  }
+  });
 }
 
 /// One in-progress collection, as it sits on disk.
@@ -134,6 +153,7 @@ class CollectionDraftSnapshot {
     required this.step,
     required this.draft,
     this.form,
+    this.uiPage = 0,
     this.progress = const SaverProgress(),
   });
 
@@ -142,6 +162,9 @@ class CollectionDraftSnapshot {
   /// 1 while the rider is on the collection screen, 2 once they have moved on to
   /// the patient form. Decides which screen a resume reopens.
   final int step;
+
+  /// Local form page. Optional for compatibility with existing handset drafts.
+  final int uiPage;
 
   final CollectDraft draft;
 
@@ -152,7 +175,8 @@ class CollectionDraftSnapshot {
   /// *complete* an interrupted save rather than start a second one.
   final SaverProgress progress;
 
-  bool get isStale => DateTime.now().difference(startedAt) > DraftStore.staleAfter;
+  bool get isStale =>
+      DateTime.now().difference(startedAt) > DraftStore.staleAfter;
 
   /// Whether this draft is only a leftover of a collection [patient] already
   /// holds, and can be cleared without losing anything.
@@ -171,26 +195,29 @@ class CollectionDraftSnapshot {
   }
 
   Map<String, dynamic> toJson() => {
-        'schemaVersion': DraftStore.schemaVersion,
-        'startedAt': startedAt.toIso8601String(),
-        'step': step,
-        'draft': draft.toJson(),
-        'form': form?.toJson(),
-        'progress': progress.toJson(),
-      };
+    'schemaVersion': DraftStore.schemaVersion,
+    'startedAt': startedAt.toIso8601String(),
+    'step': step,
+    'uiPage': uiPage,
+    'draft': draft.toJson(),
+    'form': form?.toJson(),
+    'progress': progress.toJson(),
+  };
 
-  static Future<CollectionDraftSnapshot> fromJson(Map<String, dynamic> j) async =>
-      CollectionDraftSnapshot(
-        startedAt: DateTime.tryParse('${j['startedAt']}') ?? DateTime.now(),
-        step: j['step'] as int? ?? 1,
-        draft: await CollectDraft.fromJson(j['draft'] as Map<String, dynamic>),
-        form: j['form'] == null
-            ? null
-            : await FormDraft.fromJson(j['form'] as Map<String, dynamic>),
-        progress: j['progress'] == null
-            ? const SaverProgress()
-            : SaverProgress.fromJson(j['progress'] as Map<String, dynamic>),
-      );
+  static Future<CollectionDraftSnapshot> fromJson(
+    Map<String, dynamic> j,
+  ) async => CollectionDraftSnapshot(
+    startedAt: DateTime.tryParse('${j['startedAt']}') ?? DateTime.now(),
+    step: j['step'] as int? ?? 1,
+    uiPage: j['uiPage'] as int? ?? 0,
+    draft: await CollectDraft.fromJson(j['draft'] as Map<String, dynamic>),
+    form: j['form'] == null
+        ? null
+        : await FormDraft.fromJson(j['form'] as Map<String, dynamic>),
+    progress: j['progress'] == null
+        ? const SaverProgress()
+        : SaverProgress.fromJson(j['progress'] as Map<String, dynamic>),
+  );
 }
 
 /// Step two's fields, as text rather than as the form's live controllers.
@@ -260,37 +287,37 @@ class FormDraft {
   final List<Point> signaturePoints;
 
   Map<String, dynamic> toJson() => {
-        'annexurePages': [for (final f in annexure) f.path],
-        'name': name,
-        'sex': sex,
-        'ageYears': ageYears,
-        'ageMonths': ageMonths,
-        'nikshayId': nikshayId,
-        'projectId': projectId,
-        'city': city?.toJson(),
-        'tbDistrict': tbDistrict?.toJson(),
-        'treatmentUnit': treatmentUnit,
-        'fatherName': fatherName,
-        'fatherMobile': fatherMobile,
-        'motherName': motherName,
-        'motherMobile': motherMobile,
-        'guardianName': guardianName,
-        'guardianMobile': guardianMobile,
-        'specimens': specimens.toList(),
-        'specimenOther': specimenOther,
-        'patientType': patientType,
-        'irlLabId': irlLabId,
-        'ackRelation': ackRelation,
-        'signature': [
-          for (final pt in signaturePoints)
-            {
-              'x': pt.offset.dx,
-              'y': pt.offset.dy,
-              'p': pt.pressure,
-              't': pt.type.index,
-            },
-        ],
-      };
+    'annexurePages': [for (final f in annexure) f.path],
+    'name': name,
+    'sex': sex,
+    'ageYears': ageYears,
+    'ageMonths': ageMonths,
+    'nikshayId': nikshayId,
+    'projectId': projectId,
+    'city': city?.toJson(),
+    'tbDistrict': tbDistrict?.toJson(),
+    'treatmentUnit': treatmentUnit,
+    'fatherName': fatherName,
+    'fatherMobile': fatherMobile,
+    'motherName': motherName,
+    'motherMobile': motherMobile,
+    'guardianName': guardianName,
+    'guardianMobile': guardianMobile,
+    'specimens': specimens.toList(),
+    'specimenOther': specimenOther,
+    'patientType': patientType,
+    'irlLabId': irlLabId,
+    'ackRelation': ackRelation,
+    'signature': [
+      for (final pt in signaturePoints)
+        {
+          'x': pt.offset.dx,
+          'y': pt.offset.dy,
+          'p': pt.pressure,
+          't': pt.type.index,
+        },
+    ],
+  };
 
   static Future<FormDraft> fromJson(Map<String, dynamic> j) async {
     // A draft saved by 1.0.9 holds a single `annexure` path; it becomes the
@@ -306,7 +333,8 @@ class FormDraft {
       // being asked for one photo again beats losing the whole collection.
       if (await f.exists()) {
         annexure.add(
-            UploadFile(p.basename(path), await f.readAsBytes(), path: path));
+          UploadFile(p.basename(path), await f.readAsBytes(), path: path),
+        );
       }
     }
 
@@ -323,7 +351,9 @@ class FormDraft {
           : ProgrammeCity.fromJson(j['city'] as Map<String, dynamic>),
       tbDistrict: j['tbDistrict'] == null
           ? null
-          : ProgrammeTbDistrict.fromJson(j['tbDistrict'] as Map<String, dynamic>),
+          : ProgrammeTbDistrict.fromJson(
+              j['tbDistrict'] as Map<String, dynamic>,
+            ),
       treatmentUnit: j['treatmentUnit'] as String?,
       fatherName: j['fatherName'] as String?,
       fatherMobile: j['fatherMobile'] as String?,

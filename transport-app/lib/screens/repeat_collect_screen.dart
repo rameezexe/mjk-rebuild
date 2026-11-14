@@ -13,6 +13,7 @@ import '../core/photos.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/collection_steps.dart';
 import '../widgets/page_strip.dart';
 import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
@@ -71,6 +72,8 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   bool _loadingSigners = true;
 
   bool _saving = false;
+  int _page = 0;
+  final _scroll = ScrollController();
   late final SampleSaver _saver;
 
   @override
@@ -86,6 +89,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   @override
   void dispose() {
     _clock?.cancel();
+    _scroll.dispose();
     _signature.dispose();
     super.dispose();
   }
@@ -98,9 +102,11 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   /// recordable where refusing would strand the rider in front of the family.
   Future<void> _loadSigners() async {
     try {
-      final json = await context
-          .read<ApiClient>()
-          .get('/transport/samples/${widget.sampleId}') as Map<String, dynamic>;
+      final json =
+          await context.read<ApiClient>().get(
+                '/transport/samples/${widget.sampleId}',
+              )
+              as Map<String, dynamic>;
       if (!mounted) return;
       final s = Sample.fromJson(json);
       setState(() {
@@ -125,8 +131,9 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       longitude: d.fix?.longitude,
       accuracyM: d.fix?.accuracyM,
       place: d.pickupName,
-      edit: (bytes) async =>
-          mounted ? PhotoEditScreen.open(context, bytes, 'Annexure photo') : null,
+      edit: (bytes) async => mounted
+          ? PhotoEditScreen.open(context, bytes, 'Annexure photo')
+          : null,
     );
     if (shot == null || !mounted) return;
     setState(() => _annexure.add(shot.file));
@@ -147,7 +154,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   Future<void> _save() async {
     final blocker = _blocker;
     if (blocker != null) {
-      await showErrorDialog(context, blocker);
+      await showMissingDialog(context, blocker);
       return;
     }
 
@@ -181,7 +188,8 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       Navigator.of(context).popUntil((route) => route.isFirst);
       await Navigator.of(context).push(
         MaterialPageRoute(
-            builder: (_) => SampleDetailScreen(sampleId: sampleId)),
+          builder: (_) => SampleDetailScreen(sampleId: sampleId),
+        ),
       );
     } on ApiException catch (e) {
       if (mounted) await showErrorDialog(context, e.message);
@@ -211,10 +219,16 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       await showMessage(context, 'Saving — please wait.');
       return;
     }
+    if (_page > 0) {
+      setState(() => _page = 0);
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      return;
+    }
     final leave = await showDiscardDialog(
       context,
       title: 'Go back to step one?',
-      message: 'The annexure and signature taken here will be lost. The '
+      message:
+          'The annexure and signature taken here will be lost. The '
           'scan, box photo and location are kept.',
       discardLabel: 'Go back',
     );
@@ -223,39 +237,71 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: !_saving &&
-            _annexure.isEmpty &&
-            _ackRelation == null &&
-            _signature.isEmpty,
-        onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
-        child: _scaffold(),
-      );
+    canPop:
+        _page == 0 &&
+        !_saving &&
+        _annexure.isEmpty &&
+        _ackRelation == null &&
+        _signature.isEmpty,
+    onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
+    child: _scaffold(),
+  );
 
   Widget _scaffold() {
     // Never hand the dropdown a value it has no item for — that trips an
     // assertion if the contacts arrive after a choice was somehow made.
-    final signer = _signerOptions.containsKey(_ackRelation) ? _ackRelation : null;
+    final signer = _signerOptions.containsKey(_ackRelation)
+        ? _ackRelation
+        : null;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Acknowledgement')),
+      appBar: AppBar(title: const Text('Collect sample')),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: FilledButton(
-            onPressed: _saving ? null : _save,
+            onPressed: _saving
+                ? null
+                : _page == 1
+                ? _save
+                : () async {
+                    if (_annexure.isEmpty) {
+                      await showMissingDialog(
+                        context,
+                        'Photograph the annexure.',
+                      );
+                      return;
+                    }
+                    setState(() => _page = 1);
+                    if (_scroll.hasClients) _scroll.jumpTo(0);
+                  },
             child: _saving
                 ? const SizedBox(
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : const Text('Save this collection'),
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(_page == 1 ? 'Save this collection' : 'Continue'),
           ),
         ),
       ),
       body: ListView(
+        controller: _scroll,
         padding: const EdgeInsets.all(16),
         children: [
+          CollectionSteps(
+            current: _page + 1,
+            labels: repeatStepLabels,
+            title: _page == 0
+                ? 'The paperwork for this visit'
+                : 'Confirm this collection',
+            subtitle: _page == 0
+                ? 'Add this visit’s annexure pages, starting with the QR sticker.'
+                : 'Choose who handed over the tubes and take their signature.',
+          ),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -265,13 +311,17 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
                   Text(
                     widget.patientName ?? 'This patient',
                     style: const TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w700),
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     widget.draft.qrCode,
                     style: const TextStyle(
-                        fontSize: 13, color: AppColors.inkSoft),
+                      fontSize: 13,
+                      color: AppColors.inkSoft,
+                    ),
                   ),
                   if (widget.tubeNames.isNotEmpty) ...[
                     const SizedBox(height: 8),
@@ -290,65 +340,81 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
           ),
 
           const SizedBox(height: 22),
-          SectionHeader(
-            'Annexure — ${_annexure.length} of $annexurePagesMax',
-            trailing: Text(
-              _annexure.isEmpty ? 'at least 1' : '${_annexure.length} added',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppColors.inkFaint,
+          CollectionPage(
+            visible: _page == 0,
+            children: [
+              SectionHeader(
+                'Annexure — ${_annexure.length} of $annexurePagesMax',
+                trailing: Text(
+                  _annexure.isEmpty
+                      ? 'at least 1'
+                      : '${_annexure.length} added',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkFaint,
+                  ),
+                ),
               ),
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: Text(
-              'Signed for this visit. Start with the page carrying the QR '
-              'sticker.',
-              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
-            ),
-          ),
-          PageStrip(
-            pages: _annexure,
-            max: annexurePagesMax,
-            onAdd: _captureAnnexure,
-            onRemove: _annexureSent
-                ? null
-                : (i) => setState(() => _annexure.removeAt(i)),
-          ),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Signed for this visit. Start with the page carrying the QR '
+                  'sticker.',
+                  style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                ),
+              ),
+              PageStrip(
+                pages: _annexure,
+                max: annexurePagesMax,
+                onAdd: _captureAnnexure,
+                onRemove: _annexureSent
+                    ? null
+                    : (i) => setState(() => _annexure.removeAt(i)),
+              ),
 
-          const SizedBox(height: 22),
-          const SectionHeader('Acknowledgement'),
-          // One field, not three: the signer is one of the contacts already on
-          // this patient's record, so picking them carries name and relation
-          // across together.
-          DropdownButtonFormField<String>(
-            initialValue: signer,
-            decoration: InputDecoration(
-              labelText: 'Who handed the tube over? *',
-              helperText: _loadingSigners
-                  ? 'Loading this patient’s contacts…'
-                  : _signerOptions.isEmpty
+              const SizedBox(height: 22),
+            ],
+          ),
+          CollectionPage(
+            visible: _page == 1,
+            children: [
+              const SectionHeader('Acknowledgement'),
+              // One field, not three: the signer is one of the contacts already on
+              // this patient's record, so picking them carries name and relation
+              // across together.
+              DropdownButtonFormField<String>(
+                initialValue: signer,
+                decoration: InputDecoration(
+                  labelText: 'Who handed the tube over? *',
+                  helperText: _loadingSigners
+                      ? 'Loading this patient’s contacts…'
+                      : _signerOptions.isEmpty
                       ? 'No contacts on record for this patient.'
                       : null,
-              helperMaxLines: 2,
-            ),
-            items: [
-              for (final e in _signerOptions.entries)
-                DropdownMenuItem(
-                  value: e.key,
-                  child: Text('${e.key} — ${e.value}'),
+                  helperMaxLines: 2,
                 ),
-            ],
-            onChanged: (v) => setState(() => _ackRelation = v),
-          ),
+                items: [
+                  for (final e in _signerOptions.entries)
+                    DropdownMenuItem(
+                      value: e.key,
+                      child: Text('${e.key} — ${e.value}'),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _ackRelation = v),
+              ),
 
-          const SizedBox(height: 16),
-          _SignaturePad(
-            controller: _signature,
-            now: _now,
-            onCleared: () => setState(() {}),
+              const SizedBox(height: 16),
+              _SignaturePad(
+                controller: _signature,
+                now: _now,
+                onCleared: () => setState(() {}),
+              ),
+              TextButton(
+                onPressed: _saving ? null : () => _confirmLeave(false),
+                child: const Text('Back to annexure'),
+              ),
+            ],
           ),
         ],
       ),
@@ -374,48 +440,50 @@ class _SignaturePad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Signature *',
-              style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Stack(
-              children: [
-                Signature(
-                  controller: controller,
-                  height: 190,
-                  backgroundColor: Colors.black,
-                ),
-                Positioned(
-                  left: 12,
-                  bottom: 10,
-                  child: IgnorePointer(
-                    child: Text(
-                      DateFormat('d MMM yyyy, h:mm:ss a').format(now),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white70,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Signature *',
+        style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
+      ),
+      const SizedBox(height: 8),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Stack(
+          children: [
+            Signature(
+              controller: controller,
+              height: 190,
+              backgroundColor: Colors.black,
+            ),
+            Positioned(
+              left: 12,
+              bottom: 10,
+              child: IgnorePointer(
+                child: Text(
+                  DateFormat('d MMM yyyy, h:mm:ss a').format(now),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Colors.white70,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () {
-                controller.clear();
-                onCleared();
-              },
-              child: const Text('Clear'),
-            ),
-          ),
-        ],
-      );
+          ],
+        ),
+      ),
+      const SizedBox(height: 6),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          onPressed: () {
+            controller.clear();
+            onCleared();
+          },
+          child: const Text('Clear'),
+        ),
+      ),
+    ],
+  );
 }
