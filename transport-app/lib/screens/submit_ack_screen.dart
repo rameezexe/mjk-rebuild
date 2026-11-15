@@ -46,6 +46,10 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   DateTime _now = DateTime.now();
   bool _saving = false;
 
+  /// The hand-over went through; the button says so while the confirmation
+  /// is up.
+  bool _saved = false;
+
   // Resume tracking: leg done and photos done tracked separately so a failed
   // photo upload on retry doesn't re-POST the leg (which would 409).
   final Set<String> _legDone = {};
@@ -159,10 +163,12 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       if (!mounted) return;
       // Acknowledge before popping: a snackbar on the home screen was too easy
       // to miss, and riders need to see that the handover actually went through.
+      setState(() => _saved = true);
+      final n = _submitted.length;
       await showThankYouDialog(
         context,
-        '${_submitted.length} sample'
-        '${_submitted.length == 1 ? '' : 's'} submitted to ${d.lab.name}.',
+        '$n ${n == 1 ? 'sample' : 'samples'} handed over',
+        'Handed over to ${d.lab.name}.',
       );
       if (!mounted) return;
       // Back to home so the counter refreshes.
@@ -267,7 +273,9 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
           padding: const EdgeInsets.all(16),
           child: FilledButton(
             onPressed: _saving ? null : _submit,
-            child: _saving
+            child: _saved
+                ? const DoneButtonLabel('Handed over')
+                : _saving
                 ? const SizedBox(
                     width: 20,
                     height: 20,

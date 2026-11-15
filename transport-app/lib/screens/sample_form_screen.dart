@@ -115,6 +115,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
   bool _saving = false;
 
+  /// The save went through; the button says so while the confirmation is up.
+  bool _saved = false;
+
   late SampleSaver _saver;
 
   /// When the collection began, carried through from step one so the resume card
@@ -582,9 +585,11 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       // Confirm before moving on. The courier is standing in front of a family
       // holding a specimen; "it saved" is the one thing they need to be sure of
       // before the screen changes under them.
+      setState(() => _saved = true);
       await showThankYouDialog(
         context,
-        'The sample has been recorded and the run has started.',
+        'Sample saved',
+        'The collection for ${widget.draft.qrCode} is recorded.',
       );
 
       if (!mounted) return;
@@ -686,7 +691,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                       : _page == 3
                       ? _save
                       : _nextPage,
-                  child: _saving
+                  child: _saved
+                      ? const DoneButtonLabel('Saved')
+                      : _saving
                       ? const Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -702,7 +709,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                             Text('Saving…'),
                           ],
                         )
-                      : Text(_page == 3 ? 'Save and start run' : 'Continue'),
+                      : Text(_page == 3 ? 'Save sample' : 'Continue'),
                 ),
               ),
             ],

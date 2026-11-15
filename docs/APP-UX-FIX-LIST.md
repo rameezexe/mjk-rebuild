@@ -157,11 +157,18 @@ one release (see `AGENTS.md`).
 - [ ] **B4. "Saving…" keeps spinning behind the "Thank you" popup,** on save
   and on hand-over. [phone] `sample_form_screen.dart:584`,
   `submit_ack_screen.dart:153`.
+  **Fixed in code** (branch `app-ux-part-b`): once the save or hand-over has
+  gone through, the button shows "✓ Saved" / "✓ Handed over" behind the popup
+  (first visit, repeat visit, hand-over). Back stays blocked as before.
 
 - [ ] **B5. "Thank you" does not say what happened.** [phone] Use "Sample
   saved" / "2 samples handed over". Drop "the run has started" and "Save and
   start run" — riders see "run" nowhere else. `common.dart:199`,
   `sample_form_screen.dart:586`, `:704`.
+  **Fixed in code** (branch `app-ux-part-b`): titles "Sample saved" (text:
+  "The collection for <serial> is recorded."), "Collection saved" (repeat
+  visit and rescue), "N samples handed over" ("Handed over to <lab>."). The
+  button reads "Save sample". No "run" left in these popups.
 
 - [ ] **B6. Hand-over shows only a spinner.** [phone] No "1 of 2" while several
   samples are submitted.

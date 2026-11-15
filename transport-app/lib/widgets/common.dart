@@ -196,13 +196,16 @@ Future<void> showMissingDialog(BuildContext context, String message) {
 
 /// The full stop at the end of a collection. Dismissed before the app moves on,
 /// so the courier knows the sample is recorded and not still in their hands.
-Future<void> showThankYouDialog(BuildContext context, String message) {
+///
+/// [title] says what happened ("Sample saved"), not just "Thank you" (B5).
+Future<void> showThankYouDialog(
+    BuildContext context, String title, String message) {
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
       icon: const Icon(Icons.check_circle_outline, color: AppColors.ok, size: 36),
-      title: const Text('Thank you'),
+      title: Text(title, textAlign: TextAlign.center),
       content: Text(message, textAlign: TextAlign.center),
       actionsAlignment: MainAxisAlignment.center,
       actions: [
@@ -406,4 +409,22 @@ class SheetBody extends StatelessWidget {
       child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
     );
   }
+}
+
+/// What a save button shows once the save has gone through, while the
+/// confirmation is up, in place of a spinner that kept turning behind it (B4).
+class DoneButtonLabel extends StatelessWidget {
+  const DoneButtonLabel(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.check_circle, size: 20),
+          const SizedBox(width: 8),
+          Text(text),
+        ],
+      );
 }

@@ -93,6 +93,9 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   bool _loadingSigners = true;
 
   bool _saving = false;
+
+  /// The save went through; the button says so while the confirmation is up.
+  bool _saved = false;
   int _page = 0;
   final _scroll = ScrollController();
   late final SampleSaver _saver;
@@ -200,11 +203,13 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       // The same confirmation a first collection gets, for the same reason: the
       // rider is standing in front of a family and "it saved" is the one thing
       // they need to be certain of before the screen changes.
+      setState(() => _saved = true);
       await showThankYouDialog(
         context,
+        'Collection saved',
         widget.rescue
-            ? 'The collection has been recorded. This sample is no longer stuck.'
-            : 'The collection has been added to this patient and the run has started.',
+            ? 'This sample is no longer stuck.'
+            : "Added to this patient's record.",
       );
 
       if (!mounted) return;
@@ -287,7 +292,9 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
                     setState(() => _page = 1);
                     if (_scroll.hasClients) _scroll.jumpTo(0);
                   },
-            child: _saving
+            child: _saved
+                ? const DoneButtonLabel('Saved')
+                : _saving
                 ? const SizedBox(
                     width: 20,
                     height: 20,

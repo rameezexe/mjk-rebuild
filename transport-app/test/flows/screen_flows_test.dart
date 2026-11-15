@@ -332,7 +332,11 @@ void main() {
       expect(bodies.length, 2);
       expect(bodies[0]['geofenceOverridden'], false);
       expect(bodies[1]['geofenceOverridden'], true);
-      expect(find.textContaining('submitted to Bandra IRL'), findsOneWidget);
+      expect(find.text('1 sample handed over'), findsOneWidget);
+      expect(find.text('Handed over to Bandra IRL.'), findsOneWidget);
+      // B4: behind the popup the button says it is done, not still spinning.
+      expect(find.text('Handed over'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
     testWidgets('BUG-9: a hand-over the server already holds does not block the batch', (t) async {
@@ -363,7 +367,7 @@ void main() {
       expect(requests, contains('POST /api/transport/samples/other-sample/legs'));
       // Its signature still goes on, so the hand-over is not left half-evidenced.
       expect(requests, contains('POST /api/transport/samples/${first.id}/photos/signature'));
-      expect(find.textContaining('2 samples submitted to Bandra IRL'), findsOneWidget);
+      expect(find.text('2 samples handed over'), findsOneWidget);
     });
   });
 
@@ -416,7 +420,7 @@ void main() {
       final leg = (await signOff(t, gps: NoFixLocation.new)).single;
       expect(leg['latitude'], 19.0);
       expect(leg['accuracyM'], 30);
-      expect(find.textContaining('submitted to Bandra IRL'), findsOneWidget);
+      expect(find.text('Handed over to Bandra IRL.'), findsOneWidget);
     });
 
     testWidgets('a young check-in fix is sent as it is, without asking GPS', (t) async {
@@ -447,7 +451,7 @@ void main() {
       final legs = await signOff(t, samples: 3, gps: (api) => gps = NoFixLocation(api));
       expect(gps.asked, 1);
       expect(legs.map((l) => l['latitude']), everyElement(19.0));
-      expect(find.textContaining('3 samples submitted to Bandra IRL'), findsOneWidget);
+      expect(find.text('3 samples handed over'), findsOneWidget);
     });
   });
 

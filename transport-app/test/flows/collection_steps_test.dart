@@ -290,9 +290,14 @@ void main() {
       await settle(t);
       await t.runAsync(() => t.tap(find.text('Continue')));
       await settle(t);
-      await t.runAsync(() => t.tap(find.text('Save and start run')));
+      await t.runAsync(() => t.tap(find.text('Save sample')));
       await settle(t);
-      expect(find.text('Thank you'), findsOneWidget);
+      expect(find.text('Sample saved'), findsOneWidget);
+      expect(find.textContaining('is recorded.'), findsOneWidget);
+      expect(find.textContaining('run'), findsNothing);
+      // B4: behind the popup the button says it is done, not still spinning.
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('Saving…'), findsNothing);
       final payload = jsonDecode(
         posts.firstWhere((r) => r.url.path.endsWith('/samples')).body,
       );
