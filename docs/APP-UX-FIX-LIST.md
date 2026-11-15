@@ -392,6 +392,9 @@ one release (see `AGENTS.md`).
   white with no tint, rounded, bold Manrope titles. Check on the phone.
 - [ ] **D2. Dropdown lists look unfinished** — square corners, wider than the
   field, first row shaded as if chosen. [phone]
+  **Fixed in code** (branch `app-ux-part-d`): one `AppDropdown` widget for all
+  six dropdowns: menu exactly the field's width (it ran edge to edge), rounded,
+  white, and only the current value is shaded. Check on the phone.
 - [ ] **D3. Sign-in screen:** placeholder "M" tile instead of the MJK logo;
   status bar clock and icons are white on near-white. [phone]
 - [ ] **D4. Wording:** "MJK Ngo" → "MJK NGO"; "Tongue swab 1" on the scanner vs

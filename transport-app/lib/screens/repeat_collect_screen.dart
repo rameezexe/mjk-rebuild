@@ -11,6 +11,7 @@ import '../core/models.dart';
 import '../core/photos.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
+import '../widgets/app_dropdown.dart';
 import '../widgets/common.dart';
 import '../widgets/collection_steps.dart';
 import '../widgets/page_strip.dart';
@@ -470,7 +471,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
               // One field, not three: the signer is one of the contacts already on
               // this patient's record, so picking them carries name and relation
               // across together.
-              DropdownButtonFormField<String>(
+              AppDropdown<String>(
                 initialValue: signer,
                 decoration: InputDecoration(
                   labelText: 'Signed by *',

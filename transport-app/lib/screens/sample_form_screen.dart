@@ -15,6 +15,7 @@ import '../core/photos.dart';
 import '../core/qr_label.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
+import '../widgets/app_dropdown.dart';
 import '../widgets/common.dart';
 import '../widgets/collection_steps.dart';
 import '../widgets/page_strip.dart';
@@ -1020,7 +1021,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
                           const SizedBox(height: 22),
                           const SectionHeader('Where the child is registered'),
-                          DropdownButtonFormField<ProgrammeCity>(
+                          AppDropdown<ProgrammeCity>(
                             initialValue: _city,
                             decoration: const InputDecoration(
                               labelText: 'City *',
@@ -1051,7 +1052,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                             },
                           ),
                           const SizedBox(height: 12),
-                          DropdownButtonFormField<ProgrammeTbDistrict>(
+                          AppDropdown<ProgrammeTbDistrict>(
                             initialValue: _district,
                             decoration: InputDecoration(
                               labelText: 'TB district *',
@@ -1077,7 +1078,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           ),
                           if (units.isNotEmpty) ...[
                             const SizedBox(height: 12),
-                            DropdownButtonFormField<String>(
+                            AppDropdown<String>(
                               initialValue: _treatmentUnit,
                               decoration: const InputDecoration(
                                 labelText: 'Treatment unit',
@@ -1183,7 +1184,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
                           const SizedBox(height: 22),
                           const SectionHeader('Lab'),
-                          DropdownButtonFormField<int>(
+                          AppDropdown<int>(
                             initialValue: _irlLabId,
                             decoration: InputDecoration(
                               labelText: 'IRL *',
@@ -1214,7 +1215,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           // One field, not three. The person signing is always one of the
                           // contacts recorded above, so picking them carries the name and the
                           // relation across together and there is nothing left to mistype.
-                          DropdownButtonFormField<String>(
+                          AppDropdown<String>(
                             initialValue: signer,
                             decoration: InputDecoration(
                               labelText: 'Signed by *',
