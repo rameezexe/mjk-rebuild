@@ -27,6 +27,7 @@ import 'package:mjk_transport/core/update_check.dart';
 import 'package:mjk_transport/screens/auth_screens.dart';
 import 'package:mjk_transport/screens/sample_detail_screen.dart';
 import 'package:mjk_transport/screens/samples_screen.dart';
+import 'package:mjk_transport/screens/sites_screen.dart';
 import 'package:mjk_transport/screens/submit_ack_screen.dart';
 import 'package:mjk_transport/screens/submit_checkin_screen.dart';
 import 'package:mjk_transport/screens/submit_line_list_screen.dart';
@@ -833,5 +834,45 @@ void main() {
     expect(find.text('2 tubes'), findsOneWidget);
     final leg = (jsonDecode(s3)['legs'] as List).first['occurredAt'] as String;
     expect(find.text(DateFormat('d MMM, HH:mm').format(DateTime.parse(leg).toLocal())), findsOneWidget);
+  });
+
+  testWidgets('C13: sites are shown one city at a time, remembered', (t) async {
+    final searches = <Map<String, String>>[];
+    final api = ApiClient(client: MockClient((r) async {
+      if (r.url.path.endsWith('filter-options')) {
+        return http.Response(jsonEncode({'states': ['Chennai', 'Delhi', 'Mumbai']}), 200);
+      }
+      searches.add(r.url.queryParameters);
+      final city = r.url.queryParameters['state'];
+      return http.Response(jsonEncode({'items': [
+        if (city == null || city == 'Mumbai') {'hfid': 1, 'name': 'Dadar Hospital', 'state': 'Mumbai'},
+        if (city == null || city == 'Chennai') {'hfid': 2, 'name': 'Adyar Clinic', 'state': 'Chennai'},
+      ], 'total': 2}), 200);
+    }));
+    await t.pumpWidget(host(api, const SitesScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('All cities'), findsOneWidget);
+    expect(find.text('Adyar Clinic'), findsOneWidget);
+
+    await t.tap(find.widgetWithText(ChoiceChip, 'Mumbai'));
+    await t.pumpAndSettle();
+    expect(searches.last['state'], 'Mumbai');
+    expect(find.text('Dadar Hospital'), findsOneWidget);
+    expect(find.text('Adyar Clinic'), findsNothing);
+
+    // Opened again: still Mumbai.
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpWidget(host(api, const SitesScreen()));
+    await t.pumpAndSettle();
+    expect(searches.last['state'], 'Mumbai');
+    expect(t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Mumbai')).selected, isTrue);
+
+    // The site sheet stacks its buttons full width.
+    await t.tap(find.text('Dadar Hospital'));
+    await t.pumpAndSettle();
+    final arrived = find.widgetWithText(FilledButton, 'I have arrived');
+    final nav = find.widgetWithText(OutlinedButton, 'Navigate');
+    expect(t.getTopLeft(arrived).dy, lessThan(t.getTopLeft(nav).dy));
+    expect(t.getSize(arrived).width, t.getSize(nav).width);
   });
 }

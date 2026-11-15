@@ -352,6 +352,11 @@ one release (see `AGENTS.md`).
 - [ ] **C13. Find a site mixes Mumbai, Delhi and Chennai in one A–Z list;**
   "I have arrived" wraps to two lines and makes the two buttons uneven. [phone]
   `sites_screen.dart`.
+  **Fixed in code** (branch `app-ux-part-c`): city chips under the search
+  ("All cities", then each city from `/facilities/filter-options`), filtering
+  on the server's existing `state` field; the choice is remembered on the
+  phone. No API change. The site sheet stacks "I have arrived" over
+  "Navigate", both full width. Test: C13 in `screen_flows_test.dart`.
 
 - [ ] **C14. Home screen.** [phone] Two scan entry points; "All Collected
   Sample Details" / "All Submitted Sample Details" are long ("In my bag" /

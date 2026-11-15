@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -29,9 +30,51 @@ class _SitesScreenState extends State<SitesScreen> {
   bool _loading = true;
   String? _error;
 
+  /// One city at a time (C13): Mumbai, Delhi and Chennai sites used to share
+  /// one A–Z list. The server's `state` holds the city. Null shows all.
+  List<String> _cities = const [];
+  String? _city;
+  static const _cityKey = 'mjk.siteCity';
+  static const _prefs = FlutterSecureStorage();
+
   @override
   void initState() {
     super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    _city = await _prefs.read(key: _cityKey).catchError((_) => null);
+    await Future.wait([_load(), _loadCities()]);
+  }
+
+  /// The cities on file, for the chips. Without them the list still works,
+  /// unfiltered.
+  Future<void> _loadCities() async {
+    try {
+      final json = await context.read<ApiClient>().get(
+            '/facilities/filter-options',
+          ) as Map<String, dynamic>;
+      if (!mounted) return;
+      final cities = (json['states'] as List? ?? const []).cast<String>();
+      setState(() {
+        _cities = cities;
+        if (_city != null && !cities.contains(_city)) _city = null;
+      });
+    } on ApiException {
+      // Chips are a convenience; the search works without them.
+    }
+  }
+
+  void _chooseCity(String? city) {
+    setState(() {
+      _city = city;
+      _loading = true;
+    });
+    final write = city == null
+        ? _prefs.delete(key: _cityKey)
+        : _prefs.write(key: _cityKey, value: city);
+    write.catchError((_) {});
     _load();
   }
 
@@ -49,6 +92,7 @@ class _SitesScreenState extends State<SitesScreen> {
       final json = await api.get('/facilities', query: {
         'search': _search.text.trim(),
         'type': widget.labsOnly ? 'PVTLAB' : '',
+        'state': ?_city,
         'limit': 30,
       }) as Map<String, dynamic>;
       final res = Paginated.fromJson(json, Site.fromJson);
@@ -77,16 +121,40 @@ class _SitesScreenState extends State<SitesScreen> {
       appBar: AppBar(
         title: Text(widget.labsOnly ? 'Choose a lab' : 'Sites'),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(64),
+          preferredSize: Size.fromHeight(_cities.length > 1 ? 112 : 64),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: TextField(
-              controller: _search,
-              onChanged: _onChanged,
-              decoration: const InputDecoration(
-                hintText: 'Search name, address or HFID',
-                prefixIcon: Icon(Icons.search, size: 20),
-              ),
+            child: Column(
+              children: [
+                TextField(
+                  controller: _search,
+                  onChanged: _onChanged,
+                  decoration: const InputDecoration(
+                    hintText: 'Search name, address or HFID',
+                    prefixIcon: Icon(Icons.search, size: 20),
+                  ),
+                ),
+                if (_cities.length > 1) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 40,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        for (final c in [null, ..._cities])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(c ?? 'All cities'),
+                              selected: _city == c,
+                              onSelected: (_) => _chooseCity(c),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -279,30 +347,30 @@ class _SiteSheetState extends State<_SiteSheet> {
             ],
 
             const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _navigate,
-                    icon: const Icon(Icons.directions, size: 18),
-                    label: const Text('Navigate'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _checking ? null : _check,
-                    icon: _checking
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white))
-                        : const Icon(Icons.my_location, size: 18),
-                    label: Text(_checking ? 'Checking…' : 'I have arrived'),
-                  ),
-                ),
-              ],
+            // Stacked full width: side by side, "I have arrived" wrapped onto
+            // two lines and the buttons came out uneven (C13).
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+              onPressed: _checking ? null : _check,
+              icon: _checking
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.my_location, size: 18),
+              label: Text(_checking ? 'Checking…' : 'I have arrived'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _navigate,
+                icon: const Icon(Icons.directions, size: 18),
+                label: const Text('Navigate'),
+              ),
             ),
           ],
         ),
