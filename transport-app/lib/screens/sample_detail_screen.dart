@@ -279,10 +279,14 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                         SavedDataBanner(noSignal: _noSignal),
                         const SizedBox(height: 14),
                       ],
-                      StatusPill(s!.statusLabel,
-                          tone: s.status == 'COMPLETED'
-                              ? ChipTone.ok
-                              : ChipTone.accent),
+                      // Its own width, not the screen's (C11).
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: StatusPill(s!.statusLabel,
+                            tone: s.status == 'COMPLETED'
+                                ? ChipTone.ok
+                                : ChipTone.accent),
+                      ),
                       const SizedBox(height: 18),
 
                       const SectionHeader('Details'),
@@ -302,7 +306,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                 const Divider(height: 18),
                                 _row(
                                   'Specimens',
-                                  s.specimenKinds
+                                  sortedSpecimens(s.specimenKinds)
                                       .map((k) => specimenName(k))
                                       .join(', '),
                                 ),
@@ -331,13 +335,14 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                           child: Padding(
                             padding: const EdgeInsets.all(14),
                             child: Column(
+                              // Grouped by who collected them, in reading
+                              // order, so a name is said once rather than on
+                              // every tube (C11).
                               children: [
-                                for (var i = 0; i < s.tubes.length; i++) ...[
+                                for (final (i, g)
+                                    in _tubesByCollector(s).indexed) ...[
                                   if (i > 0) const Divider(height: 18),
-                                  _row(
-                                    specimenName(s.tubes[i].specimenKind),
-                                    s.tubes[i].collectedByName,
-                                  ),
+                                  _row(g.$1, g.$2),
                                 ],
                               ],
                             ),
@@ -397,7 +402,8 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                         color: AppColors.ok, size: 20),
                                     const SizedBox(width: 10),
                                     Text(
-                                      'Consent form — ${s.formPhotoKeys.length} pages',
+                                      'Consent form — ${s.formPhotoKeys.length} '
+                                      '${s.formPhotoKeys.length == 1 ? 'page' : 'pages'}',
                                       style: const TextStyle(fontSize: 15),
                                     ),
                                   ],
@@ -490,9 +496,13 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                               ),
                               title: Text(
                                 stage.label,
+                                // Bold only when tapping it does something; a
+                                // bold "Submit to lab" looked like a button
+                                // and did nothing (C11).
                                 style: TextStyle(
-                                  fontWeight:
-                                      isNext ? FontWeight.w700 : FontWeight.w500,
+                                  fontWeight: recoverable
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
                                   color: done || isNext
                                       ? AppColors.ink
                                       : AppColors.inkFaint,
@@ -500,7 +510,15 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                 ),
                               ),
                               subtitle: leg == null
-                                  ? null
+                                  ? (isNext && !recoverable
+                                      ? const Text(
+                                          'Next step. Done at the lab, with '
+                                          'the other samples you hand over.',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.inkSoft),
+                                        )
+                                      : null)
                                   : Padding(
                                       padding: const EdgeInsets.only(top: 4),
                                       child: Column(
@@ -520,6 +538,15 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                                 style: const TextStyle(
                                                     fontSize: 11,
                                                     color: AppColors.inkFaint)),
+                                          // What "Unverified" means (C11).
+                                          if (leg.geofenceOverridden)
+                                            const Text(
+                                                'Unverified: the phone could '
+                                                'not confirm the place, so the '
+                                                'rider confirmed it.',
+                                                style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: AppColors.warn)),
                                           for (final what
                                               in leg.missingEvidence)
                                             _MissingEvidence(
@@ -571,23 +598,41 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
     );
   }
 
-  Widget _row(String label, String? value) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 130,
-            child: Text(label,
-                style: const TextStyle(
-                    color: AppColors.inkFaint, fontSize: 13)),
-          ),
-          Expanded(
-            child: Text(value ?? '—',
+  /// Label above value, not in a fixed 130 px column that clipped at a
+  /// large font and will in Tamil (C11).
+  Widget _row(String label, String? value) => SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style:
+                    const TextStyle(color: AppColors.inkFaint, fontSize: 12)),
+            const SizedBox(height: 2),
+            Text(value ?? '—',
                 style: TextStyle(
                     color: value == null ? AppColors.inkFaint : AppColors.ink,
                     fontSize: 14)),
-          ),
-        ],
+          ],
+        ),
       );
+
+  /// (tube names, "Collected by …") per collector, tubes in reading order.
+  List<(String, String?)> _tubesByCollector(Sample s) {
+    final byName = <String?, List<String>>{};
+    final tubes = [...s.tubes]
+      ..sort((a, b) => compareSpecimens(a.specimenKind, b.specimenKind));
+    for (final t in tubes) {
+      (byName[t.collectedByName] ??= []).add(specimenName(t.specimenKind));
+    }
+    return [
+      for (final e in byName.entries)
+        (
+          e.value.join(', '),
+          e.key == null ? null : 'Collected by ${e.key}',
+        ),
+    ];
+  }
 }
 
 /// Offers the next collection from a patient's sheet.

@@ -334,6 +334,13 @@ one release (see `AGENTS.md`).
   - Specimens listed out of order ("Stool 2, Stool 1, Stool 3, Swab 2…").
   - "Tubes collected" repeats the rider's name on every row.
   - Fixed 130 px label column will clip at large font and in Tamil (`:583`).
+  **Fixed in code** (branch `app-ux-part-c`): "1 page"/"2 pages"; the status
+  pill keeps its own width; "Submit to lab" is bold only when tapping does
+  something, and says "Next step. Done at the lab…"; an unverified leg says
+  what that means; specimens and tubes sort stool, swab, sputum, other, by
+  number (`sortedSpecimens` in `qr_label.dart`); tubes are grouped under one
+  "Collected by"; detail rows put the label above the value. Test: C11 in
+  `screen_flows_test.dart`.
 
 - [ ] **C12. Collected / Submitted lists are bare text rows** — no cards, time
   or tube count. [phone] `samples_screen.dart`.

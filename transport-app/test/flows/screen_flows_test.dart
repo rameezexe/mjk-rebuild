@@ -28,6 +28,7 @@ import 'package:mjk_transport/screens/sample_detail_screen.dart';
 import 'package:mjk_transport/screens/submit_ack_screen.dart';
 import 'package:mjk_transport/screens/submit_checkin_screen.dart';
 import 'package:mjk_transport/screens/submit_line_list_screen.dart';
+import 'package:mjk_transport/widgets/common.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
@@ -790,5 +791,33 @@ void main() {
     await t.pump();
     expect(tube('Stool 1'), isFalse);
     expect(tube('Swab 1'), isFalse);
+  });
+
+  testWidgets('C11: the record page reads in order and explains itself', (t) async {
+    final j = jsonDecode(s3) as Map<String, dynamic>;
+    j['specimenKinds'] = ['SWAB_2', 'STOOL_2', 'STOOL_1', 'SWAB_1'];
+    j['formPhotoKeys'] = ['f1'];
+    final api = ApiClient(client: MockClient((r) async => http.Response(jsonEncode(j), 200)));
+    await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
+    await t.pumpAndSettle();
+
+    // The status pill keeps its own width.
+    final pill = find.byType(StatusPill).first;
+    expect(t.getSize(pill).width, lessThan(t.getSize(find.byType(ListView).first).width / 2));
+    expect(find.text('Stool 1, Stool 2, Swab 1, Swab 2'), findsOneWidget);
+
+    // Tubes grouped under one "Collected by", not the name on every row.
+    expect(find.text('Stool 1, Swab 1'), findsOneWidget);
+    expect(find.text('Collected by Rider A'), findsOneWidget);
+
+    await t.scrollUntilVisible(find.textContaining('Consent form — 1 page'), 200);
+    expect(find.text('Consent form — 1 page'), findsOneWidget);
+
+    await t.scrollUntilVisible(find.textContaining('Unverified:'), 200);
+    expect(find.textContaining('rider confirmed it'), findsOneWidget);
+    // The next stage is not bold: tapping it does nothing.
+    final submit = t.widget<Text>(find.text('Submit to lab'));
+    expect(submit.style!.fontWeight, isNot(FontWeight.w700));
+    expect(find.textContaining('Done at the lab'), findsOneWidget);
   });
 }

@@ -99,6 +99,24 @@ String specimenName(String kind) => switch (kind) {
       final k => k,
     };
 
+/// Specimen kinds in reading order -- stool, swab, sputum, other, each by
+/// number -- however the server listed them (C11: "Stool 2, Stool 1, …").
+List<String> sortedSpecimens(Iterable<String> kinds) =>
+    kinds.toList()..sort(compareSpecimens);
+
+int compareSpecimens(String a, String b) {
+  int group(String k) => k.startsWith('STOOL')
+      ? 0
+      : k.startsWith('SWAB')
+      ? 1
+      : k == 'SPUTUM'
+      ? 2
+      : 3;
+  int number(String k) => int.tryParse(k.split('_').last) ?? 0;
+  final g = group(a).compareTo(group(b));
+  return g != 0 ? g : number(a).compareTo(number(b));
+}
+
 /* ───────────────────────────── Code parsing ────────────────────────────── */
 
 /// `0001-ETBIC-MUM/TS1/2026` — serial number, city, tube, year.
