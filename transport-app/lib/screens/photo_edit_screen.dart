@@ -425,7 +425,7 @@ class _ToolButton extends StatelessWidget {
               const SizedBox(height: 6),
               Text(label,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: colour)),
+                  style: TextStyle(fontSize: 13, color: colour)),
             ],
           ),
         ),

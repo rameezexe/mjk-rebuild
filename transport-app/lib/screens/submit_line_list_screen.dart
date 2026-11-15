@@ -297,7 +297,7 @@ class _SampleCheckCard extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(sample.qrCode,
                 style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 13,
                     fontFamily: 'monospace',
                     color: AppColors.inkSoft)),
           ),

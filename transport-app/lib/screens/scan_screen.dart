@@ -837,7 +837,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     _scanned.first.serial,
                     style: const TextStyle(
                       color: AppColors.ink,
-                      fontSize: 12,
+                      fontSize: 13,
                       fontFamily: 'monospace',
                     ),
                   ),

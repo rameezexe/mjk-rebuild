@@ -424,6 +424,10 @@ one release (see `AGENTS.md`).
   board below the drawing area, so no stroke can cover it. The faint "Sign
   here" was already in since A6. Check on the phone.
 - [ ] **D7. Small text** — much of the app is 11–12 px. [phone]
+  **Fixed in code** (branch `app-ux-part-d`): 51 places raised to 13 px. Six
+  labels stay smaller (nav labels, status pill, section header and note,
+  thumbnail page badge, scanner kicker); `test/text_size_test.dart` keeps it
+  so. Check on the phone at large font for wrapping.
 - [ ] **D8. The signing clock redraws the whole form every second.** [code]
   `sample_form_screen.dart:167`.
 - [ ] **D9. Time formats differ** (`h:mm a` on the Today card, `HH:mm` on the

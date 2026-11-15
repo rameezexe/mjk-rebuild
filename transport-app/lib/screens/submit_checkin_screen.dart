@@ -244,7 +244,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                 subtitle: l.distanceM == null
                     ? null
                     : Text('${formatDistanceM(l.distanceM!)} away',
-                        style: const TextStyle(fontSize: 12)),
+                        style: const TextStyle(fontSize: 13)),
                 trailing: identical(l, _nearestLab)
                     ? const Icon(Icons.check, color: AppColors.accent)
                     : null,
@@ -338,7 +338,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                 subtitle: Text(
                     'The lab is found from your location. Get your location '
                     'first.',
-                    style: TextStyle(fontSize: 12)),
+                    style: TextStyle(fontSize: 13)),
               ),
             )
           else if (_labsError != null)
@@ -347,7 +347,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                 leading: const Icon(Icons.signal_cellular_connected_no_internet_0_bar,
                     color: AppColors.danger),
                 title: const Text('Labs not loaded'),
-                subtitle: Text(_labsError!, style: const TextStyle(fontSize: 12)),
+                subtitle: Text(_labsError!, style: const TextStyle(fontSize: 13)),
                 trailing: TextButton(
                     onPressed: () => _loadLabs(_fix!),
                     child: const Text('Retry')),
@@ -361,7 +361,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                 subtitle: Text(
                     'No IRL labs near you have a location set yet. '
                     'Ask an admin to add them.',
-                    style: TextStyle(fontSize: 12)),
+                    style: TextStyle(fontSize: 13)),
               ),
             )
           else
@@ -382,7 +382,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                       : inside
                           ? 'Within range · ${formatDistanceM(dist)} away'
                           : '${formatDistanceM(dist)} away — must be within ${submitGeofenceM.round()} m',
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: 13),
                 ),
                 // The lab is named once, on this card (C9); "Change" opens
                 // the list instead of a second box repeating the same name.
@@ -404,7 +404,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                   subtitle: Text(
                     'Your location could not confirm it, so this hand-over will '
                     'be marked as overridden.',
-                    style: TextStyle(fontSize: 12),
+                    style: TextStyle(fontSize: 13),
                   ),
                 ),
               )
@@ -478,7 +478,7 @@ class _FixCard extends StatelessWidget {
           ),
           title: Text('Finding you…'),
           subtitle: Text('Waiting for an accurate fix',
-              style: TextStyle(fontSize: 12)),
+              style: TextStyle(fontSize: 13)),
         ),
       );
     }
@@ -488,7 +488,7 @@ class _FixCard extends StatelessWidget {
           leading: const Icon(Icons.location_off_outlined, color: AppColors.danger),
           title: const Text('No location'),
           subtitle: Text(error ?? 'Turn on location and try again.',
-              style: const TextStyle(fontSize: 12)),
+              style: const TextStyle(fontSize: 13)),
           trailing: TextButton(onPressed: onRetry, child: const Text('Retry')),
         ),
       );
@@ -507,7 +507,7 @@ class _FixCard extends StatelessWidget {
           rough
               ? 'Rough — move outside for a better fix'
               : '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
-          style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+          style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
         ),
         trailing: IconButton(
           tooltip: 'Check again',

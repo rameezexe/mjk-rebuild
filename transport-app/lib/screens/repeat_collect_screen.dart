@@ -303,7 +303,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
                   Text(
                     e.key,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       color: AppColors.inkSoft,
                     ),
                   ),
@@ -442,7 +442,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
                 padding: EdgeInsets.only(bottom: 8),
                 child: Text(
                   'Signed for this visit.',
-                  style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                  style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
                 ),
               ),
               PageStrip(

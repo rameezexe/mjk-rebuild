@@ -115,7 +115,7 @@ Future<void> showUpdateDialog(BuildContext context, UpdateStatus status) async {
                 : 'A newer version of MJK Transport is available.'),
             const SizedBox(height: 8),
             Text('You have ${status.current} · latest is ${rel.latest}',
-                style: const TextStyle(fontSize: 12, color: AppColors.inkFaint)),
+                style: const TextStyle(fontSize: 13, color: AppColors.inkFaint)),
             if (rel.notes != null && rel.notes!.trim().isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(rel.notes!.trim(), style: const TextStyle(fontSize: 13)),

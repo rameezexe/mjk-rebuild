@@ -357,7 +357,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     const Text(
                       'New accounts need administrator approval before first sign in.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.inkFaint, fontSize: 12),
+                      style: TextStyle(color: AppColors.inkFaint, fontSize: 13),
                     ),
                   ],
                 ),

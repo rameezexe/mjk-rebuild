@@ -30,7 +30,7 @@ class PasswordChecklist extends StatelessWidget {
               Text(
                 rule.label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   color: met ? AppColors.ok : AppColors.inkSoft,
                   fontWeight: met ? FontWeight.w600 : FontWeight.w400,
                 ),

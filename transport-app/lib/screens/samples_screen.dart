@@ -185,7 +185,7 @@ class _SampleCard extends StatelessWidget {
                       Text(
                         s.qrCode,
                         style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             fontFamily: 'monospace',
                             color: AppColors.inkSoft),
                       ),
@@ -214,7 +214,7 @@ class _SampleCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 12, color: AppColors.inkSoft),
+                            fontSize: 13, color: AppColors.inkSoft),
                       ),
                     ],
                   ],

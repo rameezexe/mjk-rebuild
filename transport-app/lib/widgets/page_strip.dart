@@ -73,7 +73,7 @@ class _AddPageTile extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               'Page $page',
-              style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+              style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
             ),
           ],
         ),

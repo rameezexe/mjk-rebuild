@@ -94,7 +94,7 @@ class SignatureBoard extends StatelessWidget {
                   child: Text(
                     DateFormat('d MMM yyyy, h:mm:ss a').format(now),
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       color: Colors.white70,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),

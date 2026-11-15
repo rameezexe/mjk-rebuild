@@ -840,7 +840,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                         : '${widget.draft.labelCodes.length} '
                               '${widget.draft.labelCodes.length == 1 ? "tube" : "tubes"} '
                               'scanned',
-                    style: const TextStyle(fontSize: 12),
+                    style: const TextStyle(fontSize: 13),
                   ),
                 ),
               ),
@@ -1234,7 +1234,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
               const Text(
                 'Your entries are kept when you move between steps.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
               ),
             ],
           ),
@@ -1307,7 +1307,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                 Text(
                   entry.key,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     color: AppColors.inkSoft,
                   ),
                 ),
@@ -1476,7 +1476,7 @@ class _ScannedSpecimens extends StatelessWidget {
           names.length == 1
               ? 'From the tube you scanned.'
               : 'From the ${names.length} tubes you scanned.',
-          style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+          style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
         ),
       ],
     );

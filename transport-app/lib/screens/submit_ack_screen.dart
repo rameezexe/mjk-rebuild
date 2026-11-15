@@ -327,7 +327,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
               subtitle: Text(
                 '${widget.samples.length} sample'
                 '${widget.samples.length == 1 ? '' : 's'} being handed over',
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: 13),
               ),
             ),
           ),

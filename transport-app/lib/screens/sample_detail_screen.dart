@@ -447,14 +447,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                       SectionHeader(
                         'Progress',
                         trailing: s.currentRound > 1
-                            ? Text(
-                                '${s.currentRound} collections',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.inkFaint,
-                                ),
-                              )
+                            ? SectionNote('${s.currentRound} collections')
                             : null,
                       ),
                       // The trip in progress only. An earlier round's legs are
@@ -515,7 +508,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                           'Next step. Done at the lab, with '
                                           'the other samples you hand over.',
                                           style: TextStyle(
-                                              fontSize: 12,
+                                              fontSize: 13,
                                               color: AppColors.inkSoft),
                                         )
                                       : null)
@@ -531,12 +524,12 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                               if (leg.temperatureC != null)
                                                 '${leg.temperatureC}°C',
                                             ].join(' · '),
-                                            style: const TextStyle(fontSize: 12),
+                                            style: const TextStyle(fontSize: 13),
                                           ),
                                           if (leg.ackName != null)
                                             Text('Signed by ${leg.ackName}',
                                                 style: const TextStyle(
-                                                    fontSize: 11,
+                                                    fontSize: 13,
                                                     color: AppColors.inkFaint)),
                                           // What "Unverified" means (C11).
                                           if (leg.geofenceOverridden)
@@ -545,7 +538,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                                 'not confirm the place, so the '
                                                 'rider confirmed it.',
                                                 style: TextStyle(
-                                                    fontSize: 11,
+                                                    fontSize: 13,
                                                     color: AppColors.warn)),
                                           for (final what
                                               in leg.missingEvidence)
@@ -577,7 +570,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                             Text(
                                               'Record now',
                                               style: TextStyle(
-                                                fontSize: 12,
+                                                fontSize: 13,
                                                 fontWeight: FontWeight.w700,
                                                 color: AppColors.accent,
                                               ),
@@ -607,7 +600,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
           children: [
             Text(label,
                 style:
-                    const TextStyle(color: AppColors.inkFaint, fontSize: 12)),
+                    const TextStyle(color: AppColors.inkFaint, fontSize: 13)),
             const SizedBox(height: 2),
             Text(value ?? '—',
                 style: TextStyle(
@@ -676,7 +669,7 @@ class _AnotherTubeCard extends StatelessWidget {
                       Text(
                         'Still on the sheet: ${remaining.join(', ')}',
                         style: const TextStyle(
-                            fontSize: 12, color: AppColors.inkSoft),
+                            fontSize: 13, color: AppColors.inkSoft),
                       ),
                     ],
                   ),
@@ -722,7 +715,7 @@ class _DocumentTile extends StatelessWidget {
         title: Text(slot.label, style: const TextStyle(fontSize: 15)),
         subtitle: Text(
           attached ? 'Tap to view' : 'Not attached — tap to add',
-          style: const TextStyle(fontSize: 12, color: AppColors.inkFaint),
+          style: const TextStyle(fontSize: 13, color: AppColors.inkFaint),
         ),
         trailing: Icon(
           attached ? Icons.visibility_outlined : Icons.photo_camera_outlined,
@@ -784,7 +777,7 @@ class _AnnexureCard extends StatelessWidget {
             if (!attached) ...[
               const SizedBox(height: 4),
               const Text('Not attached',
-                  style: TextStyle(fontSize: 12, color: AppColors.inkFaint)),
+                  style: TextStyle(fontSize: 13, color: AppColors.inkFaint)),
             ],
             if (pages.isNotEmpty || legacyKey != null || canAdd) ...[
               const SizedBox(height: 10),
@@ -848,7 +841,7 @@ class _PagePill extends StatelessWidget {
             const SizedBox(width: 6),
             Text('Page $page',
                 style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.accent)),
           ],
@@ -882,7 +875,7 @@ class _MissingEvidence extends StatelessWidget {
             Expanded(
               child: Text(label,
                   style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: AppColors.warn)),
             ),

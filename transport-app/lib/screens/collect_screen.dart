@@ -619,7 +619,7 @@ class _CollectScreenState extends State<CollectScreen>
                       : '${widget.labelCodes.length} '
                             '${widget.labelCodes.length == 1 ? "tube" : "tubes"} '
                             'scanned',
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: 13),
                 ),
               ),
             ),
@@ -711,7 +711,7 @@ class _CollectScreenState extends State<CollectScreen>
                         for (final s in _suggestions)
                           ActionChip(
                             label: Text('${s.name}  ·  ${s.distanceM} m'),
-                            labelStyle: const TextStyle(fontSize: 12),
+                            labelStyle: const TextStyle(fontSize: 13),
                             onPressed: () =>
                                 setState(() => _pickupName.text = s.name),
                           ),
@@ -850,7 +850,7 @@ class _RepeatBanner extends StatelessWidget {
                     ? 'This collection was never recorded'
                     : 'Another collection for a patient already on file',
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: AppColors.inkSoft,
                 ),
@@ -918,7 +918,7 @@ class _FixCard extends StatelessWidget {
           title: Text('Finding you…'),
           subtitle: Text(
             'Waiting for an accurate fix',
-            style: TextStyle(fontSize: 12),
+            style: TextStyle(fontSize: 13),
           ),
         ),
       );
@@ -934,7 +934,7 @@ class _FixCard extends StatelessWidget {
           title: const Text('No location'),
           subtitle: Text(
             error ?? 'Turn on location and try again.',
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: 13),
           ),
           trailing: TextButton(onPressed: onRetry, child: const Text('Retry')),
         ),
@@ -959,7 +959,7 @@ class _FixCard extends StatelessWidget {
           rough
               ? 'Rough — move outside for a better fix'
               : '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
-          style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+          style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
         ),
         trailing: IconButton(
           tooltip: 'Check again',

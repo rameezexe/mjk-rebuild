@@ -92,7 +92,7 @@ class _SignatureCaptureScreenState extends State<SignatureCaptureScreen> {
                       child: Text(
                         DateFormat('d MMM yyyy, h:mm a').format(_openedAt),
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           color: Colors.white70,
                         ),
                       ),

@@ -503,7 +503,7 @@ class PhotoTile extends StatelessWidget {
         title: Text(label, style: const TextStyle(fontSize: 14)),
         subtitle: hint == null
             ? null
-            : Text(hint!, style: const TextStyle(fontSize: 11)),
+            : Text(hint!, style: const TextStyle(fontSize: 13)),
         trailing: done
             ? TextButton(onPressed: onTap, child: const Text('Retake'))
             : const Icon(Icons.chevron_right, color: AppColors.inkFaint),

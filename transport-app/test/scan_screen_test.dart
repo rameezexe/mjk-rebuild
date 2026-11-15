@@ -152,6 +152,10 @@ void main() {
 
   /// Types [code] into "Enter code manually", as a scan would deliver it.
   Future<void> enter(WidgetTester t, String code) async {
+    // The panel scrolls; on the short test screen the button can sit under
+    // the pinned Continue bar until it is scrolled up, as a rider would.
+    await t.ensureVisible(find.text('Enter code manually'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Enter code manually'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), code);

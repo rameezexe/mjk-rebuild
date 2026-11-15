@@ -527,7 +527,7 @@ class _PendingRow extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 12, color: AppColors.inkSoft),
+                              fontSize: 13, color: AppColors.inkSoft),
                         ),
                       ],
                     ],
@@ -587,7 +587,7 @@ class _TodayCard extends StatelessWidget {
                   Text(
                     span,
                     style: const TextStyle(
-                        fontSize: 12, color: AppColors.inkSoft),
+                        fontSize: 13, color: AppColors.inkSoft),
                   ),
                 ],
               ),
@@ -621,7 +621,7 @@ class _Stat extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+            style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
           ),
         ],
       ),
@@ -706,7 +706,7 @@ class _ActionBox extends StatelessWidget {
                   Text(
                     detail,
                     style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: 13,
                       height: 1.25,
                       color: AppColors.inkSoft,
                     ),
@@ -928,7 +928,7 @@ class _ResumeCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             '${snapshot.draft.qrCode} · started ${DateFormat('d MMM, HH:mm').format(snapshot.startedAt)}',
-            style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
           ),
           const SizedBox(height: 12),
           Row(

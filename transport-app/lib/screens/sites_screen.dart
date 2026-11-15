@@ -192,7 +192,7 @@ class _SitesScreenState extends State<SitesScreen> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 12, color: AppColors.inkSoft),
+                                  fontSize: 13, color: AppColors.inkSoft),
                             ),
                           ),
                           trailing: Column(
