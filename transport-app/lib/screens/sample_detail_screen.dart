@@ -432,14 +432,19 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                           ),
                         )
                       else
+                        // An older sample's single image opens to view, never
+                        // the camera: a stray tap used to start a "replacement"
+                        // that the server files as a new page, after which the
+                        // app showed only that page and the original vanished
+                        // from view (A7). With no form at all, there is
+                        // nothing to lose, so a tap still adds one.
                         _DocumentTile(
                           slot: PhotoSlot.form,
                           attached: s.formPhotoKey != null,
                           busy: _uploading == PhotoSlot.form,
-                          onTap: () => _attach(PhotoSlot.form),
-                          onView: s.formPhotoKey != null
+                          onTap: s.formPhotoKey != null
                               ? () => _viewPhoto(s.formPhotoKey!)
-                              : null,
+                              : () => _attach(PhotoSlot.form),
                         ),
 
                       const SizedBox(height: 22),
@@ -649,22 +654,20 @@ class _AnotherTubeCard extends StatelessWidget {
       );
 }
 
-/// A sample-level document: photographed once, replaceable if it came out
-/// unreadable.
+/// A sample-level document: tap to view it when attached, to photograph it
+/// when not.
 class _DocumentTile extends StatelessWidget {
   const _DocumentTile({
     required this.slot,
     required this.attached,
     required this.busy,
     required this.onTap,
-    this.onView,
   });
 
   final PhotoSlot slot;
   final bool attached;
   final bool busy;
   final VoidCallback onTap;
-  final VoidCallback? onView;
 
   @override
   Widget build(BuildContext context) {
@@ -683,17 +686,13 @@ class _DocumentTile extends StatelessWidget {
               ),
         title: Text(slot.label, style: const TextStyle(fontSize: 15)),
         subtitle: Text(
-          attached ? 'Tap to replace' : 'Not attached',
+          attached ? 'Tap to view' : 'Not attached — tap to add',
           style: const TextStyle(fontSize: 12, color: AppColors.inkFaint),
         ),
-        trailing: onView != null
-            ? IconButton(
-                icon: const Icon(Icons.visibility_outlined,
-                    color: AppColors.accent),
-                tooltip: 'View',
-                onPressed: onView,
-              )
-            : null,
+        trailing: Icon(
+          attached ? Icons.visibility_outlined : Icons.photo_camera_outlined,
+          color: AppColors.accent,
+        ),
       ),
     );
   }

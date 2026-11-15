@@ -84,6 +84,11 @@ one release (see `AGENTS.md`).
 - [ ] **A7. Consent form can be replaced by one stray tap.** [code] On the
   sample record, tapping the tile opens the camera and overwrites with no
   confirmation. `sample_detail_screen.dart:673` (`_DocumentTile`).
+  **Corrected 15 Nov:** nothing is overwritten — the server only ever appends
+  form pages. The tile shows only on samples with no pages; on an older sample
+  with a single image, a stray tap added a page and the app then hid the old
+  image. **Fixed in code** (branch `app-ux-part-a`): an attached form opens to
+  view; only a missing one opens the camera.
 
 - [ ] **A8. After "Collect it", the tube just scanned is not in the list.**
   [phone] It has to be scanned a second time.
