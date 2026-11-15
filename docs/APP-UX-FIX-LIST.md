@@ -333,7 +333,7 @@ one release (see `AGENTS.md`).
   - "Unverified" appears with no explanation.
   - Specimens listed out of order ("Stool 2, Stool 1, Stool 3, Swab 2…").
   - "Tubes collected" repeats the rider's name on every row.
-  - Fixed 130 px label column will clip at large font and in Tamil (`:583`).
+  - Fixed 130 px label column will clip at large font (`:583`).
   **Fixed in code** (branch `app-ux-part-c`): "1 page"/"2 pages"; the status
   pill keeps its own width; "Submit to lab" is bold only when tapping does
   something, and says "Next step. Done at the lab…"; an unverified leg says
@@ -426,45 +426,21 @@ one release (see `AGENTS.md`).
 
 ---
 
-## Tamil (plan, not started)
-
-The app has no translation setup: every string is hard-coded English.
-
-1. Finish the wording fixes above first, so text that is about to change is not
-   translated.
-2. Move all strings into translation files (Flutter `gen-l10n`, English +
-   Tamil). No visible change; existing tests stay on English.
-3. Language switch (தமிழ் / English) on sign-in and in the home menu,
-   remembered on the phone. Not by city: handsets are shared and Mumbai stays
-   English.
-4. Agree a glossary before translating. Keep QR, tube, lab, swab, annexure,
-   Nikshay ID as riders say them; serials and sticker codes stay in English.
-5. Draft the Tamil, then review by a Chennai Tamil speaker (English | Tamil |
-   screen sheet).
-6. Layout pass: bundle Noto Sans Tamil (DM Sans and Manrope have no Tamil
-   letters); Tamil runs longer and taller, so side-by-side buttons, home boxes,
-   spaced-capital headers and tight line heights need adjusting; test at large
-   font.
-7. Stay in English for now: the photo stamp, the admin panel, and the server's
-   error messages (128 thrown errors in `api/src`). Translating those needs
-   stable error codes and an API deploy — phase 2.
-
-Open question for the NGO: should patient names be typed in English only?
-Tamil-script names would flow into the admin panel and PDFs.
-
 ## Tutorial (plan, after release)
 
-- In-app "How it works" guide: 6–8 cards with real screenshots, Tamil and
-  English, shown on first sign-in and reachable from the menu.
-- Short Tamil screen-recording videos and a one-page PDF for WhatsApp.
+- In-app "How it works" guide: 6–8 cards with real screenshots, shown on
+  first sign-in and reachable from the menu.
+- Short screen-recording videos and a one-page PDF for WhatsApp.
 - No practice mode for now: the app talks to the live system and training
   entries would pollute real data.
 
 ## Release (decided by the owner, 15 Nov 2026)
 
-One bundled release: the stepped form, the fixes above and Tamil ship together.
-No APK is built or released until Tamil is in, so the Tamil review by a Chennai
-speaker gates the release. The tutorial follows after the release.
+One bundled release: the stepped form and the fixes above ship together. The
+tutorial follows after the release.
+
+Tamil was cancelled by the owner on 15 Nov 2026: the app stays English only,
+and the release no longer waits on a translation.
 
 ## Test data left on the live system by the walkthrough
 

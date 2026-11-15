@@ -95,7 +95,7 @@ updated again.
   but unreleased, and which line numbers have moved since they were taken.
 - **`docs/APP-UX-FIX-LIST.md`** — courier-app UX findings from the 15 Nov 2026
   code review and on-phone walkthrough, as a tick-off checklist ordered by risk,
-  plus the Tamil and tutorial plans.
+  plus the tutorial plan.
 - `docs/qr-label-series.md` — design of the NGO ETBIC label series, and the
   questions still open with the NGO.
 - `deploy/README.md` — original provisioning runbook. Written pre-launch, so

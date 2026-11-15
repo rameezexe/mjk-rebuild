@@ -599,7 +599,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
   }
 
   /// Label above value, not in a fixed 130 px column that clipped at a
-  /// large font and will in Tamil (C11).
+  /// large font (C11).
   Widget _row(String label, String? value) => SizedBox(
         width: double.infinity,
         child: Column(
