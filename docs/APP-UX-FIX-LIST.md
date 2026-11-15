@@ -208,6 +208,13 @@ one release (see `AGENTS.md`).
 - [ ] **B9. Offline scan of a TST label was refused** ("This label cannot be
   checked offline yet"). [phone] Not shown whether real city labels work
   offline; test with a Mumbai or Chennai label after a sync.
+  **Cause found, no code change** (15 Nov): the app keeps offline label lists
+  only for the real series (MUM, DEL, CHN — `core/qr_label.dart:178`),
+  refreshed whenever home loads with signal. TST is a test series and is
+  deliberately not synced, so an offline TST scan is refused as designed.
+  Not added: that list also names the form's city, so TST would appear as a
+  programme city. Still to check on the phone: a real city label scanned
+  offline after home has loaded once with signal.
 
 ## Part C — flow and layout
 
