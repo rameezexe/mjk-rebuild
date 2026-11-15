@@ -436,6 +436,10 @@ one release (see `AGENTS.md`).
   else depended on that rebuild (missing-item checks run on tap).
 - [ ] **D9. Time formats differ** (`h:mm a` on the Today card, `HH:mm` on the
   resume card and record). [code]
+  **Fixed in code** (branch `app-ux-part-d`): owner chose 12-hour, lowercase
+  — "3:45 pm". Every date and time goes through `core/time_format.dart`
+  (Today card, resume card, lists, sample record, signature pad, photo and
+  signature stamps); a test refuses a `DateFormat` anywhere else.
 
 ## Checked and fine
 

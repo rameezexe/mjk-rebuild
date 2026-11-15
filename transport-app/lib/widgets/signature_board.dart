@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:signature/signature.dart';
 
 import '../theme.dart';
+import '../core/time_format.dart';
 
 /// Black pad, white ink, with the live date and time on it.
 ///
@@ -165,7 +165,7 @@ class _StampState extends State<_Stamp> {
 
   @override
   Widget build(BuildContext context) => Text(
-    DateFormat('d MMM yyyy, h:mm:ss a').format(widget.fixed ?? DateTime.now()),
+    fullDateTimeSeconds(widget.fixed ?? DateTime.now()),
     style: const TextStyle(
       fontSize: 13,
       color: Colors.white70,

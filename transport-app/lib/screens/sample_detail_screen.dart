@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -14,6 +13,7 @@ import '../widgets/saved_data.dart';
 import 'collect_screen.dart';
 import 'scan_screen.dart';
 import 'signature_capture_screen.dart';
+import '../core/time_format.dart';
 
 /// One run: what has been done, and the next stage to record.
 class SampleDetailScreen extends StatefulWidget {
@@ -259,7 +259,6 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
   Widget build(BuildContext context) {
     final s = _sample;
     final next = s?.nextStage;
-    final fmt = DateFormat('d MMM, HH:mm');
 
     return Scaffold(
       appBar: AppBar(title: Text(s?.qrCode ?? 'Sample')),
@@ -520,7 +519,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                         children: [
                                           Text(
                                             [
-                                              fmt.format(leg.occurredAt),
+                                              dayAndTime(leg.occurredAt),
                                               if (leg.temperatureC != null)
                                                 '${leg.temperatureC}°C',
                                             ].join(' · '),

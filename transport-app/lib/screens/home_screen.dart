@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -22,6 +21,7 @@ import 'samples_screen.dart';
 import 'submit_checkin_screen.dart';
 import 'scan_screen.dart';
 import 'sites_screen.dart';
+import '../core/time_format.dart';
 
 /// Tells the home screen when it is back on top, however the rider got there.
 ///
@@ -557,11 +557,10 @@ class _TodayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fmt = DateFormat('h:mm a');
     final span = [
-      if (run.firstAt != null) fmt.format(run.firstAt!),
+      if (run.firstAt != null) clockTime(run.firstAt!),
       if (run.lastAt != null && run.lastAt != run.firstAt)
-        fmt.format(run.lastAt!),
+        clockTime(run.lastAt!),
     ].join(' — ');
 
     return Card(
@@ -927,7 +926,7 @@ class _ResumeCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '${snapshot.draft.qrCode} · started ${DateFormat('d MMM, HH:mm').format(snapshot.startedAt)}',
+            '${snapshot.draft.qrCode} · started ${dayAndTime(snapshot.startedAt)}',
             style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
           ),
           const SizedBox(height: 12),

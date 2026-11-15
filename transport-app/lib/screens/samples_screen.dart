@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -9,6 +8,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/saved_data.dart';
 import 'sample_detail_screen.dart';
+import '../core/time_format.dart';
 
 /// Runs filtered by queue status — the list behind each home-screen tile.
 class SamplesScreen extends StatefulWidget {
@@ -197,7 +197,7 @@ class _SampleCard extends StatelessWidget {
                       children: [
                         if (when != null)
                           StatusPill(
-                            DateFormat('d MMM, HH:mm').format(when),
+                            dayAndTime(when),
                             icon: Icons.schedule,
                           ),
                         if (tubes > 0)

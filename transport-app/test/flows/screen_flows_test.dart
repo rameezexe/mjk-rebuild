@@ -17,13 +17,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:intl/intl.dart';
 import 'package:mjk_transport/core/api_client.dart';
 import 'package:mjk_transport/core/auth.dart';
 import 'package:mjk_transport/core/location.dart';
 import 'package:mjk_transport/core/models.dart';
 import 'package:mjk_transport/core/submit_draft.dart';
 import 'package:mjk_transport/core/update_check.dart';
+import 'package:mjk_transport/core/time_format.dart';
 import 'package:mjk_transport/screens/auth_screens.dart';
 import 'package:mjk_transport/screens/otp_screens.dart';
 import 'package:mjk_transport/screens/sample_detail_screen.dart';
@@ -842,7 +842,7 @@ void main() {
     expect(find.text('0003-ETBIC-MUM/2026'), findsOneWidget);
     expect(find.text('2 tubes'), findsOneWidget);
     final leg = (jsonDecode(s3)['legs'] as List).first['occurredAt'] as String;
-    expect(find.text(DateFormat('d MMM, HH:mm').format(DateTime.parse(leg).toLocal())), findsOneWidget);
+    expect(find.text(dayAndTime(DateTime.parse(leg).toLocal())), findsOneWidget);
   });
 
   testWidgets('C13: sites are shown one city at a time, remembered', (t) async {
