@@ -440,6 +440,11 @@ one release (see `AGENTS.md`).
   — "3:45 pm". Every date and time goes through `core/time_format.dart`
   (Today card, resume card, lists, sample record, signature pad, photo and
   signature stamps); a test refuses a `DateFormat` anywhere else.
+  Phone check (preview.11): right everywhere. "pm" wrapped onto its own line
+  on the resume card at large font, so am/pm now joins the time with a
+  non-breaking space (plain space only in photo pixels). Same check: the box
+  photo hint wrapped to five lines beside Retake, so it now shows only until
+  the photo is taken.
 
 ## Checked and fine
 

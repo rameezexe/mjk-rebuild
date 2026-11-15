@@ -501,7 +501,10 @@ class PhotoTile extends StatelessWidget {
                 color: done ? AppColors.ok : AppColors.accent,
               ),
         title: Text(label, style: const TextStyle(fontSize: 14)),
-        subtitle: hint == null
+        // The hint says what the photo will carry; once it is taken the row
+        // only needs its label and Retake. At a large font the hint wrapped
+        // to five lines beside Retake.
+        subtitle: hint == null || done
             ? null
             : Text(hint!, style: const TextStyle(fontSize: 13)),
         trailing: done

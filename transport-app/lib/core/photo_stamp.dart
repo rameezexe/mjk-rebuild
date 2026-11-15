@@ -33,7 +33,7 @@ class PhotoStamp {
       if (decoded == null) return bytes;
 
       final lines = <String>[
-        fullDateTime(at),
+        stampDateTime(at),
         if (latitude != null && longitude != null)
           '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}'
               '${accuracyM != null ? '  ±${accuracyM.round()} m' : ''}',

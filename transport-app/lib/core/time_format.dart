@@ -19,6 +19,14 @@ String fullDateTime(DateTime t) =>
 String fullDateTimeSeconds(DateTime t) =>
     _lower(DateFormat('d MMM yyyy, h:mm:ss a').format(t));
 
-/// Lowercases only the trailing AM/PM, never a month name.
-String _lower(String s) =>
-    s.replaceFirstMapped(RegExp(r'(AM|PM)$'), (m) => m[1]!.toLowerCase());
+/// `15 Nov 2026, 3:45 pm` with a plain space, for text drawn into a photo's
+/// pixels: the bitmap font there may have no non-breaking space.
+String stampDateTime(DateTime t) => fullDateTime(t).replaceAll('\u00a0', ' ');
+
+/// Lowercases only the trailing AM/PM, never a month name, and joins it to
+/// the time with a non-breaking space so "pm" never wraps onto a line of its
+/// own (it did on the resume card at a large font).
+String _lower(String s) => s.replaceFirstMapped(
+  RegExp(r' (AM|PM)$'),
+  (m) => '\u00a0${m[1]!.toLowerCase()}',
+);

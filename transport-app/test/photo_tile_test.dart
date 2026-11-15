@@ -52,4 +52,24 @@ void main() {
     expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
     expect(find.byType(Image), findsNothing);
   });
+
+  testWidgets('the hint shows until the photo is taken', (t) async {
+    Future<void> pump(bool done) => t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PhotoTile(
+            label: 'Photo',
+            hint: 'Date, time and position are stamped onto the photo.',
+            done: done,
+            photo: done ? png : null,
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+    await pump(false);
+    expect(find.textContaining('stamped onto'), findsOneWidget);
+    await pump(true);
+    expect(find.textContaining('stamped onto'), findsNothing);
+  });
 }
