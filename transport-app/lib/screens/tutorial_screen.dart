@@ -57,9 +57,9 @@ const tutorialCards = [
   ),
   TutorialCard(
     'Good to know',
-    'Finish later keeps your work on this phone. No signal? Keep going — it '
-        'is sent when you are back online. "In my bag" shows what you still '
-        'carry.',
+    'Finish later keeps your work on this phone. No signal? You can still '
+        'scan and fill everything in — tap Save again once you have signal. '
+        '"In my bag" shows what you still carry.',
     'assets/tutorial/8-bag.webp',
   ),
 ];
