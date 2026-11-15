@@ -760,4 +760,35 @@ void main() {
     expect(find.text('optional'), findsOneWidget);
     expect(find.textContaining('ransport box'), findsNothing);
   });
+
+  testWidgets('C10: one tap on the patient ticks every tube, again unticks', (t) async {
+    final api = ApiClient(client: MockClient((r) async =>
+        http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 1}), 200)));
+    await t.pumpWidget(host(api, SubmitLineListScreen(draft: SubmitDraft(
+        lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+        fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 10, capturedAt: DateTime.now(), isMocked: false)))));
+    await t.pumpAndSettle();
+    bool? tube(String name) =>
+        t.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, name)).value;
+
+    await t.tap(find.text('Test Child'));
+    await t.pump();
+    expect(tube('Stool 1'), isTrue);
+    expect(tube('Swab 1'), isTrue);
+    expect(find.text('Hand over — 1 of 1'), findsOneWidget);
+
+    // Part-ticked shows as part-filled; a tap then ticks the rest.
+    await t.tap(find.text('Swab 1'));
+    await t.pump();
+    final patientBox = find.descendant(of: find.widgetWithText(ListTile, 'Test Child'), matching: find.byType(Checkbox));
+    expect(t.widget<Checkbox>(patientBox).value, isNull);
+    await t.tap(find.text('Test Child'));
+    await t.pump();
+    expect(tube('Swab 1'), isTrue);
+
+    await t.tap(find.text('Test Child'));
+    await t.pump();
+    expect(tube('Stool 1'), isFalse);
+    expect(tube('Swab 1'), isFalse);
+  });
 }

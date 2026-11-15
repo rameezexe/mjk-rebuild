@@ -320,6 +320,11 @@ one release (see `AGENTS.md`).
 
 - [ ] **C10. Hand-over list makes riders tick every tube** although a patient
   is all-or-nothing. One tap on the patient could tick all their tubes. [phone]
+  **Fixed in code** (branch `app-ux-part-c`): the patient row is a checkbox:
+  one tap ticks every tube, another unticks them all; part-ticked shows
+  part-filled. Tube rows stay for checking. A patient with no tubes listed has
+  only the patient row (the separate "Hand over" box is gone). Step hint: "Tap
+  a patient to tick all their tubes". Test: C10 in `screen_flows_test.dart`.
 
 - [ ] **C11. Sample record page.** [phone]
   - "Consent form — 1 pages" (`sample_detail_screen.dart:410`).

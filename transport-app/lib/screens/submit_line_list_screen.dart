@@ -83,13 +83,23 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
 
   int get _fullyTickedCount => _samples.where(_isSampleDone).length;
 
+  Set<String> _allOf(Sample s) => s.currentSpecimenKinds.isEmpty
+      ? {'__none__'}
+      : Set.of(s.currentSpecimenKinds);
+
   void _markAll() {
     setState(() {
       for (final s in _samples) {
-        _ticked[s.id] = s.currentSpecimenKinds.isEmpty
-            ? {'__none__'}
-            : Set.of(s.currentSpecimenKinds);
+        _ticked[s.id] = _allOf(s);
       }
+    });
+  }
+
+  /// A patient is handed over whole, so one tap on the patient ticks every
+  /// tube, or unticks them all if they were all ticked (C10).
+  void _togglePatient(Sample s) {
+    setState(() {
+      _ticked[s.id] = _isSampleDone(s) ? <String>{} : _allOf(s);
     });
   }
 
@@ -213,8 +223,8 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
                               current: 1,
                               labels: handOverStepLabels,
                               title: 'Tubes to hand over',
-                              subtitle: "Tick each patient's tubes that you "
-                                  'are handing over now.',
+                              subtitle: 'Tap a patient to tick all their '
+                                  'tubes for this hand-over.',
                             );
                           }
                           i -= 1;
@@ -232,6 +242,7 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
                           return _SampleCheckCard(
                             sample: s,
                             ticked: _ticked[s.id] ?? {},
+                            onTogglePatient: () => _togglePatient(s),
                             onToggle: (key, on) => setState(() {
                               on
                                   ? _ticked[s.id]!.add(key)
@@ -250,11 +261,13 @@ class _SampleCheckCard extends StatelessWidget {
     required this.sample,
     required this.ticked,
     required this.onToggle,
+    required this.onTogglePatient,
   });
 
   final Sample sample;
   final Set<String> ticked;
   final void Function(String key, bool on) onToggle;
+  final VoidCallback onTogglePatient;
 
 
   bool get _allDone => sample.currentSpecimenKinds.isEmpty
@@ -271,10 +284,14 @@ class _SampleCheckCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // The patient row ticks or unticks every tube at once (C10); the
+          // box is part-filled while only some are ticked.
           ListTile(
-            leading: Icon(
-              _allDone ? Icons.check_circle : Icons.pending_outlined,
-              color: _allDone ? AppColors.ok : AppColors.inkFaint,
+            onTap: onTogglePatient,
+            leading: Checkbox(
+              tristate: true,
+              value: _allDone ? true : (ticked.isEmpty ? false : null),
+              onChanged: (_) => onTogglePatient(),
             ),
             title: Text(name,
                 style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -284,15 +301,8 @@ class _SampleCheckCard extends StatelessWidget {
                     fontFamily: 'monospace',
                     color: AppColors.inkSoft)),
           ),
-          if (sample.currentSpecimenKinds.isEmpty)
-            CheckboxListTile(
-              dense: true,
-              value: ticked.contains('__none__'),
-              onChanged: (on) => onToggle('__none__', on ?? false),
-              title: const Text('Hand over',
-                  style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
-            )
-          else
+          // No tubes listed: the patient row above is the only box needed.
+          if (sample.currentSpecimenKinds.isNotEmpty)
             for (final key in sample.currentSpecimenKinds)
               CheckboxListTile(
                 dense: true,
