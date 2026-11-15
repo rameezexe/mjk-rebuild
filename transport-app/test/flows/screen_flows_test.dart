@@ -204,7 +204,8 @@ void main() {
       expect(t.widget<FilledButton>(cont).onPressed, isNull);
       await t.tap(find.text('I am at the lab — record anyway'));
       await t.pumpAndSettle();
-      expect(find.textContaining('900 m from Bandra IRL'), findsOneWidget);
+      expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('900 m from Bandra IRL')),
+          findsOneWidget);
       await t.tap(find.widgetWithText(FilledButton, 'I am at the lab'));
       await t.pumpAndSettle();
       expect(find.text('Recording as at the lab'), findsOneWidget);
@@ -226,6 +227,47 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('I am at the lab — record anyway'), findsNothing);
       expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed, isNotNull);
+    });
+  });
+
+  group('B1: check-in without signal says why', () {
+    testWidgets('no GPS fix: plain words, no "ask an admin", reason above Continue', (t) async {
+      final api = ApiClient(client: MockClient((r) async => http.Response('[]', 200)));
+      await t.pumpWidget(host(api, const SubmitCheckinScreen(), gps: NoFixLocation(api)));
+      await t.pumpAndSettle();
+      expect(find.textContaining('TimeoutException'), findsNothing);
+      expect(find.textContaining('Could not find your location'), findsOneWidget);
+      expect(find.textContaining('Ask an admin'), findsNothing);
+      expect(find.text('Waiting for your location'), findsOneWidget);
+      expect(find.text('Your location is needed. Tap Retry.'), findsOneWidget);
+      expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed, isNull);
+    });
+
+    testWidgets('lab list fails offline: says so, and Retry loads it', (t) async {
+      var offline = true;
+      final api = ApiClient(client: MockClient((r) async {
+        if (offline) throw const SocketException('no signal');
+        return http.Response(jsonEncode([{'id': 1, 'name': 'Bandra IRL', 'city': 'Mumbai', 'distanceM': 120}]), 200);
+      }));
+      await t.pumpWidget(host(api, const SubmitCheckinScreen()));
+      await t.pumpAndSettle();
+      expect(find.text('Labs not loaded'), findsOneWidget);
+      expect(find.textContaining('Check your signal'), findsOneWidget);
+      expect(find.textContaining('Ask an admin'), findsNothing);
+      expect(find.text('The labs could not be loaded. Tap Retry.'), findsOneWidget);
+      offline = false;
+      await t.tap(find.descendant(of: find.ancestor(of: find.text('Labs not loaded'), matching: find.byType(ListTile)),
+          matching: find.text('Retry')));
+      await t.pumpAndSettle();
+      expect(find.text('Bandra IRL'), findsOneWidget);
+      expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed, isNotNull);
+    });
+
+    testWidgets('server answers with no located labs: "ask an admin" is right', (t) async {
+      final api = ApiClient(client: MockClient((r) async => http.Response('[]', 200)));
+      await t.pumpWidget(host(api, const SubmitCheckinScreen()));
+      await t.pumpAndSettle();
+      expect(find.text('No labs with a location'), findsOneWidget);
     });
   });
 

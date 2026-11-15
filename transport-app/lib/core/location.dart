@@ -66,6 +66,17 @@ class LocationDenied implements Exception {
   String toString() => message;
 }
 
+/// What to tell the rider when [LocationService.currentFix] fails, in place of
+/// the raw exception ("TimeoutException: No location fix within 25s").
+String describeLocationError(Object e) {
+  if (e is LocationDenied) return e.message;
+  if (e is TimeoutException) {
+    return 'Could not find your location. Move outside or near a window, '
+        'then tap Retry.';
+  }
+  return 'Could not get your location. Tap Retry.';
+}
+
 /// Live device location, plus the background ping stream that evidences a run.
 ///
 /// Nothing here decides whether a courier is "at" a site — that judgement is the

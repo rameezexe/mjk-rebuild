@@ -248,7 +248,7 @@ class _CollectScreenState extends State<CollectScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _fixError = 'Could not get your location. $e';
+        _fixError = describeLocationError(e);
         _locating = false;
       });
     }

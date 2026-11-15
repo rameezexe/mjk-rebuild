@@ -32,6 +32,13 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
   IrlLab? _nearestLab;
   String? _city;
 
+  /// The lab list is being fetched for the current fix.
+  bool _labsLoading = false;
+
+  /// The lab list could not be fetched (no signal, server error). Kept apart
+  /// from an empty answer, which is the only case where "ask an admin" is true.
+  String? _labsError;
+
   /// The rider has said they are at the lab although the fix puts them outside
   /// the radius. Indoors at a lab is exactly where GPS degrades, so a poor fix
   /// must not be a dead end; the leg records the override and the admin panel
@@ -61,6 +68,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
       _fixError = null;
       _nearestLab = null;
       _city = null;
+      _labsError = null;
       _overrideTaken = false;
     });
     try {
@@ -74,13 +82,17 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _fixError = e.toString();
+        _fixError = describeLocationError(e);
         _locating = false;
       });
     }
   }
 
   Future<void> _loadLabs(Fix fix) async {
+    setState(() {
+      _labsLoading = true;
+      _labsError = null;
+    });
     try {
       final api = context.read<ApiClient>();
       final list = await api.get('/transport/irl-labs', query: {
@@ -98,6 +110,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
         ..sort((a, b) => a.distanceM!.compareTo(b.distanceM!));
       if (located.isEmpty) {
         setState(() {
+          _labsLoading = false;
           _city = null;
           _labs = [];
           _nearestLab = null;
@@ -106,12 +119,19 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
       }
       final nearest = located.first;
       setState(() {
+        _labsLoading = false;
         _city = nearest.city;
         _labs = located.where((l) => l.city == nearest.city).toList();
         _nearestLab = nearest;
       });
-    } on ApiException {
-      // Non-fatal — rider picks manually.
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _labsLoading = false;
+        _labsError = e.statusCode == 0
+            ? 'Could not load the labs. Check your signal, then tap Retry.'
+            : 'Could not load the labs. Tap Retry.';
+      });
     }
   }
 
@@ -168,7 +188,9 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
 
   String? get _blocker {
     if (_locating) return 'Getting your location…';
-    if (_fix == null) return 'Location required. Tap Retry.';
+    if (_fix == null) return 'Your location is needed. Tap Retry.';
+    if (_labsLoading) return 'Loading the labs…';
+    if (_labsError != null) return 'The labs could not be loaded. Tap Retry.';
     if (_nearestLab == null) {
       return 'No labs with a set location are available. Ask an admin to add '
           'the lab locations.';
@@ -213,11 +235,9 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
   }
 
   void _continue() {
-    final blocker = _blocker;
-    if (blocker != null) {
-      showErrorDialog(context, blocker);
-      return;
-    }
+    // Continue is disabled while there is a blocker, and the reason is shown
+    // above it; this only guards against a tap racing a state change.
+    if (_blocker != null) return;
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => SubmitLineListScreen(
         draft: SubmitDraft(
@@ -237,15 +257,32 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
     final dist = lab?.distanceM;
     final hasCoords = dist != null;
     final inside = hasCoords && dist <= submitGeofenceM;
+    final blocker = _blocker;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Submit to lab')),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: FilledButton(
-            onPressed: _blocker == null ? _continue : null,
-            child: const Text('Continue'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Why Continue is grey. Without this the rider sees a dead button
+              // and no reason.
+              if (blocker != null) ...[
+                Text(
+                  blocker,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
+                ),
+                const SizedBox(height: 8),
+              ],
+              FilledButton(
+                onPressed: blocker == null ? _continue : null,
+                child: const Text('Continue'),
+              ),
+            ],
           ),
         ),
       ),
@@ -257,7 +294,32 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
 
           const SizedBox(height: 22),
           SectionHeader(_city == null ? 'Lab' : 'Lab · $_city'),
-          if (lab == null && !_locating)
+          if (_locating || _labsLoading)
+            const SizedBox.shrink()
+          else if (_fix == null)
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.science_outlined, color: AppColors.inkSoft),
+                title: Text('Waiting for your location'),
+                subtitle: Text(
+                    'The lab is found from your location. Get your location '
+                    'first.',
+                    style: TextStyle(fontSize: 12)),
+              ),
+            )
+          else if (_labsError != null)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.signal_cellular_connected_no_internet_0_bar,
+                    color: AppColors.danger),
+                title: const Text('Labs not loaded'),
+                subtitle: Text(_labsError!, style: const TextStyle(fontSize: 12)),
+                trailing: TextButton(
+                    onPressed: () => _loadLabs(_fix!),
+                    child: const Text('Retry')),
+              ),
+            )
+          else if (lab == null)
             const Card(
               child: ListTile(
                 leading: Icon(Icons.science_outlined, color: AppColors.warn),
@@ -268,7 +330,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                     style: TextStyle(fontSize: 12)),
               ),
             )
-          else if (lab != null)
+          else
             Card(
               child: ListTile(
                 leading: Icon(

@@ -129,6 +129,12 @@ one release (see `AGENTS.md`).
   have a location set yet. Ask an admin to add them." Continue stays grey with
   no explanation. `submit_checkin_screen.dart:76`, `:246`, `:259`.
   Also `collect_screen.dart:247` prints the raw exception.
+  **Fixed in code** (branch `app-ux-part-b`): location errors are plain words
+  (`describeLocationError` in `core/location.dart`, used on check-in and
+  collect); the lab card tells apart "no location yet", "labs could not load"
+  (with Retry) and "server has no located labs"; the reason Continue is grey
+  shows above it. Tests in `screen_flows_test.dart` and
+  `location_error_test.dart`. Check on the phone in airplane mode / indoors.
 
 - [ ] **B2. Missing technician name or signature shows "That didn't go
   through".** [phone] That title reads as a network failure. Use the
