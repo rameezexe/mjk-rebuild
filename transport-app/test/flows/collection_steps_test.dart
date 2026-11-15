@@ -575,4 +575,100 @@ void main() {
     expect(work.annexure, hasLength(1));
     expect(work.signaturePoints, hasLength(3));
   });
+
+  group('C3: changing a step from Review', () {
+    Future<void> tapRow(WidgetTester t, String label) async {
+      final row = find.widgetWithText(ListTile, label);
+      await t.ensureVisible(row);
+      await t.pump();
+      await t.runAsync(() => t.tap(row));
+      await settle(t);
+    }
+
+    testWidgets(
+      'a form step opens, then "Back to review" returns straight there',
+      (t) async {
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        await t.runAsync(() => seed(page: 3));
+        await t.runAsync(
+          () => t.pumpWidget(host(SampleFormScreen(draft: draft))),
+        );
+        await settle(t);
+        expect(find.text('Check and sign'), findsOneWidget);
+        for (final row in [
+          'Pickup and sample box',
+          'Consent',
+          'Annexure pages',
+          'Child details',
+          'Contacts, specimens and lab',
+        ]) {
+          expect(
+            find.widgetWithText(ListTile, row),
+            findsOneWidget,
+            reason: row,
+          );
+        }
+
+        await tapRow(t, 'Annexure pages');
+        expect(find.text('Step 3 of 6'), findsOneWidget);
+        expect(find.text('Continue'), findsNothing);
+        await t.runAsync(() => t.tap(find.text('Back to review')));
+        await settle(t);
+        expect(find.text('Check and sign'), findsOneWidget);
+        expect(find.text('Save sample'), findsOneWidget);
+
+        // An ordinary Continue again once back at Review.
+        await tapRow(t, 'Child details');
+        await t.enterText(input('Name *'), 'Edited Child');
+        await t.runAsync(() => t.tap(find.text('Back to review')));
+        await settle(t);
+        expect(find.text('Check and sign'), findsOneWidget);
+        expect(find.text('Edited Child'), findsOneWidget);
+        await t.pumpWidget(const SizedBox.shrink());
+        await settle(t);
+      },
+    );
+
+    testWidgets('pickup opens the screen underneath and comes back to Review', (
+      t,
+    ) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.runAsync(() => seed(page: 3));
+      await t.runAsync(
+        () => t.pumpWidget(
+          host(
+            CollectScreen(qrCode: draft.qrCode, labelCodes: draft.labelCodes),
+          ),
+        ),
+      );
+      await settle(t);
+      await settle(t);
+      expect(find.text('Check and sign'), findsOneWidget);
+
+      await tapRow(t, 'Pickup and sample box');
+      expect(find.text('Step 1 of 6'), findsOneWidget);
+      expect(find.byType(SampleFormScreen), findsNothing);
+      await t.runAsync(() => t.tap(find.text('Back to review')));
+      await settle(t);
+      await settle(t);
+      // Straight to Review: consent is not shown again on the way.
+      expect(find.text('Check and sign'), findsOneWidget);
+      expect(find.text('Test Child'), findsOneWidget);
+
+      await tapRow(t, 'Consent');
+      expect(find.text('Step 2 of 6'), findsOneWidget);
+      await t.runAsync(() => t.tap(find.text('Back to review')));
+      await settle(t);
+      await settle(t);
+      expect(find.text('Check and sign'), findsOneWidget);
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+  });
 }

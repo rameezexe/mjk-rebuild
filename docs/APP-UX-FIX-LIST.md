@@ -248,6 +248,12 @@ one release (see `AGENTS.md`).
   child and contacts only; pickup, consent and annexure need four or five Back
   presses. Leaving from Review takes six Back presses with no "finish later".
   `sample_form_screen.dart:1210`.
+  **Fixed in code** (branch `app-ux-part-c`), editing: Review lists all five
+  steps under "Change something"; while changing one, Continue reads "Back to
+  review" and returns straight there once that step's checks pass. Pickup and
+  consent hand back to the collection screen underneath (via the draft, opened
+  again at Review); offered only when there is a draft. Tests: C3 group in
+  `collection_steps_test.dart`.
 
 - [ ] **C4. Repeat visit differs from the first visit.** [phone] Steps 2–3 have
   no Back button; the "Review" step has nothing to review; it asks "Who handed

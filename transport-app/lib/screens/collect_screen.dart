@@ -117,6 +117,10 @@ class _CollectScreenState extends State<CollectScreen>
   /// rider a resume card for a sample that is already in the system.
   bool get _draftable => !widget.rescue;
 
+  /// Set when Review sent the rider back here to change pickup or consent
+  /// (C3): Continue reads "Back to review" and reopens the form at Review.
+  bool _backToReview = false;
+
   @override
   void initState() {
     super.initState();
@@ -458,7 +462,7 @@ class _CollectScreenState extends State<CollectScreen>
       await showMissingDialog(context, pickupBlocker);
       return;
     }
-    if (!widget.isRepeat && _page == 0) {
+    if (!widget.isRepeat && _page == 0 && !_backToReview) {
       setState(() => _page = 1);
       if (_scroll.hasClients) _scroll.jumpTo(0);
       await _checkpoint();
@@ -483,7 +487,11 @@ class _CollectScreenState extends State<CollectScreen>
           CollectionDraftSnapshot(
             startedAt: _startedAt,
             step: 2,
-            uiPage: own?.step == 2 ? own!.uiPage : 0,
+            uiPage: _backToReview
+                ? 3
+                : own?.step == 2
+                ? own!.uiPage
+                : 0,
             draft: draft,
             form: own?.form,
             progress: own?.progress ?? const SaverProgress(),
@@ -491,7 +499,8 @@ class _CollectScreenState extends State<CollectScreen>
         );
       }
       if (!mounted) return;
-      await Navigator.of(context).push(
+      _backToReview = false;
+      final edit = await Navigator.of(context).push<CollectEdit>(
         MaterialPageRoute(
           builder: (_) => widget.isRepeat
               ? RepeatCollectScreen(
@@ -505,6 +514,13 @@ class _CollectScreenState extends State<CollectScreen>
               : SampleFormScreen(draft: draft),
         ),
       );
+      if (edit != null && mounted) {
+        setState(() {
+          _backToReview = true;
+          _page = edit == CollectEdit.consent ? 1 : 0;
+        });
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      }
     } catch (_) {
       if (mounted) {
         await showErrorDialog(
@@ -548,7 +564,7 @@ class _CollectScreenState extends State<CollectScreen>
                 flex: 2,
                 child: FilledButton(
                   onPressed: _childOpen ? null : _continue,
-                  child: const Text('Continue'),
+                  child: Text(_backToReview ? 'Back to review' : 'Continue'),
                 ),
               ),
             ],

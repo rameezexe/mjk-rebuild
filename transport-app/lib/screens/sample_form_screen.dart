@@ -51,6 +51,12 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   final _scroll = ScrollController();
   int _page = 0;
 
+  /// Set while the rider is changing one step from Review (C3): Continue
+  /// becomes "Back to review" and returns there once that step's checks pass.
+  /// The steps in between were already passed on the way to Review, and
+  /// [_save] checks every step again before anything is sent.
+  bool _fromReview = false;
+
   /// True for an NGO collection, where the scanned tubes already say what was
   /// collected. Asking again would be a second, contradictable answer: a rider
   /// could tick Stool having scanned swab tubes, and the saved record would
@@ -511,7 +517,31 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   }
 
   Future<void> _nextPage() async {
-    if (await _validatePage(_page) && mounted) _changePage(_page + 1);
+    if (!await _validatePage(_page) || !mounted) return;
+    if (_fromReview) {
+      _fromReview = false;
+      _changePage(3);
+    } else {
+      _changePage(_page + 1);
+    }
+  }
+
+  /// Opens one step from Review. Pickup and consent live on the collection
+  /// screen underneath: the form is checkpointed (at Review) and handed back
+  /// with which step to open; that screen brings the rider back here.
+  Future<void> _editFromReview(int page) async {
+    if (page >= 0) {
+      setState(() => _fromReview = true);
+      _changePage(page);
+      return;
+    }
+    _debounce?.cancel();
+    await _checkpoint();
+    if (mounted) {
+      Navigator.of(
+        context,
+      ).pop(page == -2 ? CollectEdit.pickup : CollectEdit.consent);
+    }
   }
 
   Future<void> _save() async {
@@ -709,7 +739,13 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                             Text('Saving…'),
                           ],
                         )
-                      : Text(_page == 3 ? 'Save sample' : 'Continue'),
+                      : Text(
+                          _page == 3
+                              ? 'Save sample'
+                              : _fromReview
+                              ? 'Back to review'
+                              : 'Continue',
+                        ),
                 ),
               ),
             ],
@@ -1163,6 +1199,12 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     );
   }
 
+  Widget _editRow(String label, int page) => ListTile(
+    title: Text(label),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => _editFromReview(page),
+  );
+
   static String _pages(int n, String kind) =>
       '$n $kind ${n == 1 ? 'page' : 'pages'}';
 
@@ -1236,13 +1278,22 @@ class _SampleFormScreenState extends State<SampleFormScreen>
               ],
             ),
           ),
-        TextButton(
-          onPressed: () => _changePage(1),
-          child: const Text('Edit patient details'),
-        ),
-        TextButton(
-          onPressed: () => _changePage(2),
-          child: const Text('Edit contacts, specimens or lab'),
+        const SizedBox(height: 10),
+        const SectionHeader('Change something'),
+        Card(
+          child: Column(
+            children: [
+              // Pickup and consent sit on the screen underneath, which keeps
+              // its state only through the draft -- so only when there is one.
+              if (_draftable) ...[
+                _editRow('Pickup and sample box', -2),
+                _editRow('Consent', -1),
+              ],
+              _editRow('Annexure pages', 0),
+              _editRow('Child details', 1),
+              _editRow('Contacts, specimens and lab', 2),
+            ],
+          ),
         ),
       ],
     );

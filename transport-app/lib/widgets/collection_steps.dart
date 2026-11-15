@@ -101,6 +101,9 @@ const collectionStepLabels = [
 ];
 const repeatStepLabels = ['Pickup', 'Annexure', 'Review'];
 
+/// Which step on the collection screen Review asked to change (C3).
+enum CollectEdit { pickup, consent }
+
 /// Hand-over to the lab: check-in, choose tubes, sign-off (C2).
 const handOverStepLabels = ['Lab', 'Tubes', 'Sign-off'];
 
