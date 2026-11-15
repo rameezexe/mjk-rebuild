@@ -30,6 +30,9 @@ one release (see `AGENTS.md`).
   window, and `onDetect` takes the first barcode anywhere in the picture.
   Fix direction: restrict detection to the frame (scan window), and ignore a
   frame that contains more than one of our labels.
+  **Fixed in code** (branch `app-ux-part-a`): scan window = the white frame;
+  two or more of our labels in it are refused with a message. Still to check
+  on the phone with a sticker sheet.
 
 - [ ] **A2. Home does not update after a collection is saved.** [phone] After
   saving 9011, home still showed "1" collected and only 9010 under "Still with

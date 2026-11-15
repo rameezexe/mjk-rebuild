@@ -155,6 +155,56 @@ class _ScanScreenState extends State<ScanScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// Takes one camera frame's worth of barcodes, already limited to the white
+  /// frame by the scan window (see [_scanWindowFor]).
+  ///
+  /// More than one of our labels in the frame is refused outright rather than
+  /// resolved by taking the first. Held over a sticker sheet, "the first" is
+  /// whichever label the decoder happened to finish first — on the walkthrough
+  /// that recorded two other patients' rows and then added four tubes for a
+  /// third, none of which the rider chose. Barcodes that are not ours (a
+  /// parcel code on the box) do not count towards the limit.
+  void _onDetect(BarcodeCapture capture) {
+    if (_handling || _coolingDown) return;
+    final codes = <String>{
+      for (final b in capture.barcodes)
+        if (b.rawValue case final raw? when raw.isNotEmpty) normaliseLabel(raw),
+    };
+    if (codes.isEmpty) return;
+    final ours = codes
+        .where((c) => parseEtbic(c) != null || isMjkLabel(c))
+        .toList();
+    if (ours.length > 1) {
+      // Keyed on a sentinel so it is said once while the sheet stays in view,
+      // not strobed on every frame.
+      if (!_isRepeatRead(_multipleLabels)) {
+        _say(
+          'More than one label in the frame. '
+          'Point at one tube at a time.',
+        );
+      }
+      return;
+    }
+    _handle(ours.isNotEmpty ? ours.single : codes.first);
+  }
+
+  /// [_isRepeatRead] key for "several labels in view"; not a valid label.
+  static const _multipleLabels = '\u0000multiple';
+
+  /// The white frame, in the camera preview's own coordinates.
+  ///
+  /// Must match the frame drawn in [build] exactly: the scanner reads a label
+  /// only when all four of its corners are inside this rectangle, so the frame
+  /// on screen is a promise about what will be read.
+  static const _frameWidth = 0.62;
+  static const _frameHeight = 0.65;
+
+  static Rect _scanWindowFor(Size preview) => Rect.fromCenter(
+    center: preview.center(Offset.zero),
+    width: preview.width * _frameWidth,
+    height: preview.height * _frameHeight,
+  );
+
   Future<void> _handle(String rawCode) async {
     if (_handling) return;
     // A tube was just taken and announced. Ignore the scene entirely for the
@@ -776,70 +826,73 @@ class _ScanScreenState extends State<ScanScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(22),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      MobileScanner(
-                        controller: _controller,
-                        onDetect: (capture) {
-                          final code = capture.barcodes.firstOrNull?.rawValue;
-                          if (code != null && code.isNotEmpty) _handle(code);
-                        },
-                      ),
-                      ColoredBox(color: Colors.black.withValues(alpha: 0.18)),
-                      Center(
-                        child: FractionallySizedBox(
-                          widthFactor: 0.62,
-                          heightFactor: 0.65,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: _coolingDown
-                                    ? const Color(0xFF9FE0BE)
-                                    : Colors.white,
-                                width: 3,
+                  child: LayoutBuilder(
+                    builder: (context, box) => Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        MobileScanner(
+                          controller: _controller,
+                          // Only labels wholly inside the white frame are read.
+                          // Without it the camera took any label in the picture,
+                          // which over a sticker sheet means other patients'.
+                          scanWindow: _scanWindowFor(box.biggest),
+                          onDetect: _onDetect,
+                        ),
+                        ColoredBox(color: Colors.black.withValues(alpha: 0.18)),
+                        Center(
+                          child: FractionallySizedBox(
+                            widthFactor: _frameWidth,
+                            heightFactor: _frameHeight,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: _coolingDown
+                                      ? const Color(0xFF9FE0BE)
+                                      : Colors.white,
+                                  width: 3,
+                                ),
+                                borderRadius: BorderRadius.circular(18),
                               ),
-                              borderRadius: BorderRadius.circular(18),
+                              child: _coolingDown
+                                  ? const Icon(
+                                      Icons.check_circle,
+                                      color: Color(0xFF9FE0BE),
+                                      size: 56,
+                                    )
+                                  : null,
                             ),
-                            child: _coolingDown
-                                ? const Icon(
-                                    Icons.check_circle,
-                                    color: Color(0xFF9FE0BE),
-                                    size: 56,
-                                  )
-                                : null,
                           ),
                         ),
-                      ),
-                      Positioned(
-                        left: 12,
-                        right: 12,
-                        bottom: 12,
-                        child: Text(
-                          _coolingDown
-                              ? 'Tube added. Ready for the next one.'
-                              : 'Keep the QR label inside the frame',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            shadows: [
-                              Shadow(color: Colors.black, blurRadius: 5),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (_handling)
-                        const ColoredBox(
-                          color: Colors.black54,
-                          child: Center(
-                            child: CircularProgressIndicator(
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 12,
+                          child: Text(
+                            _coolingDown
+                                ? 'Tube added. Ready for the next one.'
+                                : 'Keep the QR label inside the frame',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
                               color: Colors.white,
+                              fontSize: 13,
+                              shadows: [
+                                Shadow(color: Colors.black, blurRadius: 5),
+                              ],
                             ),
                           ),
                         ),
-                    ],
+                        if (_handling)
+                          const ColoredBox(
+                            color: Colors.black54,
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
