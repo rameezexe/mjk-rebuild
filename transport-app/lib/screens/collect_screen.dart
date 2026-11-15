@@ -772,7 +772,7 @@ class _CollectScreenState extends State<CollectScreen>
                   ),
                   const SizedBox(height: 8),
                   _ConsentTile(
-                    label: 'Consent form taken by MJK Ngo',
+                    label: 'Consent form taken by MJK NGO',
                     selected: _consentBy == 'MJK_NGO',
                     onTap: () => _choose(() => _consentBy = 'MJK_NGO'),
                   ),

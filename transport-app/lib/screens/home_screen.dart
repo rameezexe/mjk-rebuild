@@ -762,7 +762,7 @@ class _SessionExpiryBanner extends StatelessWidget {
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              'Your session expires soon. Re-login to stay signed in.',
+              'Your session expires soon.',
               style: TextStyle(color: AppColors.warn, fontSize: 13),
             ),
           ),
@@ -772,7 +772,7 @@ class _SessionExpiryBanner extends StatelessWidget {
               foregroundColor: AppColors.warn,
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
-            child: const Text('Sign in', style: TextStyle(fontWeight: FontWeight.w700)),
+            child: const Text('Sign in again', style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -823,7 +823,7 @@ class _ReLoginSheetState extends State<_ReLoginSheet> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Re-login')),
+      appBar: AppBar(title: const Text('Sign in again')),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(

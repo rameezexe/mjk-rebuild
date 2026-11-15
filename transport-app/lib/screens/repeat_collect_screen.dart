@@ -446,8 +446,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
               const Padding(
                 padding: EdgeInsets.only(bottom: 8),
                 child: Text(
-                  'Signed for this visit. Start with the page carrying the QR '
-                  'sticker.',
+                  'Signed for this visit.',
                   style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
                 ),
               ),

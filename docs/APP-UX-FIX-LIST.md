@@ -405,6 +405,10 @@ one release (see `AGENTS.md`).
   "Swab 1" on the record; "IRL" unexplained; "Re-login" next to "Sign in"; the
   QR-sticker instruction appears twice on step 3; step 5 is called "Sample" but
   opens with parent contacts.
+  **Fixed in code** (branch `app-ux-part-d`): "MJK NGO"; scanner says "Swab 1";
+  the form's lab field is "IRL lab *" (owner's choice; admin and PDFs keep
+  IRL); "Re-login" is "Sign in again" (title and banner button); the QR-sticker
+  line shows once, in the step hint; step 5 is "Contacts".
 - [ ] **D5. Required markers are inconsistent** — `*`, "one required", "ok",
   "at least 1", "optional"; box temperature is optional but unmarked.
 - [ ] **D6. Empty gap at the top of the step 4 and 5 cards;** a signature can

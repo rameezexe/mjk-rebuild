@@ -868,16 +868,6 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                               ),
                             ),
                           ),
-                          const Padding(
-                            padding: EdgeInsets.only(bottom: 8),
-                            child: Text(
-                              "Start with the page carrying this sample's QR sticker.",
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.inkSoft,
-                              ),
-                            ),
-                          ),
                           PageStrip(
                             pages: _annexure,
                             max: annexurePagesMax,
@@ -1187,7 +1177,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           AppDropdown<int>(
                             initialValue: _irlLabId,
                             decoration: InputDecoration(
-                              labelText: 'IRL *',
+                              labelText: 'IRL lab *',
                               helperText: _city == null
                                   ? 'Choose a city first.'
                                   : null,

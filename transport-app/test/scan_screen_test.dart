@@ -67,6 +67,15 @@ void main() {
     expect(find.text('Continue with 1 tube'), findsOneWidget);
   });
 
+  testWidgets('a swab tube is "Swab 1", as on the sample record (D4)', (
+    t,
+  ) async {
+    final swab = parseEtbic('0001-ETBIC-TST/TS1/2026')!;
+    await open(t, ScanScreen(repeatFor: patient, firstTube: swab));
+    expect(find.textContaining('Swab 1'), findsWidgets);
+    expect(find.textContaining('Tongue swab'), findsNothing);
+  });
+
   testWidgets('a repeat visit names the patient before any scan (C4)', (
     t,
   ) async {

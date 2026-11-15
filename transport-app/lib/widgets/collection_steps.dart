@@ -96,7 +96,7 @@ const collectionStepLabels = [
   'Consent',
   'Annexure',
   'Child',
-  'Sample',
+  'Contacts',
   'Review',
 ];
 const repeatStepLabels = ['Pickup', 'Annexure', 'Review'];

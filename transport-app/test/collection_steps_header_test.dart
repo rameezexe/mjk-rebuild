@@ -53,4 +53,9 @@ void main() {
     await pump(t);
     expect(t.getSize(find.byType(CollectionSteps)).height, lessThan(160));
   });
+
+  // D4: step 5 opens with the parent contacts, not the sample.
+  test('step 5 is called Contacts', () {
+    expect(collectionStepLabels[4], 'Contacts');
+  });
 }

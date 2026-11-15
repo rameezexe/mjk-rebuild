@@ -684,13 +684,14 @@ class _ScanScreenState extends State<ScanScreen> {
     await _controller.start();
   }
 
-  /// `Stool 1`, `Tongue swab 2`, `Sputum / GA / GL` — what is printed on the
-  /// tube, in words, so a rider checking the list is not reading codes.
+  /// `Stool 1`, `Swab 2`, `Sputum / GA / GL` — what is printed on the tube,
+  /// in words, so a rider checking the list is not reading codes. "Swab", as
+  /// on the sample record (D4).
   String _tubeName(EtbicLabel l) => switch (l.specimenKind) {
     'STOOL' => 'Stool',
     final k when k.startsWith('STOOL_') => 'Stool ${k.substring(6)}',
     'SPUTUM' => 'Sputum / GA / GL',
-    final k when k.startsWith('SWAB_') => 'Tongue swab ${k.substring(5)}',
+    final k when k.startsWith('SWAB_') => 'Swab ${k.substring(5)}',
     final k => k,
   };
 
