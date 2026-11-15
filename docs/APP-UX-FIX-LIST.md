@@ -467,10 +467,16 @@ one release (see `AGENTS.md`).
 
 ---
 
-## Tutorial (plan, after release)
+## Tutorial
+
+Owner, 15 Nov 2026: the guide ships **in this release**.
 
 - In-app "How it works" guide: 6–8 cards with real screenshots, shown on
   first sign-in and reachable from the menu.
+  **Built** (branch `app-ux-part-d`): `screens/tutorial_screen.dart`, 8 cards,
+  WebP screenshots in `assets/tutorial/` (~150 KB) taken from the TST 9012
+  run (location and notifications cropped out). Opens once per phone, and
+  from ⋮ → "How it works". Check on the phone.
 - Short screen-recording videos and a one-page PDF for WhatsApp.
 - No practice mode for now: the app talks to the live system and training
   entries would pollute real data.
@@ -490,5 +496,9 @@ Add to the OPS-1 TST cleanup:
 - `9010-ETBIC-TST/2026` — handed over to "dev test".
 - `9011-ETBIC-TST/2026` — child "TST Walkthrough 9011", saved and handed over to
   "dev test", technician "TST Technician".
+- `9012-ETBIC-TST/2026` — child "TST Preview Child", Swab 1 and 2, saved and
+  handed over to "dev test" (technician "TST Technician") on 15 Nov 2026
+  during the preview.13 phone check, by the owner's go. Its screens are the
+  tutorial screenshots.
 - Rider account "TST Walkthrough Rider" (`rameez0811@gmail.com`), approved —
   delete or disable.

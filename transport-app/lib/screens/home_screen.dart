@@ -21,6 +21,7 @@ import 'samples_screen.dart';
 import 'submit_checkin_screen.dart';
 import 'scan_screen.dart';
 import 'sites_screen.dart';
+import 'tutorial_screen.dart';
 import '../core/time_format.dart';
 
 /// Tells the home screen when it is back on top, however the rider got there.
@@ -166,6 +167,10 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     _load();
+    // The guide opens by itself the first time anyone signs in on this phone.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showTutorialIfFirstTime(context);
+    });
     // Android 13+ shows this once. Asked here rather than at sign-in so the
     // courier sees it in the context of their own queue.
     unawaited(Reminders.requestPermission());
@@ -277,6 +282,11 @@ class _HomeScreenState extends State<HomeScreen>
                 icon: Icons.place_outlined,
                 label: 'Find a site',
                 onTap: () => _open(const SitesScreen()),
+              ),
+              _menuItem(
+                icon: Icons.help_outline,
+                label: 'How it works',
+                onTap: () => openTutorial(context),
               ),
               const PopupMenuDivider(),
               _menuItem(

@@ -84,6 +84,7 @@ flutter:
 
   assets:
     - assets/images/logo.png
+    - assets/tutorial/
 
   fonts:
     - family: DMSans
