@@ -1,15 +1,17 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
 import '../core/api_client.dart';
 import '../core/location.dart';
 import '../core/models.dart';
+import '../core/name_rules.dart';
 import '../core/submit_draft.dart';
 import '../theme.dart';
+import '../widgets/collection_steps.dart';
 import '../widgets/common.dart';
+import '../widgets/signature_board.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Step 3 — lab technician name + signature
@@ -40,14 +42,20 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
     exportPenColor: Colors.white,
   );
 
-  Timer? _clock;
-  DateTime _now = DateTime.now();
   bool _saving = false;
+
+  /// The hand-over went through; the button says so while the confirmation
+  /// is up.
+  bool _saved = false;
 
   // Resume tracking: leg done and photos done tracked separately so a failed
   // photo upload on retry doesn't re-POST the leg (which would 409).
   final Set<String> _legDone = {};
   final Set<String> _submitted = {};
+
+  /// Samples not yet handed over. After a failure partway through a batch,
+  /// Submit sends only these (B6).
+  int get _remaining => widget.samples.length - _submitted.length;
 
   /// The rider answered "Record anyway" when the server could not confirm
   /// their location. Held for the rest of this hand-over: every sample in it
@@ -68,16 +76,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   bool _gpsGaveUp = false;
 
   @override
-  void initState() {
-    super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
-  }
-
-  @override
   void dispose() {
-    _clock?.cancel();
     _facultyName.dispose();
     _signature.dispose();
     super.dispose();
@@ -85,11 +84,18 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
   Future<void> _submit() async {
     if (_facultyName.text.trim().isEmpty) {
-      await showErrorDialog(context, 'Enter the lab technician name.');
+      await showMissingDialog(context, 'Enter the lab technician name.');
+      return;
+    }
+    if (nameHasDigits(_facultyName.text)) {
+      await showMissingDialog(
+        context,
+        'The lab technician name cannot contain numbers.',
+      );
       return;
     }
     if (_signature.isEmpty) {
-      await showErrorDialog(context, 'Take the signature.');
+      await showMissingDialog(context, 'Take the signature.');
       return;
     }
 
@@ -109,6 +115,9 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
       for (final sample in widget.samples) {
         if (_submitted.contains(sample.id)) continue;
+        // Rebuilds the button's "Handing over 2 of 3…" (B6).
+        if (!mounted) return;
+        setState(() {});
 
         if (!_legDone.contains(sample.id)) {
           // Asked per sample, not once per batch: twenty samples on weak
@@ -150,10 +159,12 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       if (!mounted) return;
       // Acknowledge before popping: a snackbar on the home screen was too easy
       // to miss, and riders need to see that the handover actually went through.
+      setState(() => _saved = true);
+      final n = _submitted.length;
       await showThankYouDialog(
         context,
-        '${_submitted.length} sample'
-        '${_submitted.length == 1 ? '' : 's'} submitted to ${d.lab.name}.',
+        '$n ${n == 1 ? 'sample' : 'samples'} handed over',
+        'Handed over to ${d.lab.name}.',
       );
       if (!mounted) return;
       // Back to home so the counter refreshes.
@@ -167,7 +178,17 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
         // that the message used to promise and the app never had.
         retry = await _askRecordAnyway(e.message);
       } else {
-        await showErrorDialog(context, e.message);
+        // Say what did go through: Submit again sends only the rest, and the
+        // rider should not think the whole batch has to be redone (B6).
+        final done = _submitted.length;
+        final total = widget.samples.length;
+        await showErrorDialog(
+          context,
+          done == 0
+              ? e.message
+              : '${e.message}\n\n$done of $total ${done == 1 ? 'was' : 'were'} '
+                  'handed over. Tap Submit to finish the rest.',
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -222,28 +243,16 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       });
 
   Future<bool> _askRecordAnyway(String reason) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Location not confirmed'),
-        content: Text(
+    return showConfirmDialog(
+      context,
+      icon: Icons.location_off_outlined,
+      title: 'Location not confirmed',
+      message:
           '$reason\n\nAre you at ${widget.draft.lab.name} now? If so, you can '
           'record the hand-over anyway. It will be marked as recorded without '
           'a location match.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Record anyway'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Record anyway',
     );
-    return ok == true;
   }
 
   @override
@@ -258,20 +267,48 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
           padding: const EdgeInsets.all(16),
           child: FilledButton(
             onPressed: _saving ? null : _submit,
-            child: _saving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : Text('Submit ${widget.samples.length} sample'
-                    '${widget.samples.length == 1 ? '' : 's'}'),
+            child: _saved
+                ? const DoneButtonLabel('Handed over')
+                : _saving
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white)),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          widget.samples.length == 1
+                              ? 'Handing over…'
+                              : 'Handing over '
+                                  '${(_submitted.length + 1).clamp(1, widget.samples.length)}'
+                                  ' of ${widget.samples.length}…',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(_submitted.isEmpty
+                    ? 'Submit ${widget.samples.length} sample'
+                        '${widget.samples.length == 1 ? '' : 's'}'
+                    : 'Submit the remaining $_remaining sample'
+                        '${_remaining == 1 ? '' : 's'}'),
           ),
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const CollectionSteps(
+            current: 2,
+            labels: handOverStepLabels,
+            title: 'Lab sign-off',
+            subtitle: "Take the lab technician's name and signature.",
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.science_outlined, color: AppColors.accent),
@@ -279,7 +316,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
               subtitle: Text(
                 '${widget.samples.length} sample'
                 '${widget.samples.length == 1 ? '' : 's'} being handed over',
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: 13),
               ),
             ),
           ),
@@ -289,6 +326,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
           TextFormField(
             controller: _facultyName,
             textCapitalization: TextCapitalization.words,
+            scrollPadding: fieldScrollPadding,
             decoration: const InputDecoration(
               labelText: 'Full name *',
               helperText: 'The person at the lab receiving these samples.',
@@ -298,39 +336,10 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
           const SizedBox(height: 22),
           const SectionHeader('Signature'),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Stack(
-              children: [
-                Signature(
-                  controller: _signature,
-                  height: 190,
-                  backgroundColor: Colors.black,
-                ),
-                Positioned(
-                  left: 12,
-                  bottom: 10,
-                  child: IgnorePointer(
-                    child: Text(
-                      DateFormat('d MMM yyyy, h:mm:ss a').format(_now),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white70,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () { _signature.clear(); setState(() {}); },
-              child: const Text('Clear'),
-            ),
+          SignatureBoard(
+            controller: _signature,
+            label: null,
+            onCleared: () => setState(() {}),
           ),
         ],
       ),

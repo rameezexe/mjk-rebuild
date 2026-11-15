@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
@@ -12,11 +11,27 @@ import '../core/models.dart';
 import '../core/photos.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
+import '../widgets/app_dropdown.dart';
 import '../widgets/common.dart';
 import '../widgets/collection_steps.dart';
 import '../widgets/page_strip.dart';
+import '../widgets/signature_board.dart';
 import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
+
+/// What a repeat visit's last steps have gathered, kept by the pickup screen
+/// underneath so Back does not throw it away.
+///
+/// [RepeatCollectScreen] is closed by Back and built afresh by Continue, and it
+/// used to hold the annexure, signer and signature itself -- so a rider going
+/// back to fix the pickup lost all three (A10). The first visit's form keeps
+/// its work in the draft on disk; this is held in memory only, so it survives
+/// Back but not the app being killed.
+class RepeatVisitWork {
+  final List<UploadFile> annexure = [];
+  String? ackRelation;
+  List<Point> signaturePoints = const [];
+}
 
 /// Step two of a **repeat** collection: this visit's annexure, who handed the
 /// tube over, and their signature.
@@ -33,7 +48,11 @@ class RepeatCollectScreen extends StatefulWidget {
     this.patientName,
     this.tubeNames = const [],
     this.rescue = false,
+    this.work,
   });
+
+  /// Kept by the screen underneath across Back; see [RepeatVisitWork].
+  final RepeatVisitWork? work;
 
   final CollectDraft draft;
   final String sampleId;
@@ -50,13 +69,16 @@ class RepeatCollectScreen extends StatefulWidget {
 }
 
 class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
+  late final RepeatVisitWork _work = widget.work ?? RepeatVisitWork();
+
   /// This visit's annexure, one to [annexurePagesMax] pages. Held in memory
   /// only, like the signature: a repeat collection has no saved draft.
-  final List<UploadFile> _annexure = [];
+  List<UploadFile> get _annexure => _work.annexure;
 
   /// The relation of whoever signed. The name comes with it from the contacts
   /// already on the record, so there is nothing to mistype.
-  String? _ackRelation;
+  String? get _ackRelation => _work.ackRelation;
+  set _ackRelation(String? v) => _work.ackRelation = v;
 
   final _signature = SignatureController(
     penStrokeWidth: 2.8,
@@ -65,13 +87,13 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     exportPenColor: Colors.white,
   );
 
-  Timer? _clock;
-  DateTime _now = DateTime.now();
-
   Map<String, String> _signerOptions = const {};
   bool _loadingSigners = true;
 
   bool _saving = false;
+
+  /// The save went through; the button says so while the confirmation is up.
+  bool _saved = false;
   int _page = 0;
   final _scroll = ScrollController();
   late final SampleSaver _saver;
@@ -80,16 +102,14 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   void initState() {
     super.initState();
     _saver = SampleSaver(api: context.read<ApiClient>(), draft: widget.draft);
+    _signature.points = List.of(_work.signaturePoints);
     _loadSigners();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
   }
 
   @override
   void dispose() {
-    _clock?.cancel();
     _scroll.dispose();
+    _work.signaturePoints = List.of(_signature.points);
     _signature.dispose();
     super.dispose();
   }
@@ -146,7 +166,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
 
   String? get _blocker {
     if (_annexure.isEmpty) return 'Photograph the annexure.';
-    if (_ackRelation == null) return 'Choose who handed the tube over.';
+    if (_ackRelation == null) return 'Choose who signed for the collection.';
     if (_signature.isEmpty) return 'Take their signature.';
     return null;
   }
@@ -177,11 +197,13 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       // The same confirmation a first collection gets, for the same reason: the
       // rider is standing in front of a family and "it saved" is the one thing
       // they need to be certain of before the screen changes.
+      setState(() => _saved = true);
       await showThankYouDialog(
         context,
+        'Collection saved',
         widget.rescue
-            ? 'The collection has been recorded. This sample is no longer stuck.'
-            : 'The collection has been added to this patient and the run has started.',
+            ? 'This sample is no longer stuck.'
+            : "Added to this patient's record.",
       );
 
       if (!mounted) return;
@@ -207,12 +229,16 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     }
   }
 
-  /// Refused outright mid-save, confirmed otherwise.
+  /// Refused outright mid-save; otherwise Back steps back, losing nothing.
   ///
   /// Leaving while saving is what strands work here: opening the round claims
   /// the tubes, and the saver's place between that and the leg lives only in
   /// memory. Walking out in between leaves tubes claimed against a round with
   /// no journey — the same shape as the orphan BUG-3 exists to rescue.
+  ///
+  /// Leaving otherwise needs no question: the annexure, signer and signature
+  /// stay with the pickup screen underneath ([RepeatVisitWork]) and come back
+  /// on Continue. This used to warn that they would be lost (A10).
   Future<void> _confirmLeave(bool didPop) async {
     if (didPop) return;
     if (_saving) {
@@ -222,27 +248,77 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     if (_page > 0) {
       setState(() => _page = 0);
       if (_scroll.hasClients) _scroll.jumpTo(0);
+    }
+  }
+
+  /// The bottom Back button: a step back here, or to pickup from the first
+  /// page -- the same as the first visit's form (C4).
+  Future<void> _back() async {
+    if (_page > 0) return _confirmLeave(false);
+    await Navigator.of(context).maybePop();
+  }
+
+  Future<void> _next() async {
+    if (_annexure.isEmpty) {
+      await showMissingDialog(context, 'Photograph the annexure.');
       return;
     }
-    final leave = await showDiscardDialog(
-      context,
-      title: 'Go back to step one?',
-      message:
-          'The annexure and signature taken here will be lost. The '
-          'scan, box photo and location are kept.',
-      discardLabel: 'Go back',
+    setState(() => _page = 1);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  /// What the rider is signing off, so Review has something to review (C4).
+  Widget _summary() {
+    final d = widget.draft;
+    final n = _annexure.length;
+    final rows = <String, String>{
+      'Tubes': widget.tubeNames.isEmpty ? '—' : widget.tubeNames.join(', '),
+      'Pickup': d.pickupKind == 'HOUSE'
+          ? 'Patient’s house'
+          : d.pickupName ?? 'Hospital',
+      'Box temperature': d.temperatureC == null
+          ? 'Not provided'
+          : '${d.temperatureC} °C',
+      'Annexure': '$n ${n == 1 ? 'page' : 'pages'}',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionHeader('Collection summary'),
+          for (final e in rows.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    e.key,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.inkSoft,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    e.value,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
-    if (leave && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop:
-        _page == 0 &&
-        !_saving &&
-        _annexure.isEmpty &&
-        _ackRelation == null &&
-        _signature.isEmpty,
+    canPop: _page == 0 && !_saving,
     onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
     child: _scaffold(),
   );
@@ -259,32 +335,38 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: FilledButton(
-            onPressed: _saving
-                ? null
-                : _page == 1
-                ? _save
-                : () async {
-                    if (_annexure.isEmpty) {
-                      await showMissingDialog(
-                        context,
-                        'Photograph the annexure.',
-                      );
-                      return;
-                    }
-                    setState(() => _page = 1);
-                    if (_scroll.hasClients) _scroll.jumpTo(0);
-                  },
-            child: _saving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Text(_page == 1 ? 'Save this collection' : 'Continue'),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _saving ? null : _back,
+                  child: const Text('Back'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: _saving
+                      ? null
+                      : _page == 1
+                      ? _save
+                      : _next,
+                  child: _saved
+                      ? const DoneButtonLabel('Saved')
+                      : _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(_page == 1 ? 'Save sample' : 'Continue'),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -295,12 +377,10 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
           CollectionSteps(
             current: _page + 1,
             labels: repeatStepLabels,
-            title: _page == 0
-                ? 'The paperwork for this visit'
-                : 'Confirm this collection',
+            title: _page == 0 ? 'Annexure pages' : 'Check and sign',
             subtitle: _page == 0
                 ? 'Add this visit’s annexure pages, starting with the QR sticker.'
-                : 'Choose who handed over the tubes and take their signature.',
+                : 'Check this visit, then take the signature of whoever handed over the tubes.',
           ),
           Card(
             child: Padding(
@@ -345,23 +425,17 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
             children: [
               SectionHeader(
                 'Annexure — ${_annexure.length} of $annexurePagesMax',
-                trailing: Text(
+                trailing: SectionNote(
                   _annexure.isEmpty
                       ? 'at least 1'
                       : '${_annexure.length} added',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.inkFaint,
-                  ),
                 ),
               ),
               const Padding(
                 padding: EdgeInsets.only(bottom: 8),
                 child: Text(
-                  'Signed for this visit. Start with the page carrying the QR '
-                  'sticker.',
-                  style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                  'Signed for this visit.',
+                  style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
                 ),
               ),
               PageStrip(
@@ -379,14 +453,15 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
           CollectionPage(
             visible: _page == 1,
             children: [
+              _summary(),
               const SectionHeader('Acknowledgement'),
               // One field, not three: the signer is one of the contacts already on
               // this patient's record, so picking them carries name and relation
               // across together.
-              DropdownButtonFormField<String>(
+              AppDropdown<String>(
                 initialValue: signer,
                 decoration: InputDecoration(
-                  labelText: 'Who handed the tube over? *',
+                  labelText: 'Signed by *',
                   helperText: _loadingSigners
                       ? 'Loading this patient’s contacts…'
                       : _signerOptions.isEmpty
@@ -405,14 +480,9 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
               ),
 
               const SizedBox(height: 16),
-              _SignaturePad(
+              SignatureBoard(
                 controller: _signature,
-                now: _now,
                 onCleared: () => setState(() {}),
-              ),
-              TextButton(
-                onPressed: _saving ? null : () => _confirmLeave(false),
-                child: const Text('Back to annexure'),
               ),
             ],
           ),
@@ -420,70 +490,4 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       ),
     );
   }
-}
-
-/// A black pad signed in white, stamped with the moment of signing.
-///
-/// A copy of the first-visit form's pad rather than a shared widget: that one is
-/// private to its screen, and lifting it out is BUG-3's extraction, not this
-/// feature's. Kept identical so the two look the same in the rider's hand.
-class _SignaturePad extends StatelessWidget {
-  const _SignaturePad({
-    required this.controller,
-    required this.now,
-    required this.onCleared,
-  });
-
-  final SignatureController controller;
-  final DateTime now;
-  final VoidCallback onCleared;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Text(
-        'Signature *',
-        style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
-      ),
-      const SizedBox(height: 8),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Stack(
-          children: [
-            Signature(
-              controller: controller,
-              height: 190,
-              backgroundColor: Colors.black,
-            ),
-            Positioned(
-              left: 12,
-              bottom: 10,
-              child: IgnorePointer(
-                child: Text(
-                  DateFormat('d MMM yyyy, h:mm:ss a').format(now),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Colors.white70,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 6),
-      Align(
-        alignment: Alignment.centerRight,
-        child: TextButton(
-          onPressed: () {
-            controller.clear();
-            onCleared();
-          },
-          child: const Text('Clear'),
-        ),
-      ),
-    ],
-  );
 }

@@ -78,7 +78,14 @@ class CollectScreen extends StatefulWidget {
 class _CollectScreenState extends State<CollectScreen>
     with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
+
+  /// Continue found a problem; boxes now re-check as they are edited.
+  bool _checked = false;
   final _scroll = ScrollController();
+
+  /// A repeat visit's annexure, signer and signature, kept here so going Back
+  /// from the next screen to fix the pickup does not lose them (A10).
+  final _repeatWork = RepeatVisitWork();
   int _page = 0;
   bool _childOpen = false;
 
@@ -112,6 +119,10 @@ class _CollectScreenState extends State<CollectScreen>
   /// here to protect the *creation* of one. Persisting a rescue would offer the
   /// rider a resume card for a sample that is already in the system.
   bool get _draftable => !widget.rescue;
+
+  /// Set when Review sent the rider back here to change pickup or consent
+  /// (C3): Continue reads "Back to review" and reopens the form at Review.
+  bool _backToReview = false;
 
   @override
   void initState() {
@@ -244,7 +255,7 @@ class _CollectScreenState extends State<CollectScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _fixError = 'Could not get your location. $e';
+        _fixError = describeLocationError(e);
         _locating = false;
       });
     }
@@ -418,9 +429,13 @@ class _CollectScreenState extends State<CollectScreen>
     final leave = await showDiscardDialog(
       context,
       title: 'Discard this collection?',
-      message: widget.labelCodes.isEmpty
-          ? 'Everything on this screen will be lost.'
-          : 'The tubes you scanned and everything on this screen will be lost.',
+      // Said in full: this deletes the whole draft, every step of it, and it
+      // used to say only "this screen" (A11). Worded as the home screen's
+      // discard says it.
+      message:
+          '${widget.labelCodes.isEmpty ? 'The scan' : 'The scanned tubes'}, '
+          'photos and everything typed for ${widget.qrCode} will be deleted. '
+          'This cannot be undone.',
       discardLabel: 'Discard',
     );
     if (!leave || !mounted) return;
@@ -436,9 +451,24 @@ class _CollectScreenState extends State<CollectScreen>
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// Keeps the draft and goes home, where Resume reopens it (C3).
+  Future<void> _finishLater() async {
+    _debounce?.cancel();
+    await _checkpoint();
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route.isFirst);
+    await showMessage(navigator.context, finishLaterNote);
+  }
+
   Future<void> _continue() async {
     if (_childOpen) return;
-    if (!_form.currentState!.validate()) return;
+    if (!_form.currentState!.validate()) {
+      // From now on each box re-checks as it is edited, so a fixed one loses
+      // its error at once.
+      setState(() => _checked = true);
+      return;
+    }
     final pickupBlocker = _pickupKind == null
         ? 'Choose where you collected this from.'
         : _pickupKind == 'HOSPITAL' && _pickupName.text.trim().isEmpty
@@ -450,7 +480,7 @@ class _CollectScreenState extends State<CollectScreen>
       await showMissingDialog(context, pickupBlocker);
       return;
     }
-    if (!widget.isRepeat && _page == 0) {
+    if (!widget.isRepeat && _page == 0 && !_backToReview) {
       setState(() => _page = 1);
       if (_scroll.hasClients) _scroll.jumpTo(0);
       await _checkpoint();
@@ -475,7 +505,11 @@ class _CollectScreenState extends State<CollectScreen>
           CollectionDraftSnapshot(
             startedAt: _startedAt,
             step: 2,
-            uiPage: own?.step == 2 ? own!.uiPage : 0,
+            uiPage: _backToReview
+                ? 3
+                : own?.step == 2
+                ? own!.uiPage
+                : 0,
             draft: draft,
             form: own?.form,
             progress: own?.progress ?? const SaverProgress(),
@@ -483,7 +517,8 @@ class _CollectScreenState extends State<CollectScreen>
         );
       }
       if (!mounted) return;
-      await Navigator.of(context).push(
+      _backToReview = false;
+      final edit = await Navigator.of(context).push<CollectEdit>(
         MaterialPageRoute(
           builder: (_) => widget.isRepeat
               ? RepeatCollectScreen(
@@ -492,10 +527,18 @@ class _CollectScreenState extends State<CollectScreen>
                   patientName: widget.patientName,
                   tubeNames: widget.tubeNames,
                   rescue: widget.rescue,
+                  work: _repeatWork,
                 )
               : SampleFormScreen(draft: draft),
         ),
       );
+      if (edit != null && mounted) {
+        setState(() {
+          _backToReview = true;
+          _page = edit == CollectEdit.consent ? 1 : 0;
+        });
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      }
     } catch (_) {
       if (mounted) {
         await showErrorDialog(
@@ -520,7 +563,15 @@ class _CollectScreenState extends State<CollectScreen>
   /// Split out so [build] can wrap it without re-indenting the whole screen.
   Widget _scaffold(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Collect sample')),
+      appBar: AppBar(
+        title: const Text('Collect sample'),
+        // A repeat visit keeps its annexure pages in memory only (A10), and a
+        // rescue keeps no draft: leaving either would lose the work.
+        actions: [
+          if (_draftable && !widget.isRepeat)
+            FinishLaterButton(onPressed: _childOpen ? null : _finishLater),
+        ],
+      ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -539,7 +590,7 @@ class _CollectScreenState extends State<CollectScreen>
                 flex: 2,
                 child: FilledButton(
                   onPressed: _childOpen ? null : _continue,
-                  child: const Text('Continue'),
+                  child: Text(_backToReview ? 'Back to review' : 'Continue'),
                 ),
               ),
             ],
@@ -548,6 +599,9 @@ class _CollectScreenState extends State<CollectScreen>
       ),
       body: Form(
         key: _form,
+        autovalidateMode: _checked
+            ? AutovalidateMode.onUserInteraction
+            : AutovalidateMode.disabled,
         child: ListView(
           controller: _scroll,
           padding: const EdgeInsets.all(16),
@@ -555,9 +609,7 @@ class _CollectScreenState extends State<CollectScreen>
             CollectionSteps(
               current: _page,
               labels: widget.isRepeat ? repeatStepLabels : collectionStepLabels,
-              title: _page == 0
-                  ? 'A safe journey starts here.'
-                  : 'Consent & paperwork',
+              title: _page == 0 ? 'Pickup and sample box' : 'Consent',
               subtitle: _page == 0
                   ? 'Confirm the pickup and photograph the sample box.'
                   : 'Record who took consent. Add the form pages if available.',
@@ -578,7 +630,7 @@ class _CollectScreenState extends State<CollectScreen>
                       : '${widget.labelCodes.length} '
                             '${widget.labelCodes.length == 1 ? "tube" : "tubes"} '
                             'scanned',
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: 13),
                 ),
               ),
             ),
@@ -604,7 +656,7 @@ class _CollectScreenState extends State<CollectScreen>
                 ),
 
                 const SizedBox(height: 22),
-                const SectionHeader('Collected from'),
+                const SectionHeader('Collected from *'),
                 Row(
                   children: [
                     Expanded(
@@ -638,8 +690,9 @@ class _CollectScreenState extends State<CollectScreen>
                   TextFormField(
                     controller: _pickupName,
                     textCapitalization: TextCapitalization.words,
+                    scrollPadding: fieldScrollPadding,
                     decoration: InputDecoration(
-                      labelText: 'Hospital name',
+                      labelText: 'Hospital name *',
                       helperText: _pickupLocationId != null
                           ? 'Filled in from a previous visit here. Change it if this is somewhere else.'
                           : 'Type it once — the next visit here fills itself in.',
@@ -669,7 +722,7 @@ class _CollectScreenState extends State<CollectScreen>
                         for (final s in _suggestions)
                           ActionChip(
                             label: Text('${s.name}  ·  ${s.distanceM} m'),
-                            labelStyle: const TextStyle(fontSize: 12),
+                            labelStyle: const TextStyle(fontSize: 13),
                             onPressed: () =>
                                 setState(() => _pickupName.text = s.name),
                           ),
@@ -681,20 +734,22 @@ class _CollectScreenState extends State<CollectScreen>
                 const SizedBox(height: 22),
                 const SectionHeader('Sample box'),
                 PhotoTile(
-                  label: 'Photo of the sample box',
+                  label: 'Photo of the sample box *',
                   hint: 'Date, time and position are stamped onto the photo.',
                   done: _boxPhoto != null,
+                  photo: _boxPhoto?.bytes,
                   onTap: _captureBox,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _temperature,
+                  scrollPadding: fieldScrollPadding,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                     signed: true,
                   ),
                   decoration: InputDecoration(
-                    labelText: 'Box temperature',
+                    labelText: 'Box temperature (optional)',
                     suffixText: '°C',
                     helperText: _readingTemperature
                         ? 'Reading the photo…'
@@ -719,8 +774,7 @@ class _CollectScreenState extends State<CollectScreen>
               CollectionPage(
                 visible: _page == 1,
                 children: [
-                  const SizedBox(height: 22),
-                  const SectionHeader('Consent'),
+                  const SectionHeader('Consent *'),
                   _ConsentTile(
                     label: 'Consent form taken by Share India Team',
                     selected: _consentBy == 'SHARE_INDIA',
@@ -728,7 +782,7 @@ class _CollectScreenState extends State<CollectScreen>
                   ),
                   const SizedBox(height: 8),
                   _ConsentTile(
-                    label: 'Consent form taken by MJK Ngo',
+                    label: 'Consent form taken by MJK NGO',
                     selected: _consentBy == 'MJK_NGO',
                     onTap: () => _choose(() => _consentBy = 'MJK_NGO'),
                   ),
@@ -736,15 +790,10 @@ class _CollectScreenState extends State<CollectScreen>
                   const SizedBox(height: 22),
                   SectionHeader(
                     'Consent form — ${_formPages.length} of $formPagesMax',
-                    trailing: Text(
+                    trailing: SectionNote(
                       _formPages.isEmpty
-                          ? 'optional'
+                          ? '(optional)'
                           : '${_formPages.length} added',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.inkFaint,
-                      ),
                     ),
                   ),
                   PageStrip(
@@ -812,7 +861,7 @@ class _RepeatBanner extends StatelessWidget {
                     ? 'This collection was never recorded'
                     : 'Another collection for a patient already on file',
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: AppColors.inkSoft,
                 ),
@@ -880,7 +929,7 @@ class _FixCard extends StatelessWidget {
           title: Text('Finding you…'),
           subtitle: Text(
             'Waiting for an accurate fix',
-            style: TextStyle(fontSize: 12),
+            style: TextStyle(fontSize: 13),
           ),
         ),
       );
@@ -896,7 +945,7 @@ class _FixCard extends StatelessWidget {
           title: const Text('No location'),
           subtitle: Text(
             error ?? 'Turn on location and try again.',
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: 13),
           ),
           trailing: TextButton(onPressed: onRetry, child: const Text('Retry')),
         ),
@@ -912,15 +961,16 @@ class _FixCard extends StatelessWidget {
           Icons.my_location,
           color: rough ? AppColors.warn : AppColors.ok,
         ),
+        // Plain words first, coordinates last and small (C8).
         title: Text(
-          '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
-          style: const TextStyle(fontSize: 14, fontFamily: 'monospace'),
+          'Location found · accurate to ${fix!.accuracyM.round()} m',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
           rough
-              ? 'Accurate to about ${fix!.accuracyM.round()} m — move outside for a better fix'
-              : 'Accurate to about ${fix!.accuracyM.round()} m',
-          style: const TextStyle(fontSize: 12),
+              ? 'Rough — move outside for a better fix'
+              : '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
+          style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
         ),
         trailing: IconButton(
           tooltip: 'Check again',

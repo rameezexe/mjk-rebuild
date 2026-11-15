@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'core/api_client.dart';
@@ -15,6 +16,16 @@ Future<void> main() async {
   await LocalCache.instance.init();
   runApp(const MjkTransportApp());
 }
+
+/// Dark status-bar icons by default, for the light screens with no header
+/// (sign-in, waiting for approval), where white icons vanished on the
+/// near-white page (D3). Every blue header sets its own light icons, and the
+/// header's setting wins over this one.
+Widget darkStatusBarByDefault(BuildContext context, Widget? child) =>
+    AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: child!,
+    );
 
 class MjkTransportApp extends StatelessWidget {
   const MjkTransportApp({super.key});
@@ -33,6 +44,8 @@ class MjkTransportApp extends StatelessWidget {
         title: 'MJK Transport',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
+        navigatorObservers: [homeRouteObserver],
+        builder: darkStatusBarByDefault,
         home: const _Root(),
       ),
     );

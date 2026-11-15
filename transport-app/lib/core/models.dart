@@ -484,13 +484,23 @@ class PendingSample {
   final DateTime? collectedAt;
 
   /// "4 h", "20 min" — how long it has been in the bag.
-  String? get heldFor {
+  ///
+  /// Hours are rounded, not cut: 14 h 55 min used to read "14 h", which a
+  /// rider counting from the clock saw as an hour behind (C14). Under three
+  /// hours the minutes are kept, since they still matter.
+  String? get heldFor => heldForAt(DateTime.now());
+
+  String? heldForAt(DateTime now) {
     if (collectedAt == null) return null;
-    final d = DateTime.now().difference(collectedAt!);
+    final d = now.difference(collectedAt!);
     if (d.inMinutes < 1) return 'just now';
     if (d.inMinutes < 60) return '${d.inMinutes} min';
-    if (d.inHours < 24) return '${d.inHours} h';
-    return '${d.inDays} d';
+    if (d.inMinutes < 180) {
+      final m = d.inMinutes % 60;
+      return m == 0 ? '${d.inHours} h' : '${d.inHours} h $m min';
+    }
+    if (d.inHours < 24) return '${(d.inMinutes / 60).round()} h';
+    return '${(d.inHours / 24).round()} d';
   }
 
   factory PendingSample.fromJson(Map<String, dynamic> json) => PendingSample(

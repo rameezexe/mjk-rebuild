@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:signature/signature.dart';
 
 import '../theme.dart';
+import '../core/time_format.dart';
 
 /// A signature taken on its own, to replace one that never reached the server.
 ///
@@ -90,9 +90,9 @@ class _SignatureCaptureScreenState extends State<SignatureCaptureScreen> {
                     bottom: 10,
                     child: IgnorePointer(
                       child: Text(
-                        DateFormat('d MMM yyyy, h:mm a').format(_openedAt),
+                        fullDateTime(_openedAt),
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           color: Colors.white70,
                         ),
                       ),

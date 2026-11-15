@@ -6,7 +6,9 @@ import '../core/local_cache.dart';
 import '../core/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/saved_data.dart';
 import 'sample_detail_screen.dart';
+import '../core/time_format.dart';
 
 /// Runs filtered by queue status — the list behind each home-screen tile.
 class SamplesScreen extends StatefulWidget {
@@ -18,11 +20,18 @@ class SamplesScreen extends StatefulWidget {
   State<SamplesScreen> createState() => _SamplesScreenState();
 }
 
-class _SamplesScreenState extends State<SamplesScreen> {
+class _SamplesScreenState extends State<SamplesScreen>
+    with SavedDataRetry {
   List<Sample> _samples = [];
   bool _loading = true;
   String? _error;
   bool _fromCache = false;
+
+  /// Why saved data is shown: true when the server was never reached.
+  bool _noSignal = true;
+
+  @override
+  Future<void> retryLoad() => _load();
 
   String get _cacheKey => 'samples_${widget.status}';
 
@@ -46,6 +55,7 @@ class _SamplesScreenState extends State<SamplesScreen> {
         _loading = false;
         _fromCache = false;
       });
+      showingSavedData(false);
     } on ApiException catch (e) {
       if (!mounted) return;
       final cached = await LocalCache.instance.get(_cacheKey);
@@ -56,8 +66,10 @@ class _SamplesScreenState extends State<SamplesScreen> {
           _samples = res.items;
           _loading = false;
           _fromCache = true;
+          _noSignal = e.statusCode == 0;
           _error = null;
         });
+        showingSavedData(true);
       } else {
         setState(() {
           _error = e.message;
@@ -88,28 +100,9 @@ class _SamplesScreenState extends State<SamplesScreen> {
                     slivers: [
                       if (_fromCache)
                         SliverToBoxAdapter(
-                          child: Container(
-                            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: AppColors.muted,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              children: const [
-                                Icon(Icons.wifi_off,
-                                    size: 14, color: AppColors.inkSoft),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Showing cached data — pull to refresh',
-                                    style: TextStyle(
-                                        color: AppColors.inkSoft, fontSize: 12),
-                                  ),
-                                ),
-                              ],
-                            ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                            child: SavedDataBanner(noSignal: _noSignal),
                           ),
                         ),
                       if (_samples.isEmpty)
@@ -121,48 +114,116 @@ class _SamplesScreenState extends State<SamplesScreen> {
                           ),
                         )
                       else
-                        SliverList.separated(
-                          separatorBuilder: (_, _) =>
-                              const Divider(height: 1, indent: 16),
-                          itemCount: _samples.length,
-                          itemBuilder: (context, i) {
-                            final s = _samples[i];
-                            return ListTile(
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 6),
-                              title: Text(s.qrCode,
-                                  style: const TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14)),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: Text(
-                                  [
-                                    s.patientName ?? 'No patient name',
-                                    s.collectionPoint?.name,
-                                  ].where((v) => v != null).join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ),
-                              trailing: const Icon(Icons.chevron_right,
-                                  color: AppColors.inkFaint),
+                        // Cards with the patient, when, and how many tubes
+                        // (C12), rather than bare rows of serials.
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                          sliver: SliverList.separated(
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemCount: _samples.length,
+                            itemBuilder: (context, i) => _SampleCard(
+                              sample: _samples[i],
                               onTap: () async {
                                 await Navigator.of(context).push(
                                   MaterialPageRoute(
-                                    builder: (_) =>
-                                        SampleDetailScreen(sampleId: s.id),
+                                    builder: (_) => SampleDetailScreen(
+                                        sampleId: _samples[i].id),
                                   ),
                                 );
                                 if (mounted) _load();
                               },
-                            );
-                          },
+                            ),
+                          ),
                         ),
                     ],
                   ),
+      ),
+    );
+  }
+}
+
+class _SampleCard extends StatelessWidget {
+  const _SampleCard({required this.sample, required this.onTap});
+  final Sample sample;
+  final VoidCallback onTap;
+
+  /// When the latest step of this trip happened: collected, or handed over.
+  DateTime? get _when {
+    final legs = sample.currentLegs;
+    if (legs.isEmpty) return null;
+    return legs
+        .map((l) => l.occurredAt)
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = sample;
+    final when = _when;
+    final tubes = s.currentSpecimenKinds.length;
+    final name = s.patientName?.isNotEmpty == true ? s.patientName! : null;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name ?? s.qrCode,
+                      style: const TextStyle(
+                          fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                    if (name != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        s.qrCode,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontFamily: 'monospace',
+                            color: AppColors.inkSoft),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (when != null)
+                          StatusPill(
+                            dayAndTime(when),
+                            icon: Icons.schedule,
+                          ),
+                        if (tubes > 0)
+                          StatusPill(
+                            '$tubes ${tubes == 1 ? 'tube' : 'tubes'}',
+                            tone: ChipTone.accent,
+                          ),
+                      ],
+                    ),
+                    if (s.collectionPoint?.name case final site?) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        site,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.inkSoft),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: AppColors.inkFaint),
+            ],
+          ),
+        ),
       ),
     );
   }

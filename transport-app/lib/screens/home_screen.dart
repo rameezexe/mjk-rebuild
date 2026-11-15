@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -15,12 +14,21 @@ import '../core/qr_label.dart';
 import '../core/reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/saved_data.dart';
 import 'collect_screen.dart';
 import 'sample_detail_screen.dart';
 import 'samples_screen.dart';
 import 'submit_checkin_screen.dart';
 import 'scan_screen.dart';
 import 'sites_screen.dart';
+import 'tutorial_screen.dart';
+import '../core/time_format.dart';
+
+/// Tells the home screen when it is back on top, however the rider got there.
+///
+/// Registered on the app's navigator in `main.dart`. Typed to [PageRoute] so a
+/// dialog or menu closing over home does not count as coming back to it.
+final homeRouteObserver = RouteObserver<PageRoute<dynamic>>();
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -29,11 +37,18 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with RouteAware, SavedDataRetry {
   QueueCounts? _counts;
   bool _loading = true;
   String? _error;
   bool _fromCache = false;
+
+  /// Why saved data is shown: true when the server was never reached.
+  bool _noSignal = true;
+
+  @override
+  Future<void> retryLoad() => _load();
 
   /// An unfinished collection, if one is on disk. Offered here because this is
   /// the screen a rider lands on after the app was killed, and the draft is
@@ -88,6 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _resumeDraft(CollectionDraftSnapshot snap) async {
     final d = snap.draft;
     final navigator = Navigator.of(context);
+    // No reload after this returns: see [didPopNext].
     await navigator.push(
       MaterialPageRoute(
         builder: (_) => CollectScreen(
@@ -103,7 +119,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
-    if (mounted) await _load();
   }
 
   Future<void> _discardDraft(CollectionDraftSnapshot snap) async {
@@ -152,10 +167,37 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _load();
+    // The guide opens by itself the first time anyone signs in on this phone.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showTutorialIfFirstTime(context);
+    });
     // Android 13+ shows this once. Asked here rather than at sign-in so the
     // courier sees it in the context of their own queue.
     unawaited(Reminders.requestPermission());
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute) homeRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void dispose() {
+    homeRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  /// Reload whenever home is uncovered.
+  ///
+  /// Not done when the pushed route's future completes: the collection flow
+  /// moves on with `pushReplacement` (scan → form → record), and a replaced
+  /// route completes at the moment it is replaced -- before anything is saved.
+  /// Home then showed the counts from before the collection until the rider
+  /// pulled down (A2). This fires only when the screen above home is popped.
+  @override
+  void didPopNext() => _load();
 
   Future<void> _load() async {
     setState(() => _error = null);
@@ -171,6 +213,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _loading = false;
         _fromCache = false;
       });
+      showingSavedData(false);
       unawaited(Reminders.syncPendingSamples(counts.toSubmitToLab));
       // Refresh the NGO label pools while there is clearly signal. Riders lose
       // it mid-round, and a pool is only useful if it arrived beforehand.
@@ -185,8 +228,10 @@ class _HomeScreenState extends State<HomeScreen> {
           _counts = QueueCounts.fromJson(cached as Map<String, dynamic>);
           _loading = false;
           _fromCache = true;
+          _noSignal = e.statusCode == 0;
           _error = null;
         });
+        showingSavedData(true);
       } else {
         setState(() {
           _error = e.message;
@@ -196,9 +241,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _open(Widget screen) async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-    if (mounted) _load();
+  /// Opens [screen] over home. Home reloads when it is uncovered again; see
+  /// [didPopNext].
+  void _open(Widget screen) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
   }
 
   @override
@@ -211,7 +257,17 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         // Logo, per the NGO: the first thing on the screen should say whose
         // app this is.
-        title: BrandMark(size: 40),
+        // The logo is wider than tall; squeezed into a square it showed as a
+        // small white square on the teal bar (C14). Its own shape, on a white
+        // tile, with the app's name beside it.
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const BrandMark(),
+            const SizedBox(width: 10),
+            const Text('MJK Transport'),
+          ],
+        ),
         actions: [
           // The NGO wanted the home screen to be the four boxes and nothing
           // else. These three still have to be reachable — a courier heading
@@ -226,6 +282,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: Icons.place_outlined,
                 label: 'Find a site',
                 onTap: () => _open(const SitesScreen()),
+              ),
+              _menuItem(
+                icon: Icons.help_outline,
+                label: 'How it works',
+                onTap: () => openTutorial(context),
               ),
               const PopupMenuDivider(),
               _menuItem(
@@ -246,8 +307,9 @@ class _HomeScreenState extends State<HomeScreen> {
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  // Greeting on the left, scanner on the right — the scan is
-                  // the one thing a courier reaches for without reading.
+                  // Greeting only: scanning is the "Collect Sample" box below.
+                  // A second scan button here was a second way in to the same
+                  // screen (C14).
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -274,8 +336,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      _ScanButton(onTap: () => _open(const ScanScreen())),
                     ],
                   ),
                   const SizedBox(height: 18),
@@ -318,27 +378,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
 
                   if (_fromCache) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.muted,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        children: const [
-                          Icon(Icons.wifi_off, size: 14, color: AppColors.inkSoft),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Showing cached data — pull to refresh',
-                              style: TextStyle(
-                                  color: AppColors.inkSoft, fontSize: 12),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    SavedDataBanner(noSignal: _noSignal),
                     const SizedBox(height: 14),
                   ],
 
@@ -373,12 +413,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     right: _ActionBox(
                       icon: Icons.inventory_2_outlined,
-                      label: 'All Collected Sample Details',
+                      label: 'In my bag',
                       detail: 'Collected, not yet at the lab',
                       count: _counts?.toSubmitToLab,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COLLECTED',
-                        title: 'Collected samples',
+                        title: 'In my bag',
                       )),
                     ),
                   ),
@@ -392,12 +432,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     right: _ActionBox(
                       icon: Icons.science_outlined,
-                      label: 'All Submitted Sample Details',
+                      label: 'Given to lab',
                       detail: 'Handed over to the lab — done',
                       count: _counts?.completed,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COMPLETED',
-                        title: 'Submitted samples',
+                        title: 'Given to lab',
                       )),
                     ),
                   ),
@@ -497,7 +537,7 @@ class _PendingRow extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 12, color: AppColors.inkSoft),
+                              fontSize: 13, color: AppColors.inkSoft),
                         ),
                       ],
                     ],
@@ -527,11 +567,10 @@ class _TodayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fmt = DateFormat('h:mm a');
     final span = [
-      if (run.firstAt != null) fmt.format(run.firstAt!),
+      if (run.firstAt != null) clockTime(run.firstAt!),
       if (run.lastAt != null && run.lastAt != run.firstAt)
-        fmt.format(run.lastAt!),
+        clockTime(run.lastAt!),
     ].join(' — ');
 
     return Card(
@@ -557,7 +596,7 @@ class _TodayCard extends StatelessWidget {
                   Text(
                     span,
                     style: const TextStyle(
-                        fontSize: 12, color: AppColors.inkSoft),
+                        fontSize: 13, color: AppColors.inkSoft),
                   ),
                 ],
               ),
@@ -591,7 +630,7 @@ class _Stat extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+            style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
           ),
         ],
       ),
@@ -621,35 +660,6 @@ class _BoxRow extends StatelessWidget {
   }
 }
 
-/// Square scanner button that sits beside the greeting.
-class _ScanButton extends StatelessWidget {
-  const _ScanButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.accent,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: const SizedBox(
-          width: 54,
-          height: 54,
-          child: Tooltip(
-            message: 'Scan a sample',
-            child: Icon(Icons.qr_code_scanner, color: Colors.white, size: 26),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One of the four home boxes. The count, when there is one, sits in the top
-/// right corner so the courier can read all four totals down one edge.
 class _ActionBox extends StatelessWidget {
   const _ActionBox({
     required this.icon,
@@ -705,7 +715,7 @@ class _ActionBox extends StatelessWidget {
                   Text(
                     detail,
                     style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: 13,
                       height: 1.25,
                       color: AppColors.inkSoft,
                     ),
@@ -761,7 +771,7 @@ class _SessionExpiryBanner extends StatelessWidget {
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              'Your session expires soon. Re-login to stay signed in.',
+              'Your session expires soon.',
               style: TextStyle(color: AppColors.warn, fontSize: 13),
             ),
           ),
@@ -771,7 +781,7 @@ class _SessionExpiryBanner extends StatelessWidget {
               foregroundColor: AppColors.warn,
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
-            child: const Text('Sign in', style: TextStyle(fontWeight: FontWeight.w700)),
+            child: const Text('Sign in again', style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -822,7 +832,7 @@ class _ReLoginSheetState extends State<_ReLoginSheet> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Re-login')),
+      appBar: AppBar(title: const Text('Sign in again')),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
@@ -926,8 +936,8 @@ class _ResumeCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '${snapshot.draft.qrCode} · started ${DateFormat('d MMM, HH:mm').format(snapshot.startedAt)}',
-            style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            '${snapshot.draft.qrCode} · started ${dayAndTime(snapshot.startedAt)}',
+            style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
           ),
           const SizedBox(height: 12),
           Row(

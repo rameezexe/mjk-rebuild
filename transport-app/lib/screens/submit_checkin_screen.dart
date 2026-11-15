@@ -7,6 +7,7 @@ import '../core/submit_draft.dart';
 import '../core/temperature_ocr.dart';
 import '../core/photos.dart';
 import '../theme.dart';
+import '../widgets/collection_steps.dart';
 import '../widgets/common.dart';
 import 'photo_edit_screen.dart';
 import 'submit_line_list_screen.dart';
@@ -30,6 +31,13 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
   List<IrlLab> _labs = [];
   IrlLab? _nearestLab;
   String? _city;
+
+  /// The lab list is being fetched for the current fix.
+  bool _labsLoading = false;
+
+  /// The lab list could not be fetched (no signal, server error). Kept apart
+  /// from an empty answer, which is the only case where "ask an admin" is true.
+  String? _labsError;
 
   /// The rider has said they are at the lab although the fix puts them outside
   /// the radius. Indoors at a lab is exactly where GPS degrades, so a poor fix
@@ -60,6 +68,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
       _fixError = null;
       _nearestLab = null;
       _city = null;
+      _labsError = null;
       _overrideTaken = false;
     });
     try {
@@ -73,13 +82,17 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _fixError = e.toString();
+        _fixError = describeLocationError(e);
         _locating = false;
       });
     }
   }
 
   Future<void> _loadLabs(Fix fix) async {
+    setState(() {
+      _labsLoading = true;
+      _labsError = null;
+    });
     try {
       final api = context.read<ApiClient>();
       final list = await api.get('/transport/irl-labs', query: {
@@ -97,6 +110,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
         ..sort((a, b) => a.distanceM!.compareTo(b.distanceM!));
       if (located.isEmpty) {
         setState(() {
+          _labsLoading = false;
           _city = null;
           _labs = [];
           _nearestLab = null;
@@ -105,12 +119,19 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
       }
       final nearest = located.first;
       setState(() {
+        _labsLoading = false;
         _city = nearest.city;
         _labs = located.where((l) => l.city == nearest.city).toList();
         _nearestLab = nearest;
       });
-    } on ApiException {
-      // Non-fatal — rider picks manually.
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _labsLoading = false;
+        _labsError = e.statusCode == 0
+            ? 'Could not load the labs. Check your signal, then tap Retry.'
+            : 'Could not load the labs. Tap Retry.';
+      });
     }
   }
 
@@ -167,7 +188,9 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
 
   String? get _blocker {
     if (_locating) return 'Getting your location…';
-    if (_fix == null) return 'Location required. Tap Retry.';
+    if (_fix == null) return 'Your location is needed. Tap Retry.';
+    if (_labsLoading) return 'Loading the labs…';
+    if (_labsError != null) return 'The labs could not be loaded. Tap Retry.';
     if (_nearestLab == null) {
       return 'No labs with a set location are available. Ask an admin to add '
           'the lab locations.';
@@ -186,37 +209,62 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
   Future<void> _confirmOverride() async {
     final lab = _nearestLab;
     if (lab == null || lab.distanceM == null) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Are you at the lab?'),
-        content: Text(
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.location_searching,
+      title: 'Are you at the lab?',
+      message:
           'Your phone places you ${formatDistanceM(lab.distanceM!)} from '
           '${lab.name}. GPS is often poor inside buildings.\n\n'
           'Only continue if you are at the lab now. The hand-over will be '
           'marked as recorded without a location match.',
+      confirmLabel: 'I am at the lab',
+    );
+    if (ok && mounted) setState(() => _overrideTaken = true);
+  }
+
+  /// Lists the labs near the rider, nearest first as loaded, to choose
+  /// another than the one found.
+  Future<void> _pickLab() async {
+    final chosen = await showModalBottomSheet<IrlLab>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Choose the lab',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+            for (final l in _labs)
+              ListTile(
+                title: Text(l.name),
+                subtitle: l.distanceM == null
+                    ? null
+                    : Text('${formatDistanceM(l.distanceM!)} away',
+                        style: const TextStyle(fontSize: 13)),
+                trailing: identical(l, _nearestLab)
+                    ? const Icon(Icons.check, color: AppColors.accent)
+                    : null,
+                onTap: () => Navigator.of(ctx).pop(l),
+              ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('I am at the lab'),
-          ),
-        ],
       ),
     );
-    if (ok == true && mounted) setState(() => _overrideTaken = true);
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _nearestLab = chosen;
+      _overrideTaken = false;
+    });
   }
 
   void _continue() {
-    final blocker = _blocker;
-    if (blocker != null) {
-      showErrorDialog(context, blocker);
-      return;
-    }
+    // Continue is disabled while there is a blocker, and the reason is shown
+    // above it; this only guards against a tap racing a state change.
+    if (_blocker != null) return;
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => SubmitLineListScreen(
         draft: SubmitDraft(
@@ -236,27 +284,76 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
     final dist = lab?.distanceM;
     final hasCoords = dist != null;
     final inside = hasCoords && dist <= submitGeofenceM;
+    final blocker = _blocker;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Submit to lab')),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: FilledButton(
-            onPressed: _blocker == null ? _continue : null,
-            child: const Text('Continue'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Why Continue is grey. Without this the rider sees a dead button
+              // and no reason.
+              if (blocker != null) ...[
+                Text(
+                  blocker,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
+                ),
+                const SizedBox(height: 8),
+              ],
+              FilledButton(
+                onPressed: blocker == null ? _continue : null,
+                child: const Text('Continue'),
+              ),
+            ],
           ),
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const CollectionSteps(
+            current: 0,
+            labels: handOverStepLabels,
+            title: 'Check in at the lab',
+            subtitle:
+                'Confirm your location and the lab you are handing over to.',
+          ),
           const SectionHeader('Your location'),
           _FixCard(fix: _fix, locating: _locating, error: _fixError, onRetry: _locate),
 
           const SizedBox(height: 22),
           SectionHeader(_city == null ? 'Lab' : 'Lab · $_city'),
-          if (lab == null && !_locating)
+          if (_locating || _labsLoading)
+            const SizedBox.shrink()
+          else if (_fix == null)
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.science_outlined, color: AppColors.inkSoft),
+                title: Text('Waiting for your location'),
+                subtitle: Text(
+                    'The lab is found from your location. Get your location '
+                    'first.',
+                    style: TextStyle(fontSize: 13)),
+              ),
+            )
+          else if (_labsError != null)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.signal_cellular_connected_no_internet_0_bar,
+                    color: AppColors.danger),
+                title: const Text('Labs not loaded'),
+                subtitle: Text(_labsError!, style: const TextStyle(fontSize: 13)),
+                trailing: TextButton(
+                    onPressed: () => _loadLabs(_fix!),
+                    child: const Text('Retry')),
+              ),
+            )
+          else if (lab == null)
             const Card(
               child: ListTile(
                 leading: Icon(Icons.science_outlined, color: AppColors.warn),
@@ -264,10 +361,10 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                 subtitle: Text(
                     'No IRL labs near you have a location set yet. '
                     'Ask an admin to add them.',
-                    style: TextStyle(fontSize: 12)),
+                    style: TextStyle(fontSize: 13)),
               ),
             )
-          else if (lab != null)
+          else
             Card(
               child: ListTile(
                 leading: Icon(
@@ -285,8 +382,16 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                       : inside
                           ? 'Within range · ${formatDistanceM(dist)} away'
                           : '${formatDistanceM(dist)} away — must be within ${submitGeofenceM.round()} m',
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: 13),
                 ),
+                // The lab is named once, on this card (C9); "Change" opens
+                // the list instead of a second box repeating the same name.
+                trailing: _labs.length > 1
+                    ? TextButton(
+                        onPressed: _pickLab,
+                        child: const Text('Change'),
+                      )
+                    : null,
               ),
             ),
           if (lab != null && hasCoords && !inside) ...[
@@ -299,7 +404,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                   subtitle: Text(
                     'Your location could not confirm it, so this hand-over will '
                     'be marked as overridden.',
-                    style: TextStyle(fontSize: 12),
+                    style: TextStyle(fontSize: 13),
                   ),
                 ),
               )
@@ -310,36 +415,26 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                 label: const Text('I am at the lab — record anyway'),
               ),
           ],
-          if (_labs.length > 1) ...[
-            const SizedBox(height: 8),
-            DropdownButtonFormField<IrlLab>(
-              initialValue: _nearestLab,
-              decoration: const InputDecoration(labelText: 'Change lab'),
-              items: _labs
-                  .map((l) => DropdownMenuItem(value: l, child: Text(l.name)))
-                  .toList(),
-              onChanged: (v) => setState(() {
-                _nearestLab = v;
-                _overrideTaken = false;
-              }),
-            ),
-          ],
 
           const SizedBox(height: 22),
-          const SectionHeader('Transport box'),
+          // Called the sample box here too, as at collection; both are
+          // optional at the lab, and each says so (C9, D5).
+          const SectionHeader('Sample box'),
           PhotoTile(
-            label: 'Photo of the transport box',
+            label: 'Photo of the sample box (optional)',
             hint: 'Date, time and position are stamped onto the photo.',
             done: _boxPhoto != null,
+            photo: _boxPhoto?.bytes,
             onTap: _captureBox,
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _temperature,
+            scrollPadding: fieldScrollPadding,
             keyboardType:
                 const TextInputType.numberWithOptions(decimal: true, signed: true),
             decoration: InputDecoration(
-              labelText: 'Box temperature',
+              labelText: 'Box temperature (optional)',
               suffixText: '°C',
               helperText: _readingTemperature
                   ? 'Reading the photo…'
@@ -383,7 +478,7 @@ class _FixCard extends StatelessWidget {
           ),
           title: Text('Finding you…'),
           subtitle: Text('Waiting for an accurate fix',
-              style: TextStyle(fontSize: 12)),
+              style: TextStyle(fontSize: 13)),
         ),
       );
     }
@@ -393,7 +488,7 @@ class _FixCard extends StatelessWidget {
           leading: const Icon(Icons.location_off_outlined, color: AppColors.danger),
           title: const Text('No location'),
           subtitle: Text(error ?? 'Turn on location and try again.',
-              style: const TextStyle(fontSize: 12)),
+              style: const TextStyle(fontSize: 13)),
           trailing: TextButton(onPressed: onRetry, child: const Text('Retry')),
         ),
       );
@@ -403,15 +498,16 @@ class _FixCard extends StatelessWidget {
       child: ListTile(
         leading: Icon(Icons.my_location,
             color: rough ? AppColors.warn : AppColors.ok),
+        // Plain words first, coordinates last and small (C8).
         title: Text(
-          '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
-          style: const TextStyle(fontSize: 14, fontFamily: 'monospace'),
+          'Location found · accurate to ${fix!.accuracyM.round()} m',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
           rough
-              ? 'Accurate to about ${fix!.accuracyM.round()} m — move outside for a better fix'
-              : 'Accurate to about ${fix!.accuracyM.round()} m',
-          style: const TextStyle(fontSize: 12),
+              ? 'Rough — move outside for a better fix'
+              : '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
+          style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
         ),
         trailing: IconButton(
           tooltip: 'Check again',

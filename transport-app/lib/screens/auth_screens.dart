@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -17,7 +19,14 @@ class SignInScreen extends StatefulWidget {
 }
 
 class _SignInScreenState extends State<SignInScreen> {
-  final _form = GlobalKey<FormState>();
+  /// Replaced when switching between sign-in and create-account, so neither
+  /// form inherits the other's errors (B8). Typed text lives in the
+  /// controllers and is kept.
+  var _form = GlobalKey<FormState>();
+
+  /// A submit has failed validation: from then on each box re-checks as the
+  /// rider types, so a fixed field loses its error at once (B8).
+  bool _triedOnce = false;
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -28,12 +37,36 @@ class _SignInScreenState extends State<SignInScreen> {
   bool _obscure = true;
   String? _error;
 
+  /// The email last signed in with on this phone, filled in again after
+  /// sign-out (C15). Only the address; the password is never kept.
+  static const _lastEmailKey = 'mjk.lastEmail';
+  static const _prefs = FlutterSecureStorage();
+
+  /// Room kept below a box the keyboard opens on: enough for the password
+  /// rules under the password box, and for the button under the last box
+  /// (C15), which the keyboard used to cover.
+  static const _roomBelow = EdgeInsets.fromLTRB(20, 20, 20, 220);
+
   @override
   void initState() {
     super.initState();
     // "Your session expired" -- the rider did not ask to be here.
     _error = context.read<AuthController>().signedOutMessage;
+    _prefs.read(key: _lastEmailKey).then((email) {
+      if (mounted && email != null && _email.text.isEmpty) {
+        setState(() => _email.text = email);
+      }
+    }).catchError((_) {});
   }
+
+  Widget _eye() => IconButton(
+        tooltip: _obscure ? 'Show password' : 'Hide password',
+        icon: Icon(
+          _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+          color: AppColors.inkFaint,
+        ),
+        onPressed: () => setState(() => _obscure = !_obscure),
+      );
 
   /// Emails a 6-digit reset code, then opens the code + new-password screen.
   Future<void> _forgotPassword() async {
@@ -51,10 +84,15 @@ class _SignInScreenState extends State<SignInScreen> {
               style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
             ),
             const SizedBox(height: 14),
+            // Wraps, so a long address shows whole in this narrow popup (A12).
             TextField(
               controller: controller,
               keyboardType: TextInputType.emailAddress,
               autocorrect: false,
+              minLines: 1,
+              maxLines: 3,
+              textInputAction: TextInputAction.done,
+              inputFormatters: [FilteringTextInputFormatter.deny('\n')],
               decoration: const InputDecoration(labelText: 'Email'),
             ),
           ],
@@ -104,8 +142,17 @@ class _SignInScreenState extends State<SignInScreen> {
     super.dispose();
   }
 
+  /// The server's wording for a wrong email or password, which riders read
+  /// as jargon. Matched exactly: other 401 reasons ("Email not verified…")
+  /// are already plain and are shown as sent.
+  static String _plain(String message) =>
+      message == 'Invalid credentials' ? 'Wrong email or password.' : message;
+
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    if (!_form.currentState!.validate()) {
+      setState(() => _triedOnce = true);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -128,11 +175,16 @@ class _SignInScreenState extends State<SignInScreen> {
         );
       } else {
         await auth.signIn(_email.text, _password.text);
+        _prefs
+            .write(key: _lastEmailKey, value: _email.text.trim())
+            .catchError((_) {});
       }
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = _plain(e.message));
     } catch (_) {
-      setState(() => _error = 'Something went wrong. Please try again.');
+      if (mounted) {
+        setState(() => _error = 'Something went wrong. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -149,27 +201,20 @@ class _SignInScreenState extends State<SignInScreen> {
               constraints: const BoxConstraints(maxWidth: 420),
               child: Form(
                 key: _form,
+                autovalidateMode: _triedOnce
+                    ? AutovalidateMode.onUserInteraction
+                    : AutovalidateMode.disabled,
+                // The server's answer was about what was typed before; once
+                // the rider edits, it no longer applies.
+                onChanged: () {
+                  if (_error != null) setState(() => _error = null);
+                },
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: AppColors.accent,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Text(
-                          'M',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
+                    // The real logo, as on home — not a placeholder "M" (D3).
+                    const Center(
+                      child: BrandMark(height: 56, outlined: true),
                     ),
                     const SizedBox(height: 20),
                     const Text(
@@ -193,8 +238,10 @@ class _SignInScreenState extends State<SignInScreen> {
 
                     if (_registering) ...[
                       TextFormField(
+                        key: const ValueKey('name'),
                         controller: _name,
                         textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(labelText: 'Full name'),
                         validator: (v) => (v == null || v.trim().length < 2)
                             ? 'Enter your name'
@@ -204,9 +251,11 @@ class _SignInScreenState extends State<SignInScreen> {
                     ],
 
                     TextFormField(
+                      key: const ValueKey('email'),
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
                       autocorrect: false,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(labelText: 'Email'),
                       validator: (v) => (v == null || !v.contains('@'))
                           ? 'Enter a valid email'
@@ -215,22 +264,21 @@ class _SignInScreenState extends State<SignInScreen> {
                     const SizedBox(height: 14),
 
                     TextFormField(
+                      key: const ValueKey('password'),
                       controller: _password,
                       obscureText: _obscure,
+                      scrollPadding: _roomBelow,
+                      // Signing in, this is the last box: Done signs in.
+                      textInputAction: _registering
+                          ? TextInputAction.next
+                          : TextInputAction.done,
+                      onFieldSubmitted: _registering ? null : (_) => _submit(),
                       onChanged: _registering
                           ? (_) => setState(() {})
                           : null,
                       decoration: InputDecoration(
                         labelText: 'Password',
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscure
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: AppColors.inkFaint,
-                          ),
-                          onPressed: () => setState(() => _obscure = !_obscure),
-                        ),
+                        suffixIcon: _eye(),
                       ),
                       validator: (v) {
                         if (v == null || v.isEmpty) return 'Enter your password';
@@ -246,10 +294,15 @@ class _SignInScreenState extends State<SignInScreen> {
                       PasswordChecklist(password: _password.text),
                       const SizedBox(height: 14),
                       TextFormField(
+                        key: const ValueKey('confirm'),
                         controller: _confirm,
                         obscureText: _obscure,
-                        decoration: const InputDecoration(
-                            labelText: 'Confirm password'),
+                        scrollPadding: _roomBelow,
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) => _submit(),
+                        decoration: InputDecoration(
+                            labelText: 'Confirm password',
+                            suffixIcon: _eye()),
                         validator: (v) => v != _password.text
                             ? 'Passwords do not match'
                             : null,
@@ -290,6 +343,8 @@ class _SignInScreenState extends State<SignInScreen> {
                           : () => setState(() {
                                 _registering = !_registering;
                                 _error = null;
+                                _triedOnce = false;
+                                _form = GlobalKey<FormState>();
                               }),
                       child: Text(
                         _registering
@@ -302,7 +357,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     const Text(
                       'New accounts need administrator approval before first sign in.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.inkFaint, fontSize: 12),
+                      style: TextStyle(color: AppColors.inkFaint, fontSize: 13),
                     ),
                   ],
                 ),

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -10,9 +9,11 @@ import '../core/qr_label.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/saved_data.dart';
 import 'collect_screen.dart';
 import 'scan_screen.dart';
 import 'signature_capture_screen.dart';
+import '../core/time_format.dart';
 
 /// One run: what has been done, and the next stage to record.
 class SampleDetailScreen extends StatefulWidget {
@@ -23,11 +24,18 @@ class SampleDetailScreen extends StatefulWidget {
   State<SampleDetailScreen> createState() => _SampleDetailScreenState();
 }
 
-class _SampleDetailScreenState extends State<SampleDetailScreen> {
+class _SampleDetailScreenState extends State<SampleDetailScreen>
+    with SavedDataRetry {
   Sample? _sample;
   bool _loading = true;
   String? _error;
   bool _fromCache = false;
+
+  /// Why saved data is shown: true when the server was never reached.
+  bool _noSignal = true;
+
+  @override
+  Future<void> retryLoad() => _load();
 
   String get _cacheKey => 'sample_${widget.sampleId}';
 
@@ -57,6 +65,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
         _loading = false;
         _fromCache = false;
       });
+      showingSavedData(false);
     } on ApiException catch (e) {
       if (!mounted) return;
       final cached = await LocalCache.instance.get(_cacheKey);
@@ -65,8 +74,10 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
           _sample = Sample.fromJson(cached as Map<String, dynamic>);
           _loading = false;
           _fromCache = true;
+          _noSignal = e.statusCode == 0;
           _error = null;
         });
+        showingSavedData(true);
       } else {
         setState(() {
           _error = e.message;
@@ -248,7 +259,6 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
   Widget build(BuildContext context) {
     final s = _sample;
     final next = s?.nextStage;
-    final fmt = DateFormat('d MMM, HH:mm');
 
     return Scaffold(
       appBar: AppBar(title: Text(s?.qrCode ?? 'Sample')),
@@ -265,34 +275,17 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                     padding: const EdgeInsets.all(16),
                     children: [
                       if (_fromCache) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: AppColors.muted,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: const [
-                              Icon(Icons.wifi_off,
-                                  size: 14, color: AppColors.inkSoft),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Showing cached data — pull to refresh',
-                                  style: TextStyle(
-                                      color: AppColors.inkSoft, fontSize: 12),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        SavedDataBanner(noSignal: _noSignal),
                         const SizedBox(height: 14),
                       ],
-                      StatusPill(s!.statusLabel,
-                          tone: s.status == 'COMPLETED'
-                              ? ChipTone.ok
-                              : ChipTone.accent),
+                      // Its own width, not the screen's (C11).
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: StatusPill(s!.statusLabel,
+                            tone: s.status == 'COMPLETED'
+                                ? ChipTone.ok
+                                : ChipTone.accent),
+                      ),
                       const SizedBox(height: 18),
 
                       const SectionHeader('Details'),
@@ -312,7 +305,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                 const Divider(height: 18),
                                 _row(
                                   'Specimens',
-                                  s.specimenKinds
+                                  sortedSpecimens(s.specimenKinds)
                                       .map((k) => specimenName(k))
                                       .join(', '),
                                 ),
@@ -341,13 +334,14 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                           child: Padding(
                             padding: const EdgeInsets.all(14),
                             child: Column(
+                              // Grouped by who collected them, in reading
+                              // order, so a name is said once rather than on
+                              // every tube (C11).
                               children: [
-                                for (var i = 0; i < s.tubes.length; i++) ...[
+                                for (final (i, g)
+                                    in _tubesByCollector(s).indexed) ...[
                                   if (i > 0) const Divider(height: 18),
-                                  _row(
-                                    specimenName(s.tubes[i].specimenKind),
-                                    s.tubes[i].collectedByName,
-                                  ),
+                                  _row(g.$1, g.$2),
                                 ],
                               ],
                             ),
@@ -407,7 +401,8 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                         color: AppColors.ok, size: 20),
                                     const SizedBox(width: 10),
                                     Text(
-                                      'Consent form — ${s.formPhotoKeys.length} pages',
+                                      'Consent form — ${s.formPhotoKeys.length} '
+                                      '${s.formPhotoKeys.length == 1 ? 'page' : 'pages'}',
                                       style: const TextStyle(fontSize: 15),
                                     ),
                                   ],
@@ -432,28 +427,26 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                           ),
                         )
                       else
+                        // An older sample's single image opens to view, never
+                        // the camera: a stray tap used to start a "replacement"
+                        // that the server files as a new page, after which the
+                        // app showed only that page and the original vanished
+                        // from view (A7). With no form at all, there is
+                        // nothing to lose, so a tap still adds one.
                         _DocumentTile(
                           slot: PhotoSlot.form,
                           attached: s.formPhotoKey != null,
                           busy: _uploading == PhotoSlot.form,
-                          onTap: () => _attach(PhotoSlot.form),
-                          onView: s.formPhotoKey != null
+                          onTap: s.formPhotoKey != null
                               ? () => _viewPhoto(s.formPhotoKey!)
-                              : null,
+                              : () => _attach(PhotoSlot.form),
                         ),
 
                       const SizedBox(height: 22),
                       SectionHeader(
                         'Progress',
                         trailing: s.currentRound > 1
-                            ? Text(
-                                '${s.currentRound} collections',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.inkFaint,
-                                ),
-                              )
+                            ? SectionNote('${s.currentRound} collections')
                             : null,
                       ),
                       // The trip in progress only. An earlier round's legs are
@@ -495,9 +488,13 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                               ),
                               title: Text(
                                 stage.label,
+                                // Bold only when tapping it does something; a
+                                // bold "Submit to lab" looked like a button
+                                // and did nothing (C11).
                                 style: TextStyle(
-                                  fontWeight:
-                                      isNext ? FontWeight.w700 : FontWeight.w500,
+                                  fontWeight: recoverable
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
                                   color: done || isNext
                                       ? AppColors.ink
                                       : AppColors.inkFaint,
@@ -505,7 +502,15 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                 ),
                               ),
                               subtitle: leg == null
-                                  ? null
+                                  ? (isNext && !recoverable
+                                      ? const Text(
+                                          'Next step. Done at the lab, with '
+                                          'the other samples you hand over.',
+                                          style: TextStyle(
+                                              fontSize: 13,
+                                              color: AppColors.inkSoft),
+                                        )
+                                      : null)
                                   : Padding(
                                       padding: const EdgeInsets.only(top: 4),
                                       child: Column(
@@ -514,17 +519,26 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                         children: [
                                           Text(
                                             [
-                                              fmt.format(leg.occurredAt),
+                                              dayAndTime(leg.occurredAt),
                                               if (leg.temperatureC != null)
                                                 '${leg.temperatureC}°C',
                                             ].join(' · '),
-                                            style: const TextStyle(fontSize: 12),
+                                            style: const TextStyle(fontSize: 13),
                                           ),
                                           if (leg.ackName != null)
                                             Text('Signed by ${leg.ackName}',
                                                 style: const TextStyle(
-                                                    fontSize: 11,
+                                                    fontSize: 13,
                                                     color: AppColors.inkFaint)),
+                                          // What "Unverified" means (C11).
+                                          if (leg.geofenceOverridden)
+                                            const Text(
+                                                'Unverified: the phone could '
+                                                'not confirm the place, so the '
+                                                'rider confirmed it.',
+                                                style: TextStyle(
+                                                    fontSize: 13,
+                                                    color: AppColors.warn)),
                                           for (final what
                                               in leg.missingEvidence)
                                             _MissingEvidence(
@@ -555,7 +569,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                                             Text(
                                               'Record now',
                                               style: TextStyle(
-                                                fontSize: 12,
+                                                fontSize: 13,
                                                 fontWeight: FontWeight.w700,
                                                 color: AppColors.accent,
                                               ),
@@ -576,23 +590,41 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
     );
   }
 
-  Widget _row(String label, String? value) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 130,
-            child: Text(label,
-                style: const TextStyle(
-                    color: AppColors.inkFaint, fontSize: 13)),
-          ),
-          Expanded(
-            child: Text(value ?? '—',
+  /// Label above value, not in a fixed 130 px column that clipped at a
+  /// large font (C11).
+  Widget _row(String label, String? value) => SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style:
+                    const TextStyle(color: AppColors.inkFaint, fontSize: 13)),
+            const SizedBox(height: 2),
+            Text(value ?? '—',
                 style: TextStyle(
                     color: value == null ? AppColors.inkFaint : AppColors.ink,
                     fontSize: 14)),
-          ),
-        ],
+          ],
+        ),
       );
+
+  /// (tube names, "Collected by …") per collector, tubes in reading order.
+  List<(String, String?)> _tubesByCollector(Sample s) {
+    final byName = <String?, List<String>>{};
+    final tubes = [...s.tubes]
+      ..sort((a, b) => compareSpecimens(a.specimenKind, b.specimenKind));
+    for (final t in tubes) {
+      (byName[t.collectedByName] ??= []).add(specimenName(t.specimenKind));
+    }
+    return [
+      for (final e in byName.entries)
+        (
+          e.value.join(', '),
+          e.key == null ? null : 'Collected by ${e.key}',
+        ),
+    ];
+  }
 }
 
 /// Offers the next collection from a patient's sheet.
@@ -636,7 +668,7 @@ class _AnotherTubeCard extends StatelessWidget {
                       Text(
                         'Still on the sheet: ${remaining.join(', ')}',
                         style: const TextStyle(
-                            fontSize: 12, color: AppColors.inkSoft),
+                            fontSize: 13, color: AppColors.inkSoft),
                       ),
                     ],
                   ),
@@ -649,22 +681,20 @@ class _AnotherTubeCard extends StatelessWidget {
       );
 }
 
-/// A sample-level document: photographed once, replaceable if it came out
-/// unreadable.
+/// A sample-level document: tap to view it when attached, to photograph it
+/// when not.
 class _DocumentTile extends StatelessWidget {
   const _DocumentTile({
     required this.slot,
     required this.attached,
     required this.busy,
     required this.onTap,
-    this.onView,
   });
 
   final PhotoSlot slot;
   final bool attached;
   final bool busy;
   final VoidCallback onTap;
-  final VoidCallback? onView;
 
   @override
   Widget build(BuildContext context) {
@@ -683,17 +713,13 @@ class _DocumentTile extends StatelessWidget {
               ),
         title: Text(slot.label, style: const TextStyle(fontSize: 15)),
         subtitle: Text(
-          attached ? 'Tap to replace' : 'Not attached',
-          style: const TextStyle(fontSize: 12, color: AppColors.inkFaint),
+          attached ? 'Tap to view' : 'Not attached — tap to add',
+          style: const TextStyle(fontSize: 13, color: AppColors.inkFaint),
         ),
-        trailing: onView != null
-            ? IconButton(
-                icon: const Icon(Icons.visibility_outlined,
-                    color: AppColors.accent),
-                tooltip: 'View',
-                onPressed: onView,
-              )
-            : null,
+        trailing: Icon(
+          attached ? Icons.visibility_outlined : Icons.photo_camera_outlined,
+          color: AppColors.accent,
+        ),
       ),
     );
   }
@@ -750,7 +776,7 @@ class _AnnexureCard extends StatelessWidget {
             if (!attached) ...[
               const SizedBox(height: 4),
               const Text('Not attached',
-                  style: TextStyle(fontSize: 12, color: AppColors.inkFaint)),
+                  style: TextStyle(fontSize: 13, color: AppColors.inkFaint)),
             ],
             if (pages.isNotEmpty || legacyKey != null || canAdd) ...[
               const SizedBox(height: 10),
@@ -814,7 +840,7 @@ class _PagePill extends StatelessWidget {
             const SizedBox(width: 6),
             Text('Page $page',
                 style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AppColors.accent)),
           ],
@@ -848,7 +874,7 @@ class _MissingEvidence extends StatelessWidget {
             Expanded(
               child: Text(label,
                   style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: AppColors.warn)),
             ),

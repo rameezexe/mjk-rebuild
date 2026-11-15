@@ -27,8 +27,14 @@ import 'sample_detail_screen.dart';
 /// Which tubes a patient gives is not known in advance, a scan can misfire, and
 /// a rider who cannot undo one would have to abandon the collection.
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key, this.repeatFor, this.addTo})
+  const ScanScreen({super.key, this.repeatFor, this.addTo, this.firstTube})
     : assert(repeatFor == null || addTo == null);
+
+  /// A tube already checked and accepted before this screen opened, so the
+  /// rider does not have to scan it twice. Set when "Collect it" switches the
+  /// scanner into a repeat visit: that tube was the reason for the question,
+  /// and it was dropped on the way over (A8).
+  final EtbicLabel? firstTube;
 
   /// Set when the rider came here from a patient already on file, to collect
   /// another tube from the same sheet — stool on the first visit, a swab now.
@@ -87,7 +93,7 @@ class _ScanScreenState extends State<ScanScreen> {
   bool _handling = false;
 
   /// Tubes accepted so far, in scan order. All share one serial.
-  final List<EtbicLabel> _scanned = [];
+  late final List<EtbicLabel> _scanned = [?widget.firstTube];
 
   /// The patient whose trip in progress these tubes are being added to, or
   /// null for any other scan. Held in state rather than read from the widget
@@ -96,6 +102,35 @@ class _ScanScreenState extends State<ScanScreen> {
   late Sample? _addTo = widget.addTo;
 
   bool get _adding => _addTo != null;
+
+  /// The patient this scan is for, when that is already known: a repeat visit
+  /// or adding to a trip. Named from the start, not only once a wrong tube is
+  /// refused (C4), and the new-patient wording is not used for either (C5).
+  Sample? get _knownPatient => widget.repeatFor ?? _addTo;
+
+  String get _kicker => _adding
+      ? 'ADDING TUBES'
+      : widget.isRepeat
+      ? 'ANOTHER VISIT'
+      : 'ONE PATIENT · EVERY TUBE';
+
+  String get _emptyTitle => switch (_knownPatient) {
+    final p? => p.patientName?.isNotEmpty == true ? p.patientName! : p.qrCode,
+    null => 'Let’s start with the labels.',
+  };
+
+  String get _hint {
+    final p = _knownPatient;
+    if (p == null) {
+      return 'Scan each tube for this patient. Check the list, then continue.';
+    }
+    final who = p.patientName?.isNotEmpty == true
+        ? '${p.patientName} (${p.qrCode})'
+        : p.qrCode;
+    return _adding
+        ? 'Scan the tubes to add to $who.'
+        : 'Scan this visit’s tubes for $who.';
+  }
 
   /// Suppresses the repeat reads `normal` produces while a rider holds the
   /// camera over one label, so a rejection is said once rather than strobed.
@@ -139,21 +174,97 @@ class _ScanScreenState extends State<ScanScreen> {
       if (mounted) setState(() {});
     });
     setState(() => _scanned.add(tube));
-    _say(note ?? 'Added — ${_tubeName(tube)}. ${_scanned.length} scanned.');
+    _show(
+      note ?? 'Added — ${_tubeName(tube)}. ${_scanned.length} scanned.',
+      _Tone.added,
+    );
   }
 
   @override
   void dispose() {
     _cooldownTimer?.cancel();
+    _messageTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
-  void _say(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  /// What the scanner last said, shown on the camera picture (B3). It used to
+  /// be one dark bar at the bottom for every outcome, so "belongs to a
+  /// different patient" looked like "Added", and it covered Continue.
+  _ScanMessage? _message;
+  Timer? _messageTimer;
+
+  void _show(String text, _Tone tone) {
+    _messageTimer?.cancel();
+    setState(() => _message = _ScanMessage(text, tone));
+    // A refusal is the one the rider must read, so it stays longer. The next
+    // scan replaces either.
+    _messageTimer = Timer(
+      tone == _Tone.refused
+          ? const Duration(seconds: 6)
+          : const Duration(seconds: 3),
+      () {
+        if (mounted) setState(() => _message = null);
+      },
+    );
   }
+
+  /// Nothing was added. Felt as a long buzz, unlike the short tap of an add,
+  /// because the rider is looking at the tube, not the screen.
+  void _refuse(String message) {
+    HapticFeedback.vibrate();
+    _show(message, _Tone.refused);
+  }
+
+  /// Takes one camera frame's worth of barcodes, already limited to the white
+  /// frame by the scan window (see [_scanWindowFor]).
+  ///
+  /// More than one of our labels in the frame is refused outright rather than
+  /// resolved by taking the first. Held over a sticker sheet, "the first" is
+  /// whichever label the decoder happened to finish first — on the walkthrough
+  /// that recorded two other patients' rows and then added four tubes for a
+  /// third, none of which the rider chose. Barcodes that are not ours (a
+  /// parcel code on the box) do not count towards the limit.
+  void _onDetect(BarcodeCapture capture) {
+    if (_handling || _coolingDown) return;
+    final codes = <String>{
+      for (final b in capture.barcodes)
+        if (b.rawValue case final raw? when raw.isNotEmpty) normaliseLabel(raw),
+    };
+    if (codes.isEmpty) return;
+    final ours = codes
+        .where((c) => parseEtbic(c) != null || isMjkLabel(c))
+        .toList();
+    if (ours.length > 1) {
+      // Keyed on a sentinel so it is said once while the sheet stays in view,
+      // not strobed on every frame.
+      if (!_isRepeatRead(_multipleLabels)) {
+        _refuse(
+          'More than one label in the frame. '
+          'Point at one tube at a time.',
+        );
+      }
+      return;
+    }
+    _handle(ours.isNotEmpty ? ours.single : codes.first);
+  }
+
+  /// [_isRepeatRead] key for "several labels in view"; not a valid label.
+  static const _multipleLabels = '\u0000multiple';
+
+  /// The white frame, in the camera preview's own coordinates.
+  ///
+  /// Must match the frame drawn in [build] exactly: the scanner reads a label
+  /// only when all four of its corners are inside this rectangle, so the frame
+  /// on screen is a promise about what will be read.
+  static const _frameWidth = 0.62;
+  static const _frameHeight = 0.65;
+
+  static Rect _scanWindowFor(Size preview) => Rect.fromCenter(
+    center: preview.center(Offset.zero),
+    width: preview.width * _frameWidth,
+    height: preview.height * _frameHeight,
+  );
 
   Future<void> _handle(String rawCode) async {
     if (_handling) return;
@@ -171,19 +282,19 @@ class _ScanScreenState extends State<ScanScreen> {
 
     if (tube == null) {
       if (!isMjkLabel(code)) {
-        _say('That is not a sample label. Scan the label on the tube.');
+        _refuse('That is not a sample label. Scan the label on the tube.');
         return;
       }
       // A legacy MJK sticker. It identifies the whole sample on its own, so it
       // cannot be mixed into a set of tubes.
       if (_adding) {
-        _say(
+        _refuse(
           'That is an old MJK sticker, not a tube from this patient\'s sheet.',
         );
         return;
       }
       if (_scanned.isNotEmpty) {
-        _say('That is an old MJK sticker. Finish these tubes first.');
+        _refuse('That is an old MJK sticker. Finish these tubes first.');
         return;
       }
       await _openOrCollect(code, const []);
@@ -193,7 +304,7 @@ class _ScanScreenState extends State<ScanScreen> {
     // Same tube twice is the normal consequence of a rider sweeping the camera
     // back over the box. Nothing is wrong, so say so quietly and move on.
     if (_scanned.any((l) => l.code == tube.code)) {
-      _say('Already scanned — ${_tubeName(tube)}.');
+      _show('Already scanned — ${_tubeName(tube)}.', _Tone.quiet);
       return;
     }
 
@@ -201,7 +312,7 @@ class _ScanScreenState extends State<ScanScreen> {
     // results under another's name, which is the worst thing this screen could
     // be allowed to do.
     if (_scanned.isNotEmpty && tube.serial != _scanned.first.serial) {
-      _say(
+      _refuse(
         'That label belongs to a different patient '
         '(${tube.serial}). Check the serial numbers match.',
       );
@@ -221,7 +332,7 @@ class _ScanScreenState extends State<ScanScreen> {
     final pool = await LabelPoolStore.instance.load(tube.cityCode);
     if (!mounted) return;
     if (pool != null && !pool.knows(tube.serial)) {
-      _say(
+      _refuse(
         'That label is not part of the issued series. '
         'Check you scanned an NGO tube label.',
       );
@@ -238,21 +349,21 @@ class _ScanScreenState extends State<ScanScreen> {
     // is let through to the lookup below: it may be a tube already on file,
     // scanned to open the record, which is still a fine thing to do.
     if (isRetiredTube(tube) && (_scanned.isNotEmpty || known != null)) {
-      _say(retiredTubeMessage);
+      _refuse(retiredTubeMessage);
       return;
     }
 
     if (known != null) {
       final patient = known;
       if (tube.serial != patient.qrCode) {
-        _say(
+        _refuse(
           'That tube belongs to a different patient (${tube.serial}). '
           'This is ${patient.qrCode}.',
         );
         return;
       }
       if (patient.tubes.any((t) => t.code == tube.code)) {
-        _say('${_tubeName(tube)} was already collected for this patient.');
+        _refuse('${_tubeName(tube)} was already collected for this patient.');
         return;
       }
       _accept(tube);
@@ -342,7 +453,10 @@ class _ScanScreenState extends State<ScanScreen> {
         if (collect) {
           setState(() => _handling = false);
           await navigator.pushReplacement(
-            MaterialPageRoute(builder: (_) => ScanScreen(repeatFor: patient)),
+            MaterialPageRoute(
+              builder: (_) =>
+                  ScanScreen(repeatFor: patient, firstTube: first.first),
+            ),
           );
           return;
         }
@@ -351,7 +465,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (!mounted) return;
       if (retired && !patient.tubes.any((t) => t.code == first.first.code)) {
         // Not this patient's tube, and not one that can be collected now.
-        _say(retiredTubeMessage);
+        _refuse(retiredTubeMessage);
         await _resumeScanning();
         return;
       }
@@ -365,7 +479,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (retired && (e.statusCode == 404 || e.statusCode == 0)) {
         // No patient behind it, or no signal to find one: either way it would
         // be collected, and it cannot be.
-        _say(retiredTubeMessage);
+        _refuse(retiredTubeMessage);
         await _resumeScanning();
       } else if (e.statusCode == 404) {
         if (first.isEmpty) {
@@ -387,7 +501,7 @@ class _ScanScreenState extends State<ScanScreen> {
         // rider with a patient in front of them and no signal.
         await _continueOffline(first.first, pool, e.message);
       } else {
-        _say(e.message);
+        _refuse(e.message);
         await _resumeScanning();
       }
     }
@@ -498,13 +612,15 @@ class _ScanScreenState extends State<ScanScreen> {
         body: {'labelCodes': codes},
       );
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text('Added to the collection: $names')),
-      );
+      final added = SnackBar(content: Text('Added to the collection: $names'));
       if (widget.addTo != null) {
-        // Came from the record; it reloads when we return.
+        // Came from the record; it reloads when we return. Popped before the
+        // message is shown: leaving clears this screen's messages ([_onBack]),
+        // and this one is meant for the record.
         navigator.pop(true);
+        messenger.showSnackBar(added);
       } else {
+        messenger.showSnackBar(added);
         await navigator.pushReplacement(
           MaterialPageRoute(
             builder: (_) => SampleDetailScreen(sampleId: patient.id),
@@ -513,7 +629,7 @@ class _ScanScreenState extends State<ScanScreen> {
       }
     } on ApiException catch (e) {
       if (!mounted) return;
-      _say(
+      _refuse(
         e.statusCode == 0
             ? 'No signal — nothing was added. Try again when you have signal.'
             : e.message,
@@ -532,7 +648,7 @@ class _ScanScreenState extends State<ScanScreen> {
     if (pool == null || !pool.knows(tube.serial)) {
       // Nothing local to go on: this device has never synced this city, so
       // there is no way to tell an issued label from an invented one.
-      _say('$reason This label cannot be checked offline yet.');
+      _refuse('$reason This label cannot be checked offline yet.');
       await _resumeScanning();
       return;
     }
@@ -540,12 +656,12 @@ class _ScanScreenState extends State<ScanScreen> {
     // patient with one tube gone still has a sheet of tubes to give; what they
     // need is the record, which only the server has.
     if (pool.isTaken(tube.code)) {
-      _say('${_tubeName(tube)} was already collected for this patient.');
+      _refuse('${_tubeName(tube)} was already collected for this patient.');
       await _resumeScanning();
       return;
     }
     if (pool.isUsed(tube.serial)) {
-      _say(
+      _refuse(
         'This patient is already on file. You need signal to add a tube '
         'or record a new visit.',
       );
@@ -568,13 +684,14 @@ class _ScanScreenState extends State<ScanScreen> {
     await _controller.start();
   }
 
-  /// `Stool 1`, `Tongue swab 2`, `Sputum / GA / GL` — what is printed on the
-  /// tube, in words, so a rider checking the list is not reading codes.
+  /// `Stool 1`, `Swab 2`, `Sputum / GA / GL` — what is printed on the tube,
+  /// in words, so a rider checking the list is not reading codes. "Swab", as
+  /// on the sample record (D4).
   String _tubeName(EtbicLabel l) => switch (l.specimenKind) {
     'STOOL' => 'Stool',
     final k when k.startsWith('STOOL_') => 'Stool ${k.substring(6)}',
     'SPUTUM' => 'Sputum / GA / GL',
-    final k when k.startsWith('SWAB_') => 'Tongue swab ${k.substring(5)}',
+    final k when k.startsWith('SWAB_') => 'Swab ${k.substring(5)}',
     final k => k,
   };
 
@@ -662,11 +779,20 @@ class _ScanScreenState extends State<ScanScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Enter the sample code'),
+        // Wraps rather than scrolling sideways: on one line a full code pushed
+        // its start -- the serial, the part a rider must check -- out of view
+        // (A12). The keyboard stays a one-line one, so its key submits.
         content: TextField(
           controller: controller,
           autofocus: true,
           textCapitalization: TextCapitalization.characters,
           autocorrect: false,
+          minLines: 1,
+          maxLines: 3,
+          keyboardType: TextInputType.text,
+          textInputAction: TextInputAction.done,
+          inputFormatters: [FilteringTextInputFormatter.deny('\n')],
+          onSubmitted: (v) => Navigator.pop(context, v.trim()),
           decoration: const InputDecoration(
             hintText: 'e.g. 0001-ETBIC-MUM/ST-1/2026',
           ),
@@ -711,7 +837,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     _scanned.first.serial,
                     style: const TextStyle(
                       color: AppColors.ink,
-                      fontSize: 12,
+                      fontSize: 13,
                       fontFamily: 'monospace',
                     ),
                   ),
@@ -754,19 +880,75 @@ class _ScanScreenState extends State<ScanScreen> {
     );
   }
 
+  /// Back with tubes in the list asks first; they were dropped silently (A9).
+  ///
+  /// Either way out also clears this screen's messages. They go to the app-wide
+  /// messenger, so a rejection said here ("belongs to a different patient")
+  /// used to carry on showing over the home screen.
+  Future<void> _onBack(bool didPop) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (didPop) {
+      messenger.clearSnackBars();
+      return;
+    }
+    if (_handling) return;
+    final n = _scanned.length;
+    final leave = await showDiscardDialog(
+      context,
+      title: 'Leave the scanner?',
+      message:
+          'The $n scanned ${n == 1 ? 'tube' : 'tubes'} will be dropped. '
+          'You can scan ${n == 1 ? 'it' : 'them'} again later.',
+      discardLabel: 'Leave',
+      keepLabel: 'Keep scanning',
+    );
+    if (!leave || !mounted) return;
+    messenger.clearSnackBars();
+    Navigator.of(context).pop();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: _scanned.isEmpty,
+    onPopInvokedWithResult: (didPop, _) => _onBack(didPop),
+    child: _scaffold(context),
+  );
+
+  Widget _scaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(_adding ? 'Add tubes' : 'Scan tubes'),
         actions: [
-          IconButton(
-            tooltip: 'Toggle flashlight',
-            icon: const Icon(Icons.flash_on),
-            onPressed: () => _controller.toggleTorch(),
+          // Shows whether the torch is on (C5): a lit icon on a white disc
+          // when on, a struck-through one when off. Hidden while the camera
+          // has not said whether it has a torch at all.
+          ValueListenableBuilder<MobileScannerState>(
+            valueListenable: _controller,
+            builder: (context, state, _) => _TorchButton(
+              state: state.torchState,
+              onPressed: () => _controller.toggleTorch(),
+            ),
           ),
         ],
       ),
+      // Pinned under the list rather than at the end of it: with four tubes
+      // the list pushed Continue off the screen (C5).
+      bottomNavigationBar: _scanned.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: FilledButton.icon(
+                  onPressed: _handling ? null : _continue,
+                  icon: const Icon(Icons.arrow_forward, size: 20),
+                  label: Text(
+                    _adding
+                        ? 'Add ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}'
+                        : 'Continue with ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}',
+                  ),
+                ),
+              ),
+            ),
       body: SafeArea(
         child: Column(
           children: [
@@ -776,70 +958,94 @@ class _ScanScreenState extends State<ScanScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(22),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      MobileScanner(
-                        controller: _controller,
-                        onDetect: (capture) {
-                          final code = capture.barcodes.firstOrNull?.rawValue;
-                          if (code != null && code.isNotEmpty) _handle(code);
-                        },
-                      ),
-                      ColoredBox(color: Colors.black.withValues(alpha: 0.18)),
-                      Center(
-                        child: FractionallySizedBox(
-                          widthFactor: 0.62,
-                          heightFactor: 0.65,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: _coolingDown
-                                    ? const Color(0xFF9FE0BE)
-                                    : Colors.white,
-                                width: 3,
+                  child: LayoutBuilder(
+                    builder: (context, box) => Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        MobileScanner(
+                          controller: _controller,
+                          // Only labels wholly inside the white frame are read.
+                          // Without it the camera took any label in the picture,
+                          // which over a sticker sheet means other patients'.
+                          scanWindow: _scanWindowFor(box.biggest),
+                          onDetect: _onDetect,
+                        ),
+                        ColoredBox(color: Colors.black.withValues(alpha: 0.18)),
+                        Center(
+                          child: FractionallySizedBox(
+                            widthFactor: _frameWidth,
+                            heightFactor: _frameHeight,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: _coolingDown
+                                      ? const Color(0xFF9FE0BE)
+                                      : Colors.white,
+                                  width: 3,
+                                ),
+                                borderRadius: BorderRadius.circular(18),
                               ),
-                              borderRadius: BorderRadius.circular(18),
+                              child: _coolingDown
+                                  ? const Icon(
+                                      Icons.check_circle,
+                                      color: Color(0xFF9FE0BE),
+                                      size: 56,
+                                    )
+                                  : null,
                             ),
-                            child: _coolingDown
-                                ? const Icon(
-                                    Icons.check_circle,
-                                    color: Color(0xFF9FE0BE),
-                                    size: 56,
-                                  )
-                                : null,
                           ),
                         ),
-                      ),
-                      Positioned(
-                        left: 12,
-                        right: 12,
-                        bottom: 12,
-                        child: Text(
-                          _coolingDown
-                              ? 'Tube added. Ready for the next one.'
-                              : 'Keep the QR label inside the frame',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            shadows: [
-                              Shadow(color: Colors.black, blurRadius: 5),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (_handling)
-                        const ColoredBox(
-                          color: Colors.black54,
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 12,
+                          // On a dark pill: a shadow alone was unreadable over
+                          // a bright picture such as a white sticker sheet (C5).
                           child: Center(
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.62),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                child: Text(
+                                  _coolingDown
+                                      ? 'Tube added. Ready for the next one.'
+                                      : 'Keep the QR label inside the frame',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                    ],
+                        if (_handling)
+                          const ColoredBox(
+                            color: Colors.black54,
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        if (_message case final m?)
+                          Positioned(
+                            left: 10,
+                            right: 10,
+                            top: 10,
+                            child: _ScanMessageBar(m),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -851,8 +1057,8 @@ class _ScanScreenState extends State<ScanScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'ONE PATIENT · EVERY TUBE',
+                    Text(
+                      _kicker,
                       style: TextStyle(
                         color: AppColors.accent,
                         fontSize: 11,
@@ -863,7 +1069,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     const SizedBox(height: 8),
                     Text(
                       _scanned.isEmpty
-                          ? 'Let’s start with the labels.'
+                          ? _emptyTitle
                           : '${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"} scanned',
                       style: const TextStyle(
                         fontFamily: 'Manrope',
@@ -875,9 +1081,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      _adding
-                          ? 'Scan the tubes to add to ${_addTo!.patientName ?? _addTo!.qrCode}.'
-                          : 'Scan each tube for this patient. Check the list, then continue.',
+                      _hint,
                       style: const TextStyle(
                         fontSize: 14,
                         height: 1.5,
@@ -891,18 +1095,6 @@ class _ScanScreenState extends State<ScanScreen> {
                       icon: const Icon(Icons.keyboard_outlined, size: 20),
                       label: const Text('Enter code manually'),
                     ),
-                    if (_scanned.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: _handling ? null : _continue,
-                        icon: const Icon(Icons.arrow_forward, size: 20),
-                        label: Text(
-                          _adding
-                              ? 'Add ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}'
-                              : 'Continue with ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}',
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -992,13 +1184,9 @@ class _GroupMarkPainter extends CustomPainter {
   bool shouldRepaint(_GroupMarkPainter old) => old.group != group;
 }
 
-/// The two answers of a scan-screen question, stacked full width.
-///
-/// The theme's FilledButton has a full-width minimum size, which makes an
-/// AlertDialog's default action bar stack a small text link above one wide
-/// button. Side-by-side halves were tried and wrapped every label onto two
-/// lines at a large phone font size, so both buttons take the full width: the
-/// main action on top, the other answer outlined beneath it.
+/// The two answers of a scan-screen question, stacked full width: the main
+/// action on top, the other answer outlined beneath it ([DialogButtons]).
+/// Side-by-side halves wrapped every label at a large phone font size.
 class _DialogChoices extends StatelessWidget {
   const _DialogChoices({
     required this.no,
@@ -1011,34 +1199,87 @@ class _DialogChoices extends StatelessWidget {
   final ValueChanged<bool> onChoose;
 
   @override
+  Widget build(BuildContext context) => DialogButtons(
+    primaryLabel: yes,
+    onPrimary: () => onChoose(true),
+    secondaryLabel: no,
+    onSecondary: () => onChoose(false),
+  );
+}
+
+/// The torch toggle, showing its state.
+class _TorchButton extends StatelessWidget {
+  const _TorchButton({required this.state, required this.onPressed});
+  final TorchState state;
+  final VoidCallback onPressed;
+
+  @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FilledButton(
-          onPressed: () => onChoose(true),
-          child: Text(yes, textAlign: TextAlign.center),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.accent,
-            // The theme's hairline border vanishes against the dialog surface.
-            side: const BorderSide(color: AppColors.accent, width: 1.5),
-            minimumSize: const Size.fromHeight(54),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            textStyle: const TextStyle(
-              fontFamily: 'DMSans',
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
+    if (state == TorchState.unavailable) return const SizedBox.shrink();
+    final on = state == TorchState.on;
+    return IconButton(
+      tooltip: on ? 'Turn the torch off' : 'Turn the torch on',
+      onPressed: onPressed,
+      style: on
+          ? IconButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: AppColors.accent,
+            )
+          : null,
+      icon: Icon(on ? Icons.flash_on : Icons.flash_off),
+    );
+  }
+}
+
+enum _Tone { added, refused, quiet }
+
+class _ScanMessage {
+  const _ScanMessage(this.text, this.tone);
+  final String text;
+  final _Tone tone;
+}
+
+/// The scanner's message, on the camera picture where the rider is looking.
+/// Green with a tick for an add, red with a stop sign for a refusal.
+class _ScanMessageBar extends StatelessWidget {
+  const _ScanMessageBar(this.message);
+  final _ScanMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color colour, IconData icon) = switch (message.tone) {
+      _Tone.added => (AppColors.ok, Icons.check_circle),
+      _Tone.refused => (AppColors.danger, Icons.block),
+      _Tone.quiet => (AppColors.ink, Icons.info_outline),
+    };
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        key: ValueKey('scan-message-${message.tone.name}'),
+        color: colour,
+        elevation: 3,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, color: Colors.white, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message.text,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
-          onPressed: () => onChoose(false),
-          child: Text(no, textAlign: TextAlign.center),
         ),
-      ],
+      ),
     );
   }
 }

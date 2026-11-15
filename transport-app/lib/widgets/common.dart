@@ -1,23 +1,30 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// The MJK logo mark, shown at the top of the home screen.
+/// The MJK logo on a white tile, in its own (landscape) shape: on the home
+/// bar and on the sign-in screen (C14, D3). [height] is the logo's height;
+/// the tile adds a small margin around it. [outlined] draws a hairline for
+/// light backgrounds, where a white tile would otherwise vanish.
 class BrandMark extends StatelessWidget {
-  const BrandMark({super.key, this.size = 36});
+  const BrandMark({super.key, this.height = 30, this.outlined = false});
 
-  final double size;
+  final double height;
+  final bool outlined;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.15),
-      child: Image.asset(
-        'assets/images/logo.png',
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
+    return Container(
+      padding: EdgeInsets.symmetric(
+          horizontal: height * 0.2, vertical: height * 0.1),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(height * 0.27),
+        border: outlined ? Border.all(color: AppColors.line) : null,
       ),
+      child: Image.asset('assets/images/logo.png', height: height),
     );
   }
 }
@@ -196,13 +203,16 @@ Future<void> showMissingDialog(BuildContext context, String message) {
 
 /// The full stop at the end of a collection. Dismissed before the app moves on,
 /// so the courier knows the sample is recorded and not still in their hands.
-Future<void> showThankYouDialog(BuildContext context, String message) {
+///
+/// [title] says what happened ("Sample saved"), not just "Thank you" (B5).
+Future<void> showThankYouDialog(
+    BuildContext context, String title, String message) {
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
       icon: const Icon(Icons.check_circle_outline, color: AppColors.ok, size: 36),
-      title: const Text('Thank you'),
+      title: Text(title, textAlign: TextAlign.center),
       content: Text(message, textAlign: TextAlign.center),
       actionsAlignment: MainAxisAlignment.center,
       actions: [
@@ -229,6 +239,7 @@ Future<bool> showDiscardDialog(
   required String title,
   required String message,
   required String discardLabel,
+  String keepLabel = 'Keep editing',
 }) async {
   final leave = await showDialog<bool>(
     context: context,
@@ -246,7 +257,7 @@ Future<bool> showDiscardDialog(
           children: [
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Keep editing'),
+              child: Text(keepLabel),
             ),
             const SizedBox(height: 10),
             OutlinedButton(
@@ -272,6 +283,86 @@ Future<bool> showDiscardDialog(
     ),
   );
   return leave ?? false;
+}
+
+/// Full-width stacked popup buttons: the main choice filled on top, the other
+/// outlined below it (C2). Same shape as [showDiscardDialog]; side by side, the
+/// theme's full-width FilledButton squeezed the other choice into a small link.
+class DialogButtons extends StatelessWidget {
+  const DialogButtons({
+    super.key,
+    required this.primaryLabel,
+    required this.onPrimary,
+    this.secondaryLabel,
+    this.onSecondary,
+  });
+
+  final String primaryLabel;
+  final VoidCallback onPrimary;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton(
+            onPressed: onPrimary,
+            child: Text(primaryLabel, textAlign: TextAlign.center),
+          ),
+          if (secondaryLabel != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.accent,
+                // The theme's hairline border vanishes against the dialog
+                // surface; same as the scanner's questions.
+                side: const BorderSide(color: AppColors.accent, width: 1.5),
+                minimumSize: const Size.fromHeight(54),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: const TextStyle(
+                  fontFamily: 'DMSans',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              onPressed: onSecondary,
+              child: Text(secondaryLabel!, textAlign: TextAlign.center),
+            ),
+          ],
+        ],
+      );
+}
+
+/// A yes/no question before something the rider vouches for. Returns true
+/// only on [confirmLabel]; Cancel or a tap outside returns false.
+Future<bool> showConfirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  String cancelLabel = 'Cancel',
+  IconData icon = Icons.help_outline,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: Icon(icon, color: AppColors.warn, size: 32),
+      title: Text(title),
+      content: Text(message, textAlign: TextAlign.center),
+      actions: [
+        DialogButtons(
+          primaryLabel: confirmLabel,
+          onPrimary: () => Navigator.of(ctx).pop(true),
+          secondaryLabel: cancelLabel,
+          onSecondary: () => Navigator.of(ctx).pop(false),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
 }
 
 class ErrorNote extends StatelessWidget {
@@ -312,6 +403,26 @@ class ErrorNote extends StatelessWidget {
   }
 }
 
+/// The small grey note at the end of a section header: "at least 1" for a
+/// count still to be met, "2 added", "(optional)". One rule for markers (D5):
+/// a required field ends in `*`, an optional one says "(optional)", and "at
+/// least 1" is only for counts.
+class SectionNote extends StatelessWidget {
+  const SectionNote(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: AppColors.inkFaint,
+        ),
+      );
+}
+
 class SectionHeader extends StatelessWidget {
   const SectionHeader(this.title, {super.key, this.trailing});
 
@@ -349,6 +460,7 @@ class PhotoTile extends StatelessWidget {
     required this.done,
     required this.onTap,
     this.hint,
+    this.photo,
   });
 
   final String label;
@@ -356,25 +468,94 @@ class PhotoTile extends StatelessWidget {
   final bool done;
   final VoidCallback onTap;
 
+  /// The photo taken, shown as a thumbnail in place of the tick (C7) -- a tick
+  /// said a photo existed, not that it showed the box. Tap it to check it
+  /// full-screen; the rest of the row retakes.
+  final Uint8List? photo;
+
   @override
   Widget build(BuildContext context) {
+    final shot = photo;
     return Card(
       child: ListTile(
         onTap: onTap,
-        leading: Icon(
-          done ? Icons.check_circle : Icons.photo_camera_outlined,
-          color: done ? AppColors.ok : AppColors.accent,
-        ),
+        leading: shot != null
+            ? Semantics(
+                button: true,
+                label: 'Check the photo',
+                child: GestureDetector(
+                  onTap: () => showPhotoPreview(context, shot, label),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(
+                      shot,
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+              )
+            : Icon(
+                done ? Icons.check_circle : Icons.photo_camera_outlined,
+                color: done ? AppColors.ok : AppColors.accent,
+              ),
         title: Text(label, style: const TextStyle(fontSize: 14)),
-        subtitle: hint == null
+        // The hint says what the photo will carry; once it is taken the row
+        // only needs its label and Retake. At a large font the hint wrapped
+        // to five lines beside Retake.
+        subtitle: hint == null || done
             ? null
-            : Text(hint!, style: const TextStyle(fontSize: 11)),
+            : Text(hint!, style: const TextStyle(fontSize: 13)),
         trailing: done
             ? TextButton(onPressed: onTap, child: const Text('Retake'))
             : const Icon(Icons.chevron_right, color: AppColors.inkFaint),
       ),
     );
   }
+}
+
+/// A photo full-screen, pinch to zoom, so the rider can check it is clear.
+Future<void> showPhotoPreview(
+  BuildContext context,
+  Uint8List bytes,
+  String caption,
+) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: Stack(
+        children: [
+          InteractiveViewer(
+            child: Center(child: Image.memory(bytes, fit: BoxFit.contain)),
+          ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: SafeArea(
+              child: IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close, color: Colors.white),
+                style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 24,
+            child: Text(
+              caption,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 Future<void> showMessage(BuildContext context, String message) async {
@@ -405,4 +586,22 @@ class SheetBody extends StatelessWidget {
       child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
     );
   }
+}
+
+/// What a save button shows once the save has gone through, while the
+/// confirmation is up, in place of a spinner that kept turning behind it (B4).
+class DoneButtonLabel extends StatelessWidget {
+  const DoneButtonLabel(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.check_circle, size: 20),
+          const SizedBox(width: 8),
+          Text(text),
+        ],
+      );
 }

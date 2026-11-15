@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api_client.dart';
 import '../theme.dart';
+import '../widgets/common.dart';
 
 /// Sideloaded APKs do not auto-update. On launch the app reads a small
 /// `version.json` served next to the APK (`/app/version.json`) and, if a newer
@@ -90,7 +91,11 @@ Future<void> promptUpdateIfAvailable(BuildContext context) async {
   final status = await checkForUpdate();
   if (status.level == UpdateLevel.none || status.release == null) return;
   if (!context.mounted) return;
+  await showUpdateDialog(context, status);
+}
 
+/// The prompt itself, apart from the check so a test can open it.
+Future<void> showUpdateDialog(BuildContext context, UpdateStatus status) async {
   final forced = status.level == UpdateLevel.forced;
   final rel = status.release!;
 
@@ -110,7 +115,7 @@ Future<void> promptUpdateIfAvailable(BuildContext context) async {
                 : 'A newer version of MJK Transport is available.'),
             const SizedBox(height: 8),
             Text('You have ${status.current} · latest is ${rel.latest}',
-                style: const TextStyle(fontSize: 12, color: AppColors.inkFaint)),
+                style: const TextStyle(fontSize: 13, color: AppColors.inkFaint)),
             if (rel.notes != null && rel.notes!.trim().isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(rel.notes!.trim(), style: const TextStyle(fontSize: 13)),
@@ -118,18 +123,15 @@ Future<void> promptUpdateIfAvailable(BuildContext context) async {
           ],
         ),
         actions: [
-          if (!forced)
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Later'),
-            ),
-          FilledButton(
-            onPressed: () async {
+          DialogButtons(
+            primaryLabel: 'Update',
+            onPrimary: () async {
               await launchUrl(Uri.parse(rel.url),
                   mode: LaunchMode.externalApplication);
               if (!forced && ctx.mounted) Navigator.of(ctx).pop();
             },
-            child: const Text('Update'),
+            secondaryLabel: forced ? null : 'Later',
+            onSecondary: () => Navigator.of(ctx).pop(),
           ),
         ],
       ),

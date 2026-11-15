@@ -167,6 +167,32 @@ ThemeData buildTheme() {
         side: const BorderSide(color: AppColors.line),
       ),
     ),
+    // Popups match the white cards and bold headings instead of Material 3's
+    // grey-blue tinted surface and regular-weight title (D1).
+    dialogTheme: DialogThemeData(
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      titleTextStyle: const TextStyle(
+        fontFamily: 'Manrope',
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: AppColors.ink,
+      ),
+      contentTextStyle: const TextStyle(
+        fontFamily: 'DMSans',
+        fontSize: 15,
+        height: 1.4,
+        color: AppColors.ink,
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: AppColors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+    ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.ink,

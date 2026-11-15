@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
-import 'package:intl/intl.dart';
+import 'time_format.dart';
 
 /// Burns the date, time and position into the bottom-left of a photo.
 ///
@@ -33,7 +33,7 @@ class PhotoStamp {
       if (decoded == null) return bytes;
 
       final lines = <String>[
-        DateFormat('d MMM yyyy, h:mm a').format(at),
+        stampDateTime(at),
         if (latitude != null && longitude != null)
           '${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)}'
               '${accuracyM != null ? '  ±${accuracyM.round()} m' : ''}',
