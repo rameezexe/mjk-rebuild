@@ -1,0 +1,300 @@
+# Courier app — UX fix list
+
+Findings from the code review and the on-phone walkthrough of 15 Nov 2026
+(Galaxy SM-S931B, "MJK Preview" build `1.0.12-preview.10`, which is `main` at
+`45ae2e7` — the stepped collection form, merged but not released).
+
+**Status: nothing here is fixed yet.** Tick items off as they land. Line numbers
+were taken on 15 Nov 2026 and will drift.
+
+How each item was found is marked: **[phone]** seen on the device, **[code]**
+read in the source only and still to be confirmed on a device.
+
+The order inside each part is the suggested order of work. Part A is what can
+cause a wrong or lost record; do it first.
+
+Rules that still apply: explicit approval before each code change, format only
+the files you edit, check layouts at a large font size, bundle app changes into
+one release (see `AGENTS.md`).
+
+---
+
+## Part A — can cause a wrong or lost record
+
+- [ ] **A1. Scanner reads codes outside the white frame and adds tubes on its
+  own.** [phone] With a whole sticker sheet in view it picked up two other
+  patients' rows (9008, 9009), then added four tubes for 9010 in about ten
+  seconds without the rider choosing any of them. A rider holding a sheet can
+  record tubes they never collected.
+  `transport-app/lib/screens/scan_screen.dart:782` — `MobileScanner` has no scan
+  window, and `onDetect` takes the first barcode anywhere in the picture.
+  Fix direction: restrict detection to the frame (scan window), and ignore a
+  frame that contains more than one of our labels.
+
+- [ ] **A2. Home does not update after a collection is saved.** [phone] After
+  saving 9011, home still showed "1" collected and only 9010 under "Still with
+  you"; the hand-over list showed both. Home does refresh after a hand-over.
+  `home_screen.dart:199` — `_open` reloads when the pushed route completes, but
+  the scan screen replaces itself (`pushReplacement`), so the reload runs before
+  the save, not after it.
+
+- [ ] **A3. "Mark all" on the hand-over list is invisible.** [phone] Teal text
+  on the teal header; tapping the blank corner works.
+  `submit_line_list_screen.dart:164`.
+
+- [ ] **A4. Name fields accept a phone number.** [phone] `9876543210` in
+  "Guardian name" was accepted silently.
+  `sample_form_screen.dart:1287` (`_ContactPair`), and the child name at `:798`.
+
+- [ ] **A5. The form jumps when the keyboard opens or closes, and the next field
+  hides behind the keyboard.** [phone] The next tap can land one field off;
+  after typing the father's name only a sliver of "Father mobile" is visible.
+  The number and text keyboards show "Done", not "Next". Add `textInputAction`
+  / focus order through the form, and keep the focused field in view.
+
+- [ ] **A6. A swipe over the signature pad draws a line instead of scrolling.**
+  [phone] On the repeat-visit last step the pad fills the screen, so a scroll
+  left a stray stroke in the signature and the page did not move.
+  `repeat_collect_screen.dart` (signature block, ~`:445`); the same pad is at
+  `sample_form_screen.dart:1317` and `submit_ack_screen.dart:301`.
+  (Signing itself is fine: vertical strokes draw and do not scroll the page.)
+
+- [ ] **A7. Consent form can be replaced by one stray tap.** [code] On the
+  sample record, tapping the tile opens the camera and overwrites with no
+  confirmation. `sample_detail_screen.dart:673` (`_DocumentTile`).
+
+- [ ] **A8. After "Collect it", the tube just scanned is not in the list.**
+  [phone] It has to be scanned a second time.
+  `scan_screen.dart:344` — the repeat scanner is opened empty.
+
+- [ ] **A9. Leaving the scanner with tubes scanned gives no warning.** [phone]
+  Four scanned tubes were dropped silently on Back, and the scanner's last
+  error message then appeared on the home screen.
+
+- [ ] **A10. Going back loses work on a repeat visit.** [phone] From step 2 a
+  popup says the annexure and signature will be lost; the first-visit form
+  keeps everything. `repeat_collect_screen.dart:229`.
+
+- [ ] **A11. The discard popup understates the loss.** [phone] From step 1 it
+  says "everything on this screen will be lost" but deletes all six steps.
+  `collect_screen.dart:421`.
+
+- [ ] **A12. Manual code entry hides the start of the code.** [phone] The box
+  shows `11-ETBIC-TST/ST-1/2026`; the rider cannot check the serial. Same in
+  the reset-password popup with a long email.
+  `scan_screen.dart:659`, `auth_screens.dart:44`.
+
+## Part B — misleading or blocking messages
+
+- [ ] **B1. Lab check-in with no signal gives the wrong reason.** [phone] Shows
+  "TimeoutException: No location fix within 25s", then "No IRL labs near you
+  have a location set yet. Ask an admin to add them." Continue stays grey with
+  no explanation. `submit_checkin_screen.dart:76`, `:246`, `:259`.
+  Also `collect_screen.dart:247` prints the raw exception.
+
+- [ ] **B2. Missing technician name or signature shows "That didn't go
+  through".** [phone] That title reads as a network failure. Use the
+  "One thing missing" popup. `submit_ack_screen.dart:88`, `:92`.
+
+- [ ] **B3. Rejected scans look the same as accepted ones.** [phone] "Already
+  collected" and "belongs to a different patient" use the same dark bar as
+  "Added", at the bottom of the screen, with no vibration. The bar also covers
+  the Continue button. `scan_screen.dart:152` (`_say`).
+
+- [ ] **B4. "Saving…" keeps spinning behind the "Thank you" popup,** on save
+  and on hand-over. [phone] `sample_form_screen.dart:584`,
+  `submit_ack_screen.dart:153`.
+
+- [ ] **B5. "Thank you" does not say what happened.** [phone] Use "Sample
+  saved" / "2 samples handed over". Drop "the run has started" and "Save and
+  start run" — riders see "run" nowhere else. `common.dart:199`,
+  `sample_form_screen.dart:586`, `:704`.
+
+- [ ] **B6. Hand-over shows only a spinner.** [phone] No "1 of 2" while several
+  samples are submitted.
+
+- [ ] **B7. "Showing cached data" stays after signal returns** until the rider
+  pulls down. [phone] Refresh when connectivity comes back, and say "No signal
+  — showing saved data". `home_screen.dart:320`, `sample_detail_screen.dart:267`,
+  `samples_screen.dart:105`.
+
+- [ ] **B8. Sign-in errors.** [phone]
+  - Create account shows "Enter a valid email" under Full name and "Enter your
+    password" under Email after a failed sign-in attempt (stale errors carried
+    across the two forms).
+  - Errors do not clear when the field is fixed; "Invalid credentials" stays
+    while retyping.
+  - "Invalid credentials" → "Wrong email or password".
+  `auth_screens.dart`.
+
+- [ ] **B9. Offline scan of a TST label was refused** ("This label cannot be
+  checked offline yet"). [phone] Not shown whether real city labels work
+  offline; test with a Mumbai or Chennai label after a sync.
+
+## Part C — flow and layout
+
+- [ ] **C1. Step header takes about half the first screen on every step.**
+  [phone] Slogan titles ("A safe journey starts here.", "Check once. Send with
+  confidence.") push the first input down and will not translate. Use short
+  plain titles. `widgets/collection_steps.dart`, titles at
+  `collect_screen.dart:558`, `sample_form_screen.dart:654`.
+
+- [ ] **C2. Hand-over screens were left behind by the redesign.** [phone] No
+  step header on check-in / list / sign-off. Their popups ("Are you at the
+  lab?", "Location not confirmed") and "Update available" use the older
+  text-button layout [code]. `submit_checkin_screen.dart:199`,
+  `submit_ack_screen.dart:234`, `core/update_check.dart:103`.
+  ("Reset password" was checked on the phone and lays out fine.)
+
+- [ ] **C3. Review step is hard to correct.** [phone] Edit links exist for
+  child and contacts only; pickup, consent and annexure need four or five Back
+  presses. Leaving from Review takes six Back presses with no "finish later".
+  `sample_form_screen.dart:1210`.
+
+- [ ] **C4. Repeat visit differs from the first visit.** [phone] Steps 2–3 have
+  no Back button; the "Review" step has nothing to review; it asks "Who handed
+  the tube over?" where the first visit says "Signed by"; the scanner does not
+  name the patient until a wrong tube is scanned.
+
+- [ ] **C5. Scanner layout.** [phone] Continue sits at the bottom of a
+  scrolling area and drops off screen with four tubes — pin it. Add-tube mode
+  keeps the new-patient wording ("ONE PATIENT · EVERY TUBE", "Let's start with
+  the labels."). The torch icon never shows whether it is on. The frame hint is
+  hard to read over a bright picture.
+
+- [ ] **C6. City is never remembered,** and "Signed by" is not pre-selected
+  when there is one contact. [phone] `sample_form_screen.dart:910`, `:1094`.
+
+- [ ] **C7. No preview of the box photo** — only a tick; annexure pages do show
+  a thumbnail. [phone] `widgets/common.dart:345` (`PhotoTile`).
+
+- [ ] **C8. Location card leads with raw coordinates.** [phone] Lead with
+  "Location found · accurate to 24 m". `collect_screen.dart:916`,
+  `submit_checkin_screen.dart:407`.
+
+- [ ] **C9. Lab check-in shows the lab twice** (card, then a "Change lab"
+  dropdown with the same name). The box is "Transport box" here and "Sample
+  box" at collection. Neither photo nor temperature is marked optional. [phone]
+
+- [ ] **C10. Hand-over list makes riders tick every tube** although a patient
+  is all-or-nothing. One tap on the patient could tick all their tubes. [phone]
+
+- [ ] **C11. Sample record page.** [phone]
+  - "Consent form — 1 pages" (`sample_detail_screen.dart:410`).
+  - Status pill stretches the full width (`:292`).
+  - "Submit to lab" is bold and looks tappable but does nothing.
+  - "Unverified" appears with no explanation.
+  - Specimens listed out of order ("Stool 2, Stool 1, Stool 3, Swab 2…").
+  - "Tubes collected" repeats the rider's name on every row.
+  - Fixed 130 px label column will clip at large font and in Tamil (`:583`).
+
+- [ ] **C12. Collected / Submitted lists are bare text rows** — no cards, time
+  or tube count. [phone] `samples_screen.dart`.
+
+- [ ] **C13. Find a site mixes Mumbai, Delhi and Chennai in one A–Z list;**
+  "I have arrived" wraps to two lines and makes the two buttons uneven. [phone]
+  `sites_screen.dart`.
+
+- [ ] **C14. Home screen.** [phone] Two scan entry points; "All Collected
+  Sample Details" / "All Submitted Sample Details" are long ("In my bag" /
+  "Given to lab"); the logo is a small white square on teal; the "14 h" pill
+  was an hour behind.
+
+- [ ] **C15. Registration and reset.** [phone] Password rules are hidden behind
+  the keyboard while typing the password; the grey "000000" placeholder looks
+  like a filled-in code (`otp_screens.dart:380`); "Confirm new password" has no
+  show/hide eye; the keyboard covers Sign in and Done does not submit; the
+  email is not remembered after sign-out.
+
+## Part D — polish
+
+- [ ] **D1. Popups are grey-blue while every card is white,** with thin titles
+  unlike the bold headings elsewhere. [phone] Add a dialog theme in
+  `theme.dart`.
+- [ ] **D2. Dropdown lists look unfinished** — square corners, wider than the
+  field, first row shaded as if chosen. [phone]
+- [ ] **D3. Sign-in screen:** placeholder "M" tile instead of the MJK logo;
+  status bar clock and icons are white on near-white. [phone]
+- [ ] **D4. Wording:** "MJK Ngo" → "MJK NGO"; "Tongue swab 1" on the scanner vs
+  "Swab 1" on the record; "IRL" unexplained; "Re-login" next to "Sign in"; the
+  QR-sticker instruction appears twice on step 3; step 5 is called "Sample" but
+  opens with parent contacts.
+- [ ] **D5. Required markers are inconsistent** — `*`, "one required", "ok",
+  "at least 1", "optional"; box temperature is optional but unmarked.
+- [ ] **D6. Empty gap at the top of the step 4 and 5 cards;** a signature can
+  run over the date stamp; no "sign here" hint on the black pad. [phone]
+- [ ] **D7. Small text** — much of the app is 11–12 px. [phone]
+- [ ] **D8. The signing clock redraws the whole form every second.** [code]
+  `sample_form_screen.dart:167`.
+- [ ] **D9. Time formats differ** (`h:mm a` on the Today card, `HH:mm` on the
+  resume card and record). [code]
+
+## Checked and fine
+
+- Signing: vertical strokes draw and do not scroll the page.
+- "Reset password" popup layout.
+- Admin approval: a new account reached "Waiting for approval" and could sign
+  in only after the owner approved it in the admin panel.
+- Draft discard: no resume card after discarding from step 1.
+- Add-a-tube rejections ("already collected", "different patient").
+- Home, lists and the sample record open from saved data with no signal.
+- Camera scan: reads a label in about three seconds.
+
+## Not checked
+
+- The update popup — switched off in the Preview build; check on the real build
+  at release.
+- Offline collection with a real city label (see B9).
+- Session expiry and re-login.
+
+---
+
+## Tamil (plan, not started)
+
+The app has no translation setup: every string is hard-coded English.
+
+1. Finish the wording fixes above first, so text that is about to change is not
+   translated.
+2. Move all strings into translation files (Flutter `gen-l10n`, English +
+   Tamil). No visible change; existing tests stay on English.
+3. Language switch (தமிழ் / English) on sign-in and in the home menu,
+   remembered on the phone. Not by city: handsets are shared and Mumbai stays
+   English.
+4. Agree a glossary before translating. Keep QR, tube, lab, swab, annexure,
+   Nikshay ID as riders say them; serials and sticker codes stay in English.
+5. Draft the Tamil, then review by a Chennai Tamil speaker (English | Tamil |
+   screen sheet).
+6. Layout pass: bundle Noto Sans Tamil (DM Sans and Manrope have no Tamil
+   letters); Tamil runs longer and taller, so side-by-side buttons, home boxes,
+   spaced-capital headers and tight line heights need adjusting; test at large
+   font.
+7. Stay in English for now: the photo stamp, the admin panel, and the server's
+   error messages (128 thrown errors in `api/src`). Translating those needs
+   stable error codes and an API deploy — phase 2.
+
+Open question for the NGO: should patient names be typed in English only?
+Tamil-script names would flow into the admin panel and PDFs.
+
+## Tutorial (plan, after release)
+
+- In-app "How it works" guide: 6–8 cards with real screenshots, Tamil and
+  English, shown on first sign-in and reachable from the menu.
+- Short Tamil screen-recording videos and a one-page PDF for WhatsApp.
+- No practice mode for now: the app talks to the live system and training
+  entries would pollute real data.
+
+## Release (decided by the owner, 15 Nov 2026)
+
+One bundled release: the stepped form, the fixes above and Tamil ship together.
+No APK is built or released until Tamil is in, so the Tamil review by a Chennai
+speaker gates the release. The tutorial follows after the release.
+
+## Test data left on the live system by the walkthrough
+
+Add to the OPS-1 TST cleanup:
+
+- `9010-ETBIC-TST/2026` — handed over to "dev test".
+- `9011-ETBIC-TST/2026` — child "TST Walkthrough 9011", saved and handed over to
+  "dev test", technician "TST Technician".
+- Rider account "TST Walkthrough Rider" (`rameez0811@gmail.com`), approved —
+  delete or disable.

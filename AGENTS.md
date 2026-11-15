@@ -93,6 +93,9 @@ updated again.
   data loss, geofence), SEC-1..6, OPS-1..4, with a suggested order. **Start
   here**, at the status block near the top: it says what is done, what is shipped
   but unreleased, and which line numbers have moved since they were taken.
+- **`docs/APP-UX-FIX-LIST.md`** — courier-app UX findings from the 15 Nov 2026
+  code review and on-phone walkthrough, as a tick-off checklist ordered by risk,
+  plus the Tamil and tutorial plans.
 - `docs/qr-label-series.md` — design of the NGO ETBIC label series, and the
   questions still open with the NGO.
 - `deploy/README.md` — original provisioning runbook. Written pre-launch, so
