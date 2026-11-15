@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
@@ -15,6 +14,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/collection_steps.dart';
 import '../widgets/page_strip.dart';
+import '../widgets/signature_board.dart';
 import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
 
@@ -405,7 +405,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
               ),
 
               const SizedBox(height: 16),
-              _SignaturePad(
+              SignatureBoard(
                 controller: _signature,
                 now: _now,
                 onCleared: () => setState(() {}),
@@ -420,70 +420,4 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
       ),
     );
   }
-}
-
-/// A black pad signed in white, stamped with the moment of signing.
-///
-/// A copy of the first-visit form's pad rather than a shared widget: that one is
-/// private to its screen, and lifting it out is BUG-3's extraction, not this
-/// feature's. Kept identical so the two look the same in the rider's hand.
-class _SignaturePad extends StatelessWidget {
-  const _SignaturePad({
-    required this.controller,
-    required this.now,
-    required this.onCleared,
-  });
-
-  final SignatureController controller;
-  final DateTime now;
-  final VoidCallback onCleared;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Text(
-        'Signature *',
-        style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
-      ),
-      const SizedBox(height: 8),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Stack(
-          children: [
-            Signature(
-              controller: controller,
-              height: 190,
-              backgroundColor: Colors.black,
-            ),
-            Positioned(
-              left: 12,
-              bottom: 10,
-              child: IgnorePointer(
-                child: Text(
-                  DateFormat('d MMM yyyy, h:mm:ss a').format(now),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Colors.white70,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 6),
-      Align(
-        alignment: Alignment.centerRight,
-        child: TextButton(
-          onPressed: () {
-            controller.clear();
-            onCleared();
-          },
-          child: const Text('Clear'),
-        ),
-      ),
-    ],
-  );
 }

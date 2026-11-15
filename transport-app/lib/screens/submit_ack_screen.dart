@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
@@ -12,6 +11,7 @@ import '../core/submit_draft.dart';
 import '../theme.dart';
 import '../widgets/collection_steps.dart';
 import '../widgets/common.dart';
+import '../widgets/signature_board.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Step 3 — lab technician name + signature
@@ -308,39 +308,11 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
           const SizedBox(height: 22),
           const SectionHeader('Signature'),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Stack(
-              children: [
-                Signature(
-                  controller: _signature,
-                  height: 190,
-                  backgroundColor: Colors.black,
-                ),
-                Positioned(
-                  left: 12,
-                  bottom: 10,
-                  child: IgnorePointer(
-                    child: Text(
-                      DateFormat('d MMM yyyy, h:mm:ss a').format(_now),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white70,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () { _signature.clear(); setState(() {}); },
-              child: const Text('Clear'),
-            ),
+          SignatureBoard(
+            controller: _signature,
+            now: _now,
+            label: null,
+            onCleared: () => setState(() {}),
           ),
         ],
       ),

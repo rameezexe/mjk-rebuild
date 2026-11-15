@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
@@ -18,6 +17,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/collection_steps.dart';
 import '../widgets/page_strip.dart';
+import '../widgets/signature_board.dart';
 import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
 
@@ -1132,7 +1132,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           ),
 
                           const SizedBox(height: 16),
-                          _SignaturePad(
+                          SignatureBoard(
                             controller: _signature,
                             now: _now,
                             onCleared: () => setState(() {}),
@@ -1340,73 +1340,6 @@ class _ContactPair extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Black pad, white ink, with the live date and time under it.
-class _SignaturePad extends StatelessWidget {
-  const _SignaturePad({
-    required this.controller,
-    required this.now,
-    required this.onCleared,
-  });
-
-  final SignatureController controller;
-  final DateTime now;
-  final VoidCallback onCleared;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Signature *',
-          style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
-        ),
-        const SizedBox(height: 8),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Stack(
-            children: [
-              Signature(
-                controller: controller,
-                height: 190,
-                backgroundColor: Colors.black,
-              ),
-              // On the board itself, bottom left, ticking — so the person
-              // signing can see the moment they are signing for. The exported
-              // image carries the same stamp burned into its pixels.
-              Positioned(
-                left: 12,
-                bottom: 10,
-                child: IgnorePointer(
-                  child: Text(
-                    DateFormat('d MMM yyyy, h:mm:ss a').format(now),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.white70,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: () {
-              controller.clear();
-              onCleared();
-            },
-            child: const Text('Clear'),
-          ),
-        ),
-      ],
     );
   }
 }
