@@ -312,6 +312,11 @@ one release (see `AGENTS.md`).
 - [ ] **C9. Lab check-in shows the lab twice** (card, then a "Change lab"
   dropdown with the same name). The box is "Transport box" here and "Sample
   box" at collection. Neither photo nor temperature is marked optional. [phone]
+  **Fixed in code** (branch `app-ux-part-c`): the lab is named once, on its
+  card, with a "Change" button opening a list of nearby labs (with distance);
+  the separate "Change lab" box is gone. The section and photo say "Sample
+  box", marked "optional"; the temperature box reads "Box temperature
+  (optional)" here and at collection. Test: C9 in `screen_flows_test.dart`.
 
 - [ ] **C10. Hand-over list makes riders tick every tube** although a patient
   is all-or-nothing. One tap on the patient could tick all their tubes. [phone]

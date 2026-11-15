@@ -738,7 +738,7 @@ class _CollectScreenState extends State<CollectScreen>
                     signed: true,
                   ),
                   decoration: InputDecoration(
-                    labelText: 'Box temperature',
+                    labelText: 'Box temperature (optional)',
                     suffixText: '°C',
                     helperText: _readingTemperature
                         ? 'Reading the photo…'

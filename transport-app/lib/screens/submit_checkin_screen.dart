@@ -223,6 +223,44 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
     if (ok && mounted) setState(() => _overrideTaken = true);
   }
 
+  /// Lists the labs near the rider, nearest first as loaded, to choose
+  /// another than the one found.
+  Future<void> _pickLab() async {
+    final chosen = await showModalBottomSheet<IrlLab>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Choose the lab',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+            for (final l in _labs)
+              ListTile(
+                title: Text(l.name),
+                subtitle: l.distanceM == null
+                    ? null
+                    : Text('${formatDistanceM(l.distanceM!)} away',
+                        style: const TextStyle(fontSize: 12)),
+                trailing: identical(l, _nearestLab)
+                    ? const Icon(Icons.check, color: AppColors.accent)
+                    : null,
+                onTap: () => Navigator.of(ctx).pop(l),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _nearestLab = chosen;
+      _overrideTaken = false;
+    });
+  }
+
   void _continue() {
     // Continue is disabled while there is a blocker, and the reason is shown
     // above it; this only guards against a tap racing a state change.
@@ -346,6 +384,14 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                           : '${formatDistanceM(dist)} away — must be within ${submitGeofenceM.round()} m',
                   style: const TextStyle(fontSize: 12),
                 ),
+                // The lab is named once, on this card (C9); "Change" opens
+                // the list instead of a second box repeating the same name.
+                trailing: _labs.length > 1
+                    ? TextButton(
+                        onPressed: _pickLab,
+                        child: const Text('Change'),
+                      )
+                    : null,
               ),
             ),
           if (lab != null && hasCoords && !inside) ...[
@@ -369,26 +415,24 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
                 label: const Text('I am at the lab — record anyway'),
               ),
           ],
-          if (_labs.length > 1) ...[
-            const SizedBox(height: 8),
-            DropdownButtonFormField<IrlLab>(
-              initialValue: _nearestLab,
-              decoration: const InputDecoration(labelText: 'Change lab'),
-              items: _labs
-                  .map((l) => DropdownMenuItem(value: l, child: Text(l.name)))
-                  .toList(),
-              onChanged: (v) => setState(() {
-                _nearestLab = v;
-                _overrideTaken = false;
-              }),
-            ),
-          ],
 
           const SizedBox(height: 22),
-          const SectionHeader('Transport box'),
+          // Called the sample box here too, as at collection; both are
+          // optional at the lab, and now say so (C9).
+          const SectionHeader(
+            'Sample box',
+            trailing: Text(
+              'optional',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.inkFaint,
+              ),
+            ),
+          ),
           PhotoTile(
-            label: 'Photo of the transport box',
-            hint: 'Date, time and position are stamped onto the photo.',
+            label: 'Photo of the sample box',
+            hint: 'Optional. Date, time and position are stamped onto the photo.',
             done: _boxPhoto != null,
             photo: _boxPhoto?.bytes,
             onTap: _captureBox,
@@ -400,7 +444,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
             keyboardType:
                 const TextInputType.numberWithOptions(decimal: true, signed: true),
             decoration: InputDecoration(
-              labelText: 'Box temperature',
+              labelText: 'Box temperature (optional)',
               suffixText: '°C',
               helperText: _readingTemperature
                   ? 'Reading the photo…'

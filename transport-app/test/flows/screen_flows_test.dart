@@ -738,4 +738,26 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('Location found · accurate to'), findsOneWidget);
   });
+
+  testWidgets('C9: the lab is named once, Change picks another, box is optional', (t) async {
+    final api = ApiClient(client: MockClient((r) async => http.Response(jsonEncode([
+          {'id': 1, 'name': 'Bandra IRL', 'city': 'Mumbai', 'distanceM': 120},
+          {'id': 2, 'name': 'Sion IRL', 'city': 'Mumbai', 'distanceM': 2400},
+        ]), 200)));
+    await t.pumpWidget(host(api, const SubmitCheckinScreen()));
+    await t.pumpAndSettle();
+    expect(find.text('Bandra IRL'), findsOneWidget);
+    expect(find.text('Change lab'), findsNothing);
+    await t.tap(find.text('Change'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sion IRL'));
+    await t.pumpAndSettle();
+    expect(find.text('Sion IRL'), findsOneWidget);
+    expect(find.text('Bandra IRL'), findsNothing);
+
+    await t.scrollUntilVisible(find.text('SAMPLE BOX'), 200);
+    expect(find.text('SAMPLE BOX'), findsOneWidget);
+    expect(find.text('optional'), findsOneWidget);
+    expect(find.textContaining('ransport box'), findsNothing);
+  });
 }
