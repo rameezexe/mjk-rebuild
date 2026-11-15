@@ -375,6 +375,13 @@ one release (see `AGENTS.md`).
   like a filled-in code (`otp_screens.dart:380`); "Confirm new password" has no
   show/hide eye; the keyboard covers Sign in and Done does not submit; the
   email is not remembered after sign-out.
+  **Fixed in code** (branch `app-ux-part-c`): password boxes keep 220 px clear
+  below them, so the rules (and, on the last box, the button) stay above the
+  keyboard; Next moves box to box and Done on the last box signs in / creates
+  the account / updates the password; both confirm boxes have their own eye;
+  the code box is labelled "6-digit code" instead of a grey "000000"; the last
+  email signed in with is filled in again (address only, secure storage). The
+  keyboard room is a phone check. Tests: C15 group in `screen_flows_test.dart`.
 
 ## Part D — polish
 

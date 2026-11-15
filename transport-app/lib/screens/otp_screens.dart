@@ -224,6 +224,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             TextField(
               controller: _password,
               obscureText: _obscure,
+              // Keeps the rules below in view above the keyboard (C15).
+              scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 220),
+              textInputAction: TextInputAction.next,
               onChanged: (_) => setState(() => _error = null),
               decoration: InputDecoration(
                 labelText: 'New password',
@@ -244,8 +247,24 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
             TextField(
               controller: _confirm,
               obscureText: _obscure,
+              scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 160),
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _busy ? null : _submit(),
               onChanged: (_) => setState(() => _error = null),
-              decoration: const InputDecoration(labelText: 'Confirm new password'),
+              decoration: InputDecoration(
+                labelText: 'Confirm new password',
+                // Its own eye, as on the box above (C15).
+                suffixIcon: IconButton(
+                  tooltip: _obscure ? 'Show password' : 'Hide password',
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    color: AppColors.inkFaint,
+                  ),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                ),
+              ),
             ),
             if (_error != null) ...[
               const SizedBox(height: 16),
@@ -375,9 +394,12 @@ class _CodeField extends StatelessWidget {
       ),
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       onChanged: (_) => onChanged(),
+      // A label, not a grey "000000" that looked like a code already typed
+      // in (C15).
       decoration: const InputDecoration(
         counterText: '',
-        hintText: '000000',
+        labelText: '6-digit code',
+        floatingLabelAlignment: FloatingLabelAlignment.center,
       ),
     );
   }

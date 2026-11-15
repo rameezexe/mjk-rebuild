@@ -25,6 +25,7 @@ import 'package:mjk_transport/core/models.dart';
 import 'package:mjk_transport/core/submit_draft.dart';
 import 'package:mjk_transport/core/update_check.dart';
 import 'package:mjk_transport/screens/auth_screens.dart';
+import 'package:mjk_transport/screens/otp_screens.dart';
 import 'package:mjk_transport/screens/sample_detail_screen.dart';
 import 'package:mjk_transport/screens/samples_screen.dart';
 import 'package:mjk_transport/screens/sites_screen.dart';
@@ -874,5 +875,51 @@ void main() {
     final nav = find.widgetWithText(OutlinedButton, 'Navigate');
     expect(t.getTopLeft(arrived).dy, lessThan(t.getTopLeft(nav).dy));
     expect(t.getSize(arrived).width, t.getSize(nav).width);
+  });
+
+  group('C15: sign-in and reset', () {
+    testWidgets('the last email is filled in again, and Done signs in', (t) async {
+      FlutterSecureStorage.setMockInitialValues({'mjk.lastEmail': 'rider@example.org'});
+      final calls = <String>[];
+      final api = ApiClient(client: MockClient((r) async {
+        calls.add(r.url.path);
+        return http.Response('{"message":"Invalid credentials"}', 401);
+      }));
+      await t.pumpWidget(host(api, const SignInScreen()));
+      await t.pumpAndSettle();
+      final email = find.byKey(const ValueKey('email'));
+      expect(t.widget<TextFormField>(email).controller!.text, 'rider@example.org');
+
+      await t.enterText(find.byKey(const ValueKey('password')), 'secret');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(calls.where((c) => c.endsWith('/login')), isNotEmpty);
+    });
+
+    testWidgets('a successful sign-in remembers the email', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final api = ApiClient(client: MockClient((r) async {
+        if (r.url.path.endsWith('/login')) {
+          return http.Response(jsonEncode({'accessToken': 'a.b.c', 'user': {'id': 'u', 'email': 'new@example.org', 'role': 'COURIER', 'name': 'New'}}), 200);
+        }
+        return http.Response(jsonEncode({'id': 'u', 'email': 'new@example.org', 'role': 'COURIER', 'name': 'New'}), 200);
+      }));
+      await t.pumpWidget(host(api, const SignInScreen()));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('email')), 'new@example.org');
+      await t.enterText(find.byKey(const ValueKey('password')), 'secret');
+      await t.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await t.pumpAndSettle();
+      expect(await const FlutterSecureStorage().read(key: 'mjk.lastEmail'), 'new@example.org');
+    });
+
+    testWidgets('reset: no fake "000000", and Confirm has its own eye', (t) async {
+      final api = ApiClient(client: MockClient((r) async => http.Response('{}', 200)));
+      await t.pumpWidget(host(api, const ResetPasswordScreen(email: 'rider@example.org')));
+      await t.pumpAndSettle();
+      expect(find.text('000000'), findsNothing);
+      expect(find.text('6-digit code'), findsOneWidget);
+      expect(find.byIcon(Icons.visibility_outlined), findsNWidgets(2));
+    });
   });
 }

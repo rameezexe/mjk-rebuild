@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -36,12 +37,36 @@ class _SignInScreenState extends State<SignInScreen> {
   bool _obscure = true;
   String? _error;
 
+  /// The email last signed in with on this phone, filled in again after
+  /// sign-out (C15). Only the address; the password is never kept.
+  static const _lastEmailKey = 'mjk.lastEmail';
+  static const _prefs = FlutterSecureStorage();
+
+  /// Room kept below a box the keyboard opens on: enough for the password
+  /// rules under the password box, and for the button under the last box
+  /// (C15), which the keyboard used to cover.
+  static const _roomBelow = EdgeInsets.fromLTRB(20, 20, 20, 220);
+
   @override
   void initState() {
     super.initState();
     // "Your session expired" -- the rider did not ask to be here.
     _error = context.read<AuthController>().signedOutMessage;
+    _prefs.read(key: _lastEmailKey).then((email) {
+      if (mounted && email != null && _email.text.isEmpty) {
+        setState(() => _email.text = email);
+      }
+    }).catchError((_) {});
   }
+
+  Widget _eye() => IconButton(
+        tooltip: _obscure ? 'Show password' : 'Hide password',
+        icon: Icon(
+          _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+          color: AppColors.inkFaint,
+        ),
+        onPressed: () => setState(() => _obscure = !_obscure),
+      );
 
   /// Emails a 6-digit reset code, then opens the code + new-password screen.
   Future<void> _forgotPassword() async {
@@ -150,6 +175,9 @@ class _SignInScreenState extends State<SignInScreen> {
         );
       } else {
         await auth.signIn(_email.text, _password.text);
+        _prefs
+            .write(key: _lastEmailKey, value: _email.text.trim())
+            .catchError((_) {});
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = _plain(e.message));
@@ -228,6 +256,7 @@ class _SignInScreenState extends State<SignInScreen> {
                         key: const ValueKey('name'),
                         controller: _name,
                         textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(labelText: 'Full name'),
                         validator: (v) => (v == null || v.trim().length < 2)
                             ? 'Enter your name'
@@ -241,6 +270,7 @@ class _SignInScreenState extends State<SignInScreen> {
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
                       autocorrect: false,
+                      textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(labelText: 'Email'),
                       validator: (v) => (v == null || !v.contains('@'))
                           ? 'Enter a valid email'
@@ -252,20 +282,18 @@ class _SignInScreenState extends State<SignInScreen> {
                       key: const ValueKey('password'),
                       controller: _password,
                       obscureText: _obscure,
+                      scrollPadding: _roomBelow,
+                      // Signing in, this is the last box: Done signs in.
+                      textInputAction: _registering
+                          ? TextInputAction.next
+                          : TextInputAction.done,
+                      onFieldSubmitted: _registering ? null : (_) => _submit(),
                       onChanged: _registering
                           ? (_) => setState(() {})
                           : null,
                       decoration: InputDecoration(
                         labelText: 'Password',
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscure
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            color: AppColors.inkFaint,
-                          ),
-                          onPressed: () => setState(() => _obscure = !_obscure),
-                        ),
+                        suffixIcon: _eye(),
                       ),
                       validator: (v) {
                         if (v == null || v.isEmpty) return 'Enter your password';
@@ -284,8 +312,12 @@ class _SignInScreenState extends State<SignInScreen> {
                         key: const ValueKey('confirm'),
                         controller: _confirm,
                         obscureText: _obscure,
-                        decoration: const InputDecoration(
-                            labelText: 'Confirm password'),
+                        scrollPadding: _roomBelow,
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) => _submit(),
+                        decoration: InputDecoration(
+                            labelText: 'Confirm password',
+                            suffixIcon: _eye()),
                         validator: (v) => v != _password.text
                             ? 'Passwords do not match'
                             : null,
