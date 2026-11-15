@@ -277,6 +277,12 @@ one release (see `AGENTS.md`).
   keeps the new-patient wording ("ONE PATIENT · EVERY TUBE", "Let's start with
   the labels."). The torch icon never shows whether it is on. The frame hint is
   hard to read over a bright picture.
+  **Fixed in code** (branch `app-ux-part-c`): Continue / Add is pinned at the
+  bottom under the scrolling list; the torch button shows its state (struck
+  through when off, lit on a white disc when on; hidden until the camera
+  reports a torch); the frame hint sits on a dark pill. Add-tube wording was
+  done with C4. Torch state is not testable without a camera: phone check.
+  Tests: `scan_screen_test.dart`.
 
 - [ ] **C6. City is never remembered,** and "Signed by" is not pre-selected
   when there is one contact. [phone] `sample_form_screen.dart:910`, `:1094`.

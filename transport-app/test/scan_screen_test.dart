@@ -93,6 +93,29 @@ void main() {
     expect(find.text('Let’s start with the labels.'), findsNothing);
   });
 
+  testWidgets('Continue is pinned, not at the end of the scroll (C5)', (
+    t,
+  ) async {
+    await open(t, ScanScreen(repeatFor: patient, firstTube: tube));
+    final cont = find.text('Continue with 1 tube');
+    expect(cont, findsOneWidget);
+    expect(
+      find.ancestor(of: cont, matching: find.byType(SingleChildScrollView)),
+      findsNothing,
+    );
+  });
+
+  testWidgets('the frame hint sits on a dark pill (C5)', (t) async {
+    await open(t, const ScanScreen());
+    final pill = find.ancestor(
+      of: find.text('Keep the QR label inside the frame'),
+      matching: find.byType(DecoratedBox),
+    );
+    expect(pill, findsWidgets);
+    final box = t.widget<DecoratedBox>(pill.first).decoration as BoxDecoration;
+    expect(box.color!.a, greaterThan(0.5));
+  });
+
   testWidgets('Back with nothing scanned leaves at once (A9)', (t) async {
     await open(t, const ScanScreen());
     await t.binding.handlePopRoute();

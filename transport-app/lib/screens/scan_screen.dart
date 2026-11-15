@@ -918,13 +918,36 @@ class _ScanScreenState extends State<ScanScreen> {
       appBar: AppBar(
         title: Text(_adding ? 'Add tubes' : 'Scan tubes'),
         actions: [
-          IconButton(
-            tooltip: 'Toggle flashlight',
-            icon: const Icon(Icons.flash_on),
-            onPressed: () => _controller.toggleTorch(),
+          // Shows whether the torch is on (C5): a lit icon on a white disc
+          // when on, a struck-through one when off. Hidden while the camera
+          // has not said whether it has a torch at all.
+          ValueListenableBuilder<MobileScannerState>(
+            valueListenable: _controller,
+            builder: (context, state, _) => _TorchButton(
+              state: state.torchState,
+              onPressed: () => _controller.toggleTorch(),
+            ),
           ),
         ],
       ),
+      // Pinned under the list rather than at the end of it: with four tubes
+      // the list pushed Continue off the screen (C5).
+      bottomNavigationBar: _scanned.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: FilledButton.icon(
+                  onPressed: _handling ? null : _continue,
+                  icon: const Icon(Icons.arrow_forward, size: 20),
+                  label: Text(
+                    _adding
+                        ? 'Add ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}'
+                        : 'Continue with ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}',
+                  ),
+                ),
+              ),
+            ),
       body: SafeArea(
         child: Column(
           children: [
@@ -976,17 +999,31 @@ class _ScanScreenState extends State<ScanScreen> {
                           left: 12,
                           right: 12,
                           bottom: 12,
-                          child: Text(
-                            _coolingDown
-                                ? 'Tube added. Ready for the next one.'
-                                : 'Keep the QR label inside the frame',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              shadows: [
-                                Shadow(color: Colors.black, blurRadius: 5),
-                              ],
+                          // On a dark pill: a shadow alone was unreadable over
+                          // a bright picture such as a white sticker sheet (C5).
+                          child: Center(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.62),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                child: Text(
+                                  _coolingDown
+                                      ? 'Tube added. Ready for the next one.'
+                                      : 'Keep the QR label inside the frame',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -1057,18 +1094,6 @@ class _ScanScreenState extends State<ScanScreen> {
                       icon: const Icon(Icons.keyboard_outlined, size: 20),
                       label: const Text('Enter code manually'),
                     ),
-                    if (_scanned.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: _handling ? null : _continue,
-                        icon: const Icon(Icons.arrow_forward, size: 20),
-                        label: Text(
-                          _adding
-                              ? 'Add ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}'
-                              : 'Continue with ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}',
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -1179,6 +1204,30 @@ class _DialogChoices extends StatelessWidget {
     secondaryLabel: no,
     onSecondary: () => onChoose(false),
   );
+}
+
+/// The torch toggle, showing its state.
+class _TorchButton extends StatelessWidget {
+  const _TorchButton({required this.state, required this.onPressed});
+  final TorchState state;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    if (state == TorchState.unavailable) return const SizedBox.shrink();
+    final on = state == TorchState.on;
+    return IconButton(
+      tooltip: on ? 'Turn the torch off' : 'Turn the torch on',
+      onPressed: onPressed,
+      style: on
+          ? IconButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: AppColors.accent,
+            )
+          : null,
+      icon: Icon(on ? Icons.flash_on : Icons.flash_off),
+    );
+  }
 }
 
 enum _Tone { added, refused, quiet }
