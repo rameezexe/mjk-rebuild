@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.12",
+  "latest": "1.0.13",
   "url": "/app/MJK-Transport.apk",
-  "notes": "Forgot to scan a tube before saving? Scan it now, or open the patient and tap \"Add a tube to this collection\", any time before the lab hand-over. You are asked before continuing with only one tube. Up to 9 annexure pages. Saving on weak signal no longer gets stuck, all your samples show at the lab, and old ST stool stickers are refused at scan. This update is required.",
-  "min": "1.0.12"
+  "notes": "A new look: each collection is now 6 short steps, and \"How it works\" in the menu shows the whole run. The scanner reads only the label inside the frame and asks before you leave with tubes scanned. Your work is kept when you move between steps or tap Finish later. Clearer messages when there is no signal, and the lists show the time and the tubes. This update is required.",
+  "min": "1.0.13"
 }

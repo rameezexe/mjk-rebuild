@@ -492,6 +492,14 @@ Owner, 15 Nov 2026: the guide ships **in this release**.
 
 ## Release (decided by the owner, 15 Nov 2026)
 
+**Released 15 Nov 2026, ~23:15 IST: 1.0.13+18, forced** (`min` = `1.0.13`).
+PR #17 (merge `93cf313`). APK sha256 `a9926fe173bf…74d72ca13`, matching on the
+box for `MJK-Transport-1.0.13.apk` and `MJK-Transport.apk`, signer
+`4816e429…bbdb` (unchanged). `version.json` published last and read back over
+the public URL. App only; no API or database change. Rollback: the 1.0.12
+`version.json` is in git history (`min` = `1.0.12`) and
+`MJK-Transport-1.0.12.apk` is still on the box.
+
 One bundled release: the stepped form and the fixes above ship together. The
 tutorial follows after the release.
 
