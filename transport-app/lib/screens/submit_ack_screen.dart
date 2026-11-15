@@ -7,6 +7,7 @@ import 'package:signature/signature.dart';
 import '../core/api_client.dart';
 import '../core/location.dart';
 import '../core/models.dart';
+import '../core/name_rules.dart';
 import '../core/submit_draft.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -86,6 +87,13 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   Future<void> _submit() async {
     if (_facultyName.text.trim().isEmpty) {
       await showErrorDialog(context, 'Enter the lab technician name.');
+      return;
+    }
+    if (nameHasDigits(_facultyName.text)) {
+      await showErrorDialog(
+        context,
+        'The lab technician name cannot contain numbers.',
+      );
       return;
     }
     if (_signature.isEmpty) {

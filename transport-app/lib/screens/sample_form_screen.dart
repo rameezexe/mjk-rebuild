@@ -10,6 +10,7 @@ import '../core/api_client.dart';
 import '../core/collect_draft.dart';
 import '../core/draft_store.dart';
 import '../core/models.dart';
+import '../core/name_rules.dart';
 import '../core/photos.dart';
 import '../core/qr_label.dart';
 import '../core/sample_saver.dart';
@@ -801,8 +802,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           decoration: const InputDecoration(
                             labelText: 'Name *',
                           ),
-                          validator: (v) =>
-                              (v?.trim().isEmpty ?? true) ? 'Required' : null,
+                          validator: (v) => (v?.trim().isEmpty ?? true)
+                              ? 'Required'
+                              : nameDigitsError(v),
                         ),
                         const SizedBox(height: 14),
                         _ChoiceRow(
@@ -1289,6 +1291,7 @@ class _ContactPair extends StatelessWidget {
             textCapitalization: TextCapitalization.words,
             decoration: InputDecoration(labelText: '$title name'),
             onChanged: (_) => onChanged(),
+            validator: nameDigitsError,
           ),
           const SizedBox(height: 8),
           TextFormField(

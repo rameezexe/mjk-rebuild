@@ -51,6 +51,8 @@ one release (see `AGENTS.md`).
 - [ ] **A4. Name fields accept a phone number.** [phone] `9876543210` in
   "Guardian name" was accepted silently.
   `sample_form_screen.dart:1287` (`_ContactPair`), and the child name at `:798`.
+  **Fixed in code** (branch `app-ux-part-a`): child, contact and lab
+  technician names refuse digits in any script (`core/name_rules.dart`).
 
 - [ ] **A5. The form jumps when the keyboard opens or closes, and the next field
   hides behind the keyboard.** [phone] The next tap can land one field off;
