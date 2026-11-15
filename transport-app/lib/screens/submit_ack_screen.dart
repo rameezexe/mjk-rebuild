@@ -55,6 +55,10 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   final Set<String> _legDone = {};
   final Set<String> _submitted = {};
 
+  /// Samples not yet handed over. After a failure partway through a batch,
+  /// Submit sends only these (B6).
+  int get _remaining => widget.samples.length - _submitted.length;
+
   /// The rider answered "Record anyway" when the server could not confirm
   /// their location. Held for the rest of this hand-over: every sample in it
   /// was handed over at the same place, from the same fix.
@@ -122,6 +126,9 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
 
       for (final sample in widget.samples) {
         if (_submitted.contains(sample.id)) continue;
+        // Rebuilds the button's "Handing over 2 of 3…" (B6).
+        if (!mounted) return;
+        setState(() {});
 
         if (!_legDone.contains(sample.id)) {
           // Asked per sample, not once per batch: twenty samples on weak
@@ -182,7 +189,17 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
         // that the message used to promise and the app never had.
         retry = await _askRecordAnyway(e.message);
       } else {
-        await showErrorDialog(context, e.message);
+        // Say what did go through: Submit again sends only the rest, and the
+        // rider should not think the whole batch has to be redone (B6).
+        final done = _submitted.length;
+        final total = widget.samples.length;
+        await showErrorDialog(
+          context,
+          done == 0
+              ? e.message
+              : '${e.message}\n\n$done of $total ${done == 1 ? 'was' : 'were'} '
+                  'handed over. Tap Submit to finish the rest.',
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -276,13 +293,33 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
             child: _saved
                 ? const DoneButtonLabel('Handed over')
                 : _saving
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: Colors.white))
-                : Text('Submit ${widget.samples.length} sample'
-                    '${widget.samples.length == 1 ? '' : 's'}'),
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white)),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          widget.samples.length == 1
+                              ? 'Handing over…'
+                              : 'Handing over '
+                                  '${(_submitted.length + 1).clamp(1, widget.samples.length)}'
+                                  ' of ${widget.samples.length}…',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(_submitted.isEmpty
+                    ? 'Submit ${widget.samples.length} sample'
+                        '${widget.samples.length == 1 ? '' : 's'}'
+                    : 'Submit the remaining $_remaining sample'
+                        '${_remaining == 1 ? '' : 's'}'),
           ),
         ),
       ),

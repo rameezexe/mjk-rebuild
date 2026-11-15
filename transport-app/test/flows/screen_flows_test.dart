@@ -371,6 +371,60 @@ void main() {
     });
   });
 
+  group('B6: hand-over shows its progress', () {
+    final draft = SubmitDraft(
+        lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+        fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 10, capturedAt: DateTime.now(), isMocked: false));
+    List<Sample> batch() => [
+          for (final id in ['sample-a', 'sample-b'])
+            Sample.fromJson({...jsonDecode(s3) as Map<String, dynamic>, 'id': id}),
+        ];
+
+    testWidgets('"Handing over 2 of 2…" while the second sample goes', (t) async {
+      final gate = Completer<void>();
+      final api = ApiClient(client: MockClient((r) async {
+        if (r.url.path == '/api/transport/samples/sample-b/legs') await gate.future;
+        return http.Response('{}', 201);
+      }));
+      final b = batch();
+      await t.pumpWidget(host(api, SubmitAckScreen(draft: draft, samples: b, ticked: {for (final s in b) s.id: {'STOOL_1'}})));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.enterText(find.byType(TextField).first, 'Lab Tech');
+      await sign(t);
+      await t.tap(find.textContaining('Submit 2 samples'));
+      await settleTicking(t);
+      expect(find.text('Handing over 2 of 2…'), findsOneWidget);
+      gate.complete();
+      await settleTicking(t);
+      expect(find.text('2 samples handed over'), findsOneWidget);
+    });
+
+    testWidgets('a failure on the second says the first went through', (t) async {
+      var failB = true;
+      final api = ApiClient(client: MockClient((r) async {
+        if (failB && r.url.path == '/api/transport/samples/sample-b/legs') {
+          return http.Response('{"message":"Server busy"}', 500);
+        }
+        return http.Response('{}', 201);
+      }));
+      final b = batch();
+      await t.pumpWidget(host(api, SubmitAckScreen(draft: draft, samples: b, ticked: {for (final s in b) s.id: {'STOOL_1'}})));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.enterText(find.byType(TextField).first, 'Lab Tech');
+      await sign(t);
+      await t.tap(find.textContaining('Submit 2 samples'));
+      await settleTicking(t);
+      expect(find.textContaining('1 of 2 was handed over. Tap Submit to finish the rest.'), findsOneWidget);
+      await t.tap(find.text('OK'));
+      await settleTicking(t);
+      expect(find.text('Submit the remaining 1 sample'), findsOneWidget);
+      failB = false;
+      await t.tap(find.text('Submit the remaining 1 sample'));
+      await settleTicking(t);
+      expect(find.text('2 samples handed over'), findsOneWidget);
+    });
+  });
+
   group('BUG-12 at sign-off', () {
     // By default the check-in fix is five minutes old by the time the
     // technician signs: past the server's two-minute freshness rule.

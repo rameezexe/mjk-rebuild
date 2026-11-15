@@ -172,6 +172,10 @@ one release (see `AGENTS.md`).
 
 - [ ] **B6. Hand-over shows only a spinner.** [phone] No "1 of 2" while several
   samples are submitted.
+  **Fixed in code** (branch `app-ux-part-b`): the button reads "Handing over
+  2 of 3…"; a failure partway adds "1 of 3 was handed over. Tap Submit to
+  finish the rest." and the button becomes "Submit the remaining 2 samples".
+  Tests in `screen_flows_test.dart` (group B6).
 
 - [ ] **B7. "Showing cached data" stays after signal returns** until the rider
   pulls down. [phone] Refresh when connectivity comes back, and say "No signal
