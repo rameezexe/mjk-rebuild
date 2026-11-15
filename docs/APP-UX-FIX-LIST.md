@@ -263,6 +263,14 @@ one release (see `AGENTS.md`).
   no Back button; the "Review" step has nothing to review; it asks "Who handed
   the tube over?" where the first visit says "Signed by"; the scanner does not
   name the patient until a wrong tube is scanned.
+  **Fixed in code** (branch `app-ux-part-c`): Back and Continue/Save sit side
+  by side on both repeat steps, as on the first visit (Back from the annexure
+  step returns to pickup); Review shows a collection summary (tubes, pickup,
+  box temperature, annexure pages); the signer box reads "Signed by" and the
+  save button "Save sample". The scanner names the patient from the start on a
+  repeat visit ("ANOTHER VISIT", name, "Scan this visit's tubes for …") and
+  when adding tubes ("ADDING TUBES"; the add-tube wording half of C5). Tests:
+  `scan_screen_test.dart`, `collection_steps_test.dart`.
 
 - [ ] **C5. Scanner layout.** [phone] Continue sits at the bottom of a
   scrolling area and drops off screen with four tubes — pin it. Add-tube mode

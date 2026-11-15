@@ -103,6 +103,35 @@ class _ScanScreenState extends State<ScanScreen> {
 
   bool get _adding => _addTo != null;
 
+  /// The patient this scan is for, when that is already known: a repeat visit
+  /// or adding to a trip. Named from the start, not only once a wrong tube is
+  /// refused (C4), and the new-patient wording is not used for either (C5).
+  Sample? get _knownPatient => widget.repeatFor ?? _addTo;
+
+  String get _kicker => _adding
+      ? 'ADDING TUBES'
+      : widget.isRepeat
+      ? 'ANOTHER VISIT'
+      : 'ONE PATIENT · EVERY TUBE';
+
+  String get _emptyTitle => switch (_knownPatient) {
+    final p? => p.patientName?.isNotEmpty == true ? p.patientName! : p.qrCode,
+    null => 'Let’s start with the labels.',
+  };
+
+  String get _hint {
+    final p = _knownPatient;
+    if (p == null) {
+      return 'Scan each tube for this patient. Check the list, then continue.';
+    }
+    final who = p.patientName?.isNotEmpty == true
+        ? '${p.patientName} (${p.qrCode})'
+        : p.qrCode;
+    return _adding
+        ? 'Scan the tubes to add to $who.'
+        : 'Scan this visit’s tubes for $who.';
+  }
+
   /// Suppresses the repeat reads `normal` produces while a rider holds the
   /// camera over one label, so a rejection is said once rather than strobed.
   String? _lastSeen;
@@ -990,8 +1019,8 @@ class _ScanScreenState extends State<ScanScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'ONE PATIENT · EVERY TUBE',
+                    Text(
+                      _kicker,
                       style: TextStyle(
                         color: AppColors.accent,
                         fontSize: 11,
@@ -1002,7 +1031,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     const SizedBox(height: 8),
                     Text(
                       _scanned.isEmpty
-                          ? 'Let’s start with the labels.'
+                          ? _emptyTitle
                           : '${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"} scanned',
                       style: const TextStyle(
                         fontFamily: 'Manrope',
@@ -1014,9 +1043,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      _adding
-                          ? 'Scan the tubes to add to ${_addTo!.patientName ?? _addTo!.qrCode}.'
-                          : 'Scan each tube for this patient. Check the list, then continue.',
+                      _hint,
                       style: const TextStyle(
                         fontSize: 14,
                         height: 1.5,

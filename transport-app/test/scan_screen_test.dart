@@ -67,6 +67,32 @@ void main() {
     expect(find.text('Continue with 1 tube'), findsOneWidget);
   });
 
+  testWidgets('a repeat visit names the patient before any scan (C4)', (
+    t,
+  ) async {
+    await open(t, ScanScreen(repeatFor: patient));
+    expect(find.text('ANOTHER VISIT'), findsOneWidget);
+    expect(find.text('Test Child'), findsOneWidget);
+    expect(
+      find.text(
+        'Scan this visit’s tubes for Test Child (0001-ETBIC-TST/2026).',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('ONE PATIENT · EVERY TUBE'), findsNothing);
+    expect(find.text('Let’s start with the labels.'), findsNothing);
+  });
+
+  testWidgets('adding tubes keeps none of the new-patient wording (C5)', (
+    t,
+  ) async {
+    await open(t, ScanScreen(addTo: patient));
+    expect(find.text('ADDING TUBES'), findsOneWidget);
+    expect(find.text('Test Child'), findsOneWidget);
+    expect(find.text('ONE PATIENT · EVERY TUBE'), findsNothing);
+    expect(find.text('Let’s start with the labels.'), findsNothing);
+  });
+
   testWidgets('Back with nothing scanned leaves at once (A9)', (t) async {
     await open(t, const ScanScreen());
     await t.binding.handlePopRoute();

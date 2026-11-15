@@ -576,6 +576,88 @@ void main() {
     expect(work.signaturePoints, hasLength(3));
   });
 
+  testWidgets(
+    'a repeat visit has Back on every step and something to review (C4)',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final repeatApi = ApiClient(
+        client: MockClient(
+          (req) async => http.Response(
+            jsonEncode({
+              'id': 'p1',
+              'qrCode': '9005-ETBIC-TST/2026',
+              'status': 'DELIVERED',
+              'motherName': 'Mother Test',
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+      final work = RepeatVisitWork()..annexure.add(draft.boxPhoto!);
+      await t.pumpWidget(
+        MultiProvider(
+          providers: [Provider<ApiClient>.value(value: repeatApi)],
+          child: MaterialApp(
+            theme: buildTheme(),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => RepeatCollectScreen(
+                        draft: draft,
+                        sampleId: 'p1',
+                        tubeNames: const ['Swab 1'],
+                        work: work,
+                      ),
+                    ),
+                  ),
+                  child: const Text('pickup'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('pickup'));
+      await settle(t);
+      expect(find.text('Step 2 of 3'), findsOneWidget);
+      // Back from the annexure step returns to pickup.
+      await t.runAsync(
+        () => t.tap(find.widgetWithText(OutlinedButton, 'Back')),
+      );
+      await settle(t);
+      expect(find.text('pickup'), findsOneWidget);
+
+      await t.tap(find.text('pickup'));
+      await settle(t);
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      expect(find.text('Step 3 of 3'), findsOneWidget);
+      expect(find.text('COLLECTION SUMMARY'), findsOneWidget);
+      expect(find.text('Patient’s house'), findsOneWidget);
+      expect(find.text('4.2 °C'), findsOneWidget);
+      expect(find.text('1 page'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is InputDecorator && w.decoration.labelText == 'Signed by *',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('handed the tube over'), findsNothing);
+      // Back from Review returns to the annexure step, not out of the visit.
+      await t.runAsync(
+        () => t.tap(find.widgetWithText(OutlinedButton, 'Back')),
+      );
+      await settle(t);
+      expect(find.text('Step 2 of 3'), findsOneWidget);
+    },
+  );
+
   group('C3: changing a step from Review', () {
     Future<void> tapRow(WidgetTester t, String label) async {
       final row = find.widgetWithText(ListTile, label);
