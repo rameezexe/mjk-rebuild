@@ -388,6 +388,8 @@ one release (see `AGENTS.md`).
 - [ ] **D1. Popups are grey-blue while every card is white,** with thin titles
   unlike the bold headings elsewhere. [phone] Add a dialog theme in
   `theme.dart`.
+  **Fixed in code** (branch `app-ux-part-d`): popups and bottom sheets are
+  white with no tint, rounded, bold Manrope titles. Check on the phone.
 - [ ] **D2. Dropdown lists look unfinished** — square corners, wider than the
   field, first row shaded as if chosen. [phone]
 - [ ] **D3. Sign-in screen:** placeholder "M" tile instead of the MJK logo;
