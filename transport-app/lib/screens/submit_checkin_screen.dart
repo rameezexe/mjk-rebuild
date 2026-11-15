@@ -209,29 +209,18 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
   Future<void> _confirmOverride() async {
     final lab = _nearestLab;
     if (lab == null || lab.distanceM == null) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Are you at the lab?'),
-        content: Text(
+    final ok = await showConfirmDialog(
+      context,
+      icon: Icons.location_searching,
+      title: 'Are you at the lab?',
+      message:
           'Your phone places you ${formatDistanceM(lab.distanceM!)} from '
           '${lab.name}. GPS is often poor inside buildings.\n\n'
           'Only continue if you are at the lab now. The hand-over will be '
           'marked as recorded without a location match.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('I am at the lab'),
-          ),
-        ],
-      ),
+      confirmLabel: 'I am at the lab',
     );
-    if (ok == true && mounted) setState(() => _overrideTaken = true);
+    if (ok && mounted) setState(() => _overrideTaken = true);
   }
 
   void _continue() {
@@ -289,6 +278,13 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const CollectionSteps(
+            current: 0,
+            labels: handOverStepLabels,
+            title: 'Check in at the lab',
+            subtitle:
+                'Confirm your location and the lab you are handing over to.',
+          ),
           const SectionHeader('Your location'),
           _FixCard(fix: _fix, locating: _locating, error: _fixError, onRetry: _locate),
 

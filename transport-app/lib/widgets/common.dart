@@ -278,6 +278,71 @@ Future<bool> showDiscardDialog(
   return leave ?? false;
 }
 
+/// Full-width stacked popup buttons: the main choice filled on top, the other
+/// outlined below it (C2). Same shape as [showDiscardDialog]; side by side, the
+/// theme's full-width FilledButton squeezed the other choice into a small link.
+class DialogButtons extends StatelessWidget {
+  const DialogButtons({
+    super.key,
+    required this.primaryLabel,
+    required this.onPrimary,
+    this.secondaryLabel,
+    this.onSecondary,
+  });
+
+  final String primaryLabel;
+  final VoidCallback onPrimary;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton(onPressed: onPrimary, child: Text(primaryLabel)),
+          if (secondaryLabel != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(54),
+              ),
+              onPressed: onSecondary,
+              child: Text(secondaryLabel!, textAlign: TextAlign.center),
+            ),
+          ],
+        ],
+      );
+}
+
+/// A yes/no question before something the rider vouches for. Returns true
+/// only on [confirmLabel]; Cancel or a tap outside returns false.
+Future<bool> showConfirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  String cancelLabel = 'Cancel',
+  IconData icon = Icons.help_outline,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: Icon(icon, color: AppColors.warn, size: 32),
+      title: Text(title),
+      content: Text(message, textAlign: TextAlign.center),
+      actions: [
+        DialogButtons(
+          primaryLabel: confirmLabel,
+          onPrimary: () => Navigator.of(ctx).pop(true),
+          secondaryLabel: cancelLabel,
+          onSecondary: () => Navigator.of(ctx).pop(false),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
 class ErrorNote extends StatelessWidget {
   const ErrorNote(this.message, {super.key, this.onRetry});
 

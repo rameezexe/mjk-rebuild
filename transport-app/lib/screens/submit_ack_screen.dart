@@ -254,28 +254,16 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       });
 
   Future<bool> _askRecordAnyway(String reason) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Location not confirmed'),
-        content: Text(
+    return showConfirmDialog(
+      context,
+      icon: Icons.location_off_outlined,
+      title: 'Location not confirmed',
+      message:
           '$reason\n\nAre you at ${widget.draft.lab.name} now? If so, you can '
           'record the hand-over anyway. It will be marked as recorded without '
           'a location match.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Record anyway'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Record anyway',
     );
-    return ok == true;
   }
 
   @override
@@ -326,6 +314,12 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const CollectionSteps(
+            current: 2,
+            labels: handOverStepLabels,
+            title: 'Lab sign-off',
+            subtitle: "Take the lab technician's name and signature.",
+          ),
           Card(
             child: ListTile(
               leading: const Icon(Icons.science_outlined, color: AppColors.accent),

@@ -236,6 +236,13 @@ one release (see `AGENTS.md`).
   text-button layout [code]. `submit_checkin_screen.dart:199`,
   `submit_ack_screen.dart:234`, `core/update_check.dart:103`.
   ("Reset password" was checked on the phone and lays out fine.)
+  **Fixed in code** (branch `app-ux-part-c`): check-in, tube list and
+  sign-off carry the step header, 3 steps: Check in at the lab / Tubes to hand
+  over / Lab sign-off (on the list it scrolls with the tubes). "Are you at the
+  lab?", "Location not confirmed" and "Update available" use full-width
+  stacked buttons, main choice filled on top, wording unchanged; "Update
+  required" still offers only Update. Shared `showConfirmDialog` and
+  `DialogButtons` in `common.dart`. Tests: C2 group in `screen_flows_test.dart`.
 
 - [ ] **C3. Review step is hard to correct.** [phone] Edit links exist for
   child and contacts only; pickup, consent and annexure need four or five Back

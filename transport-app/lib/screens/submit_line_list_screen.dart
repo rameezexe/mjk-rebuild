@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../core/qr_label.dart';
 import '../core/submit_draft.dart';
 import '../theme.dart';
+import '../widgets/collection_steps.dart';
 import '../widgets/common.dart';
 import 'submit_ack_screen.dart';
 
@@ -201,9 +202,22 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
                       onRefresh: _load,
                       child: ListView.separated(
                         padding: const EdgeInsets.all(16),
-                        itemCount: _samples.length + (_notShown > 0 ? 1 : 0),
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        // +1 for the step header, which scrolls with the list.
+                        itemCount:
+                            1 + _samples.length + (_notShown > 0 ? 1 : 0),
+                        separatorBuilder: (_, i) =>
+                            SizedBox(height: i == 0 ? 0 : 10),
                         itemBuilder: (context, i) {
+                          if (i == 0) {
+                            return const CollectionSteps(
+                              current: 1,
+                              labels: handOverStepLabels,
+                              title: 'Tubes to hand over',
+                              subtitle: "Tick each patient's tubes that you "
+                                  'are handing over now.',
+                            );
+                          }
+                          i -= 1;
                           if (_notShown > 0) {
                             if (i == 0) {
                               return Text(

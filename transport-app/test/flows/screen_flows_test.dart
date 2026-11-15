@@ -22,6 +22,7 @@ import 'package:mjk_transport/core/auth.dart';
 import 'package:mjk_transport/core/location.dart';
 import 'package:mjk_transport/core/models.dart';
 import 'package:mjk_transport/core/submit_draft.dart';
+import 'package:mjk_transport/core/update_check.dart';
 import 'package:mjk_transport/screens/auth_screens.dart';
 import 'package:mjk_transport/screens/sample_detail_screen.dart';
 import 'package:mjk_transport/screens/submit_ack_screen.dart';
@@ -631,6 +632,99 @@ void main() {
       final auth = AuthController(api);
       await expectLater(auth.signIn('a@x', 'bad'), throwsA(isA<ApiException>()));
       expect(auth.signedOutMessage, isNull);
+    });
+  });
+
+  group('C2: hand-over matches the collection form', () {
+    // A stacked popup: the main choice filled on top, the other outlined below,
+    // and no small text-link button left in it.
+    void expectStacked(WidgetTester t, String primary, String secondary) {
+      final dialog = find.byType(AlertDialog);
+      final p = find.descendant(of: dialog, matching: find.widgetWithText(FilledButton, primary));
+      final s = find.descendant(of: dialog, matching: find.widgetWithText(OutlinedButton, secondary));
+      expect(p, findsOneWidget);
+      expect(s, findsOneWidget);
+      expect(find.descendant(of: dialog, matching: find.byType(TextButton)), findsNothing);
+      expect(t.getTopLeft(p).dy, lessThan(t.getTopLeft(s).dy));
+      expect(t.getSize(p).width, t.getSize(s).width);
+    }
+
+    testWidgets('check-in is step 1 of 3, and "Are you at the lab?" is stacked', (t) async {
+      final api = ApiClient(client: MockClient((r) async =>
+          http.Response(jsonEncode([{'id': 1, 'name': 'Bandra IRL', 'city': 'Mumbai', 'distanceM': 900}]), 200)));
+      await t.pumpWidget(host(api, const SubmitCheckinScreen()));
+      await t.pumpAndSettle();
+      expect(find.text('Step 1 of 3'), findsOneWidget);
+      expect(find.text('Check in at the lab'), findsOneWidget);
+      await t.tap(find.text('I am at the lab — record anyway'));
+      await t.pumpAndSettle();
+      expectStacked(t, 'I am at the lab', 'Cancel');
+    });
+
+    testWidgets('the tube list is step 2 of 3', (t) async {
+      final api = ApiClient(client: MockClient((r) async =>
+          http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 1}), 200)));
+      await t.pumpWidget(host(api, SubmitLineListScreen(draft: SubmitDraft(
+          lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+          fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 10, capturedAt: DateTime.now(), isMocked: false)))));
+      await t.pumpAndSettle();
+      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('Tubes to hand over'), findsOneWidget);
+      expect(find.text('Stool 1'), findsOneWidget);
+    });
+
+    testWidgets('sign-off is step 3 of 3, and "Location not confirmed" is stacked', (t) async {
+      final api = ApiClient(client: MockClient((r) async {
+        if (r.url.path.endsWith('/legs')) {
+          return http.Response(jsonEncode({'message': 'Location is only accurate to 300 m.', 'code': 'LOCATION_UNVERIFIED', 'check': 'INACCURATE'}), 400);
+        }
+        return http.Response('{"key":"k"}', 201);
+      }));
+      final sample = Sample.fromJson(jsonDecode(s3) as Map<String, dynamic>);
+      final draft = SubmitDraft(
+          lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+          fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 300, capturedAt: DateTime.now(), isMocked: false));
+      await t.pumpWidget(host(api, SubmitAckScreen(draft: draft, samples: [sample], ticked: {sample.id: {'STOOL_1'}})));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Step 3 of 3'), findsOneWidget);
+      expect(find.text('Lab sign-off'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, 'Lab Tech');
+      await sign(t);
+      await t.tap(find.textContaining('Submit 1 sample'));
+      await settleTicking(t);
+      expectStacked(t, 'Record anyway', 'Cancel');
+      await t.tap(find.text('Cancel'));
+      await settleTicking(t);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    Future<void> openUpdate(WidgetTester t, UpdateLevel level) async {
+      await t.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showUpdateDialog(context, UpdateStatus(level, '1.0.12',
+                const Release(latest: '1.0.13', url: 'https://example.invalid/app.apk'))),
+            child: const Text('open'),
+          ),
+        ),
+      ));
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('"Update available" is stacked, and Later closes it', (t) async {
+      await openUpdate(t, UpdateLevel.optional);
+      expectStacked(t, 'Update', 'Later');
+      await t.tap(find.text('Later'));
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('"Update required" offers only Update', (t) async {
+      await openUpdate(t, UpdateLevel.forced);
+      expect(find.text('Update required'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Update'), findsOneWidget);
+      expect(find.text('Later'), findsNothing);
     });
   });
 }

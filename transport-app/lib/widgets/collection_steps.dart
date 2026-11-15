@@ -101,6 +101,9 @@ const collectionStepLabels = [
 ];
 const repeatStepLabels = ['Pickup', 'Annexure', 'Review'];
 
+/// Hand-over to the lab: check-in, choose tubes, sign-off (C2).
+const handOverStepLabels = ['Lab', 'Tubes', 'Sign-off'];
+
 /// A kept-alive section: controllers, dropdown state and signatures survive
 /// moving Back/Continue, without the hidden section participating in layout.
 class CollectionPage extends StatelessWidget {
