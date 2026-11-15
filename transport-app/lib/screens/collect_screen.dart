@@ -448,6 +448,16 @@ class _CollectScreenState extends State<CollectScreen>
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// Keeps the draft and goes home, where Resume reopens it (C3).
+  Future<void> _finishLater() async {
+    _debounce?.cancel();
+    await _checkpoint();
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route.isFirst);
+    await showMessage(navigator.context, finishLaterNote);
+  }
+
   Future<void> _continue() async {
     if (_childOpen) return;
     if (!_form.currentState!.validate()) return;
@@ -545,7 +555,15 @@ class _CollectScreenState extends State<CollectScreen>
   /// Split out so [build] can wrap it without re-indenting the whole screen.
   Widget _scaffold(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Collect sample')),
+      appBar: AppBar(
+        title: const Text('Collect sample'),
+        // A repeat visit keeps its annexure pages in memory only (A10), and a
+        // rescue keeps no draft: leaving either would lose the work.
+        actions: [
+          if (_draftable && !widget.isRepeat)
+            FinishLaterButton(onPressed: _childOpen ? null : _finishLater),
+        ],
+      ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),

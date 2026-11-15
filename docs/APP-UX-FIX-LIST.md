@@ -254,6 +254,10 @@ one release (see `AGENTS.md`).
   consent hand back to the collection screen underneath (via the draft, opened
   again at Review); offered only when there is a draft. Tests: C3 group in
   `collection_steps_test.dart`.
+  Leaving: "Finish later" in the top bar on every first-visit step keeps the
+  draft and goes home ("Kept on this phone. Resume it from here."), where the
+  Resume card reopens it at the same step. Not on a repeat visit (its pages
+  are in memory only, A10) or a rescue (no draft). Tests: "C3: finish later".
 
 - [ ] **C4. Repeat visit differs from the first visit.** [phone] Steps 2–3 have
   no Back button; the "Review" step has nothing to review; it asks "Who handed

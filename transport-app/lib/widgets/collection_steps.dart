@@ -101,6 +101,32 @@ const collectionStepLabels = [
 ];
 const repeatStepLabels = ['Pickup', 'Annexure', 'Review'];
 
+/// The top-bar action that leaves a first-visit collection for later (C3).
+///
+/// The draft is already on the phone; this just says so and goes home, where
+/// the Resume card reopens it at the same step. White, like "Mark all": the
+/// theme's teal text would vanish on the teal bar (A3).
+class FinishLaterButton extends StatelessWidget {
+  const FinishLaterButton({super.key, required this.onPressed});
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(
+      foregroundColor: Colors.white,
+      textStyle: const TextStyle(
+        fontFamily: 'DMSans',
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    child: const Text('Finish later'),
+  );
+}
+
+const finishLaterNote = 'Kept on this phone. Resume it from here.';
+
 /// Which step on the collection screen Review asked to change (C3).
 enum CollectEdit { pickup, consent }
 

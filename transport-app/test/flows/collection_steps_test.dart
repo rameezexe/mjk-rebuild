@@ -671,4 +671,87 @@ void main() {
       await settle(t);
     });
   });
+
+  group('C3: finish later', () {
+    testWidgets('from Review: home, a note, and the draft kept at Review', (
+      t,
+    ) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.runAsync(() => seed(page: 3));
+      await t.runAsync(
+        () => t.pumpWidget(
+          host(
+            launcher(
+              CollectScreen(qrCode: draft.qrCode, labelCodes: draft.labelCodes),
+            ),
+          ),
+        ),
+      );
+      await t.runAsync(() => t.tap(find.text('open')));
+      await settle(t);
+      await settle(t);
+      expect(find.text('Check and sign'), findsOneWidget);
+
+      await t.runAsync(() => t.tap(find.text('Finish later')));
+      await settle(t);
+      expect(find.byType(CollectScreen), findsNothing);
+      expect(find.byType(SampleFormScreen), findsNothing);
+      expect(find.text('open'), findsOneWidget);
+      expect(
+        find.text('Kept on this phone. Resume it from here.'),
+        findsOneWidget,
+      );
+      final kept = await t.runAsync(() => DraftStore.instance.load());
+      expect(kept!.step, 2);
+      expect(kept.uiPage, 3);
+      expect(kept.form!.name, 'Test Child');
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+
+    testWidgets('from pickup: the draft is kept at step one', (t) async {
+      await t.runAsync(
+        () => t.pumpWidget(
+          host(
+            launcher(
+              CollectScreen(qrCode: draft.qrCode, labelCodes: draft.labelCodes),
+            ),
+          ),
+        ),
+      );
+      await t.runAsync(() => t.tap(find.text('open')));
+      await settle(t);
+      await t.runAsync(() => t.tap(find.text('Finish later')));
+      await settle(t);
+      expect(find.byType(CollectScreen), findsNothing);
+      final kept = await t.runAsync(() => DraftStore.instance.load());
+      expect(kept!.step, 1);
+      expect(kept.draft.qrCode, draft.qrCode);
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+
+    testWidgets('not offered on a repeat visit, whose pages live in memory', (
+      t,
+    ) async {
+      await t.runAsync(
+        () => t.pumpWidget(
+          host(
+            CollectScreen(
+              qrCode: draft.qrCode,
+              labelCodes: draft.labelCodes,
+              existingSampleId: 'sample-test',
+            ),
+          ),
+        ),
+      );
+      await settle(t);
+      expect(find.text('Finish later'), findsNothing);
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+  });
 }

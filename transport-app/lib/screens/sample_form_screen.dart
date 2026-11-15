@@ -526,6 +526,17 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     }
   }
 
+  /// Keeps the draft and goes home, where Resume reopens it at this step (C3).
+  Future<void> _finishLater() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _debounce?.cancel();
+    await _checkpoint();
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route.isFirst);
+    await showMessage(navigator.context, finishLaterNote);
+  }
+
   /// Opens one step from Review. Pickup and consent live on the collection
   /// screen underneath: the form is checkpointed (at Review) and handed back
   /// with which step to open; that screen brings the rider back here.
@@ -700,7 +711,13 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       'Review the collection and take the acknowledgement before saving.',
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Collect sample')),
+      appBar: AppBar(
+        title: const Text('Collect sample'),
+        actions: [
+          if (_draftable && !_saved)
+            FinishLaterButton(onPressed: _saving ? null : _finishLater),
+        ],
+      ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
