@@ -119,6 +119,8 @@ one release (see `AGENTS.md`).
   shows `11-ETBIC-TST/ST-1/2026`; the rider cannot check the serial. Same in
   the reset-password popup with a long email.
   `scan_screen.dart:659`, `auth_screens.dart:44`.
+  **Fixed in code** (branch `app-ux-part-a`): both boxes wrap up to three
+  lines; Done submits the code. Check on the phone at large font.
 
 ## Part B — misleading or blocking messages
 

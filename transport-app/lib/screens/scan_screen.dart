@@ -723,11 +723,20 @@ class _ScanScreenState extends State<ScanScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Enter the sample code'),
+        // Wraps rather than scrolling sideways: on one line a full code pushed
+        // its start -- the serial, the part a rider must check -- out of view
+        // (A12). The keyboard stays a one-line one, so its key submits.
         content: TextField(
           controller: controller,
           autofocus: true,
           textCapitalization: TextCapitalization.characters,
           autocorrect: false,
+          minLines: 1,
+          maxLines: 3,
+          keyboardType: TextInputType.text,
+          textInputAction: TextInputAction.done,
+          inputFormatters: [FilteringTextInputFormatter.deny('\n')],
+          onSubmitted: (v) => Navigator.pop(context, v.trim()),
           decoration: const InputDecoration(
             hintText: 'e.g. 0001-ETBIC-MUM/ST-1/2026',
           ),

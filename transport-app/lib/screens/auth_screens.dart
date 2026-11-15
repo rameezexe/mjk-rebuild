@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_client.dart';
@@ -51,10 +52,15 @@ class _SignInScreenState extends State<SignInScreen> {
               style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
             ),
             const SizedBox(height: 14),
+            // Wraps, so a long address shows whole in this narrow popup (A12).
             TextField(
               controller: controller,
               keyboardType: TextInputType.emailAddress,
               autocorrect: false,
+              minLines: 1,
+              maxLines: 3,
+              textInputAction: TextInputAction.done,
+              inputFormatters: [FilteringTextInputFormatter.deny('\n')],
               decoration: const InputDecoration(labelText: 'Email'),
             ),
           ],
