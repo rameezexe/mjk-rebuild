@@ -27,8 +27,14 @@ import 'sample_detail_screen.dart';
 /// Which tubes a patient gives is not known in advance, a scan can misfire, and
 /// a rider who cannot undo one would have to abandon the collection.
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key, this.repeatFor, this.addTo})
+  const ScanScreen({super.key, this.repeatFor, this.addTo, this.firstTube})
     : assert(repeatFor == null || addTo == null);
+
+  /// A tube already checked and accepted before this screen opened, so the
+  /// rider does not have to scan it twice. Set when "Collect it" switches the
+  /// scanner into a repeat visit: that tube was the reason for the question,
+  /// and it was dropped on the way over (A8).
+  final EtbicLabel? firstTube;
 
   /// Set when the rider came here from a patient already on file, to collect
   /// another tube from the same sheet — stool on the first visit, a swab now.
@@ -87,7 +93,7 @@ class _ScanScreenState extends State<ScanScreen> {
   bool _handling = false;
 
   /// Tubes accepted so far, in scan order. All share one serial.
-  final List<EtbicLabel> _scanned = [];
+  late final List<EtbicLabel> _scanned = [?widget.firstTube];
 
   /// The patient whose trip in progress these tubes are being added to, or
   /// null for any other scan. Held in state rather than read from the widget
@@ -392,7 +398,10 @@ class _ScanScreenState extends State<ScanScreen> {
         if (collect) {
           setState(() => _handling = false);
           await navigator.pushReplacement(
-            MaterialPageRoute(builder: (_) => ScanScreen(repeatFor: patient)),
+            MaterialPageRoute(
+              builder: (_) =>
+                  ScanScreen(repeatFor: patient, firstTube: first.first),
+            ),
           );
           return;
         }

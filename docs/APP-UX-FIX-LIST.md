@@ -93,6 +93,8 @@ one release (see `AGENTS.md`).
 - [ ] **A8. After "Collect it", the tube just scanned is not in the list.**
   [phone] It has to be scanned a second time.
   `scan_screen.dart:344` — the repeat scanner is opened empty.
+  **Fixed in code** (branch `app-ux-part-a`): the tube is carried into the
+  repeat scanner's list (`ScanScreen.firstTube`); test `test/scan_screen_test.dart`.
 
 - [ ] **A9. Leaving the scanner with tubes scanned gives no warning.** [phone]
   Four scanned tubes were dropped silently on Back, and the scanner's last
