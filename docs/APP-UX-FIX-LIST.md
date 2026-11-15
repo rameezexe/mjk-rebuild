@@ -40,6 +40,9 @@ one release (see `AGENTS.md`).
   `home_screen.dart:199` — `_open` reloads when the pushed route completes, but
   the scan screen replaces itself (`pushReplacement`), so the reload runs before
   the save, not after it.
+  **Fixed in code** (branch `app-ux-part-a`): home reloads whenever it is
+  uncovered (`RouteAware.didPopNext`); test `test/home_reload_test.dart`.
+  Still to check on the phone.
 
 - [ ] **A3. "Mark all" on the hand-over list is invisible.** [phone] Teal text
   on the teal header; tapping the blank corner works.

@@ -33,6 +33,7 @@ class MjkTransportApp extends StatelessWidget {
         title: 'MJK Transport',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
+        navigatorObservers: [homeRouteObserver],
         home: const _Root(),
       ),
     );

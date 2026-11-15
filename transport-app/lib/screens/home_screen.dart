@@ -22,6 +22,12 @@ import 'submit_checkin_screen.dart';
 import 'scan_screen.dart';
 import 'sites_screen.dart';
 
+/// Tells the home screen when it is back on top, however the rider got there.
+///
+/// Registered on the app's navigator in `main.dart`. Typed to [PageRoute] so a
+/// dialog or menu closing over home does not count as coming back to it.
+final homeRouteObserver = RouteObserver<PageRoute<dynamic>>();
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -29,7 +35,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with RouteAware {
   QueueCounts? _counts;
   bool _loading = true;
   String? _error;
@@ -88,6 +94,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _resumeDraft(CollectionDraftSnapshot snap) async {
     final d = snap.draft;
     final navigator = Navigator.of(context);
+    // No reload after this returns: see [didPopNext].
     await navigator.push(
       MaterialPageRoute(
         builder: (_) => CollectScreen(
@@ -103,7 +110,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
-    if (mounted) await _load();
   }
 
   Future<void> _discardDraft(CollectionDraftSnapshot snap) async {
@@ -157,6 +163,29 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(Reminders.requestPermission());
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute) homeRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void dispose() {
+    homeRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  /// Reload whenever home is uncovered.
+  ///
+  /// Not done when the pushed route's future completes: the collection flow
+  /// moves on with `pushReplacement` (scan → form → record), and a replaced
+  /// route completes at the moment it is replaced -- before anything is saved.
+  /// Home then showed the counts from before the collection until the rider
+  /// pulled down (A2). This fires only when the screen above home is popped.
+  @override
+  void didPopNext() => _load();
+
   Future<void> _load() async {
     setState(() => _error = null);
     unawaited(_loadDraft());
@@ -196,9 +225,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _open(Widget screen) async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-    if (mounted) _load();
+  /// Opens [screen] over home. Home reloads when it is uncovered again; see
+  /// [didPopNext].
+  void _open(Widget screen) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
   }
 
   @override
