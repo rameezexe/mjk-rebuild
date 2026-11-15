@@ -60,6 +60,12 @@ one release (see `AGENTS.md`).
   after typing the father's name only a sliver of "Father mobile" is visible.
   The number and text keyboards show "Done", not "Next". Add `textInputAction`
   / focus order through the form, and keep the focused field in view.
+  **Fixed in code** (branch `app-ux-part-a`): Next walks Years → Project ID and
+  the six contact boxes; every form text box keeps 160 px clear below it
+  (`fieldScrollPadding`); the form is its own focus group so Next cannot land
+  on Back. Content still shifts when the keyboard opens/closes (the screen
+  really gets shorter). Check on the phone at large font: that the Samsung
+  number/phone keyboards show Next, and that 160 px is enough.
 
 - [ ] **A6. A swipe over the signature pad draws a line instead of scrolling.**
   [phone] On the repeat-visit last step the pad fills the screen, so a scroll

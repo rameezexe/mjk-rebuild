@@ -7,6 +7,7 @@ import '../core/submit_draft.dart';
 import '../core/temperature_ocr.dart';
 import '../core/photos.dart';
 import '../theme.dart';
+import '../widgets/collection_steps.dart';
 import '../widgets/common.dart';
 import 'photo_edit_screen.dart';
 import 'submit_line_list_screen.dart';
@@ -336,6 +337,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
           const SizedBox(height: 12),
           TextFormField(
             controller: _temperature,
+            scrollPadding: fieldScrollPadding,
             keyboardType:
                 const TextInputType.numberWithOptions(decimal: true, signed: true),
             decoration: InputDecoration(

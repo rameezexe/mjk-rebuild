@@ -433,4 +433,70 @@ void main() {
       await settle(t);
     },
   );
+
+  testWidgets(
+    'the keyboard\'s Next key walks the child and contacts steps (A5)',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.runAsync(() => seed(page: 1));
+      await t.runAsync(
+        () => t.pumpWidget(host(SampleFormScreen(draft: draft))),
+      );
+      await settle(t);
+
+      bool focused(String label) => t
+          .widget<EditableText>(
+            find.descendant(
+              of: input(label),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .focusNode
+          .hasFocus;
+
+      Future<void> walk(List<String> labels) async {
+        await t.tap(input(labels.first));
+        await t.pump();
+        for (final next in labels.skip(1)) {
+          await t.testTextInput.receiveAction(TextInputAction.next);
+          await t.pump();
+          expect(
+            focused(next),
+            isTrue,
+            // One pump, not a settle: Next pressed while the page is still
+            // scrolling must not land on the Back button (it did, before the
+            // form had its own focus group).
+            reason:
+                'Next should land on $next, not '
+                '${FocusManager.instance.primaryFocus?.rect}',
+          );
+        }
+      }
+
+      await walk(['Years', 'Months', 'Nikshay ID', 'Project ID *']);
+      expect(
+        t.widget<TextField>(input('Project ID *')).textInputAction,
+        TextInputAction.done,
+      );
+
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      await walk([
+        for (final r in ['Father', 'Mother', 'Guardian']) ...[
+          '$r name',
+          '$r mobile',
+        ],
+      ]);
+      expect(
+        t.widget<TextField>(input('Guardian mobile')).textInputAction,
+        TextInputAction.done,
+      );
+
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    },
+  );
 }

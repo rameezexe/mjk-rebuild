@@ -79,6 +79,14 @@ class CollectionSteps extends StatelessWidget {
   );
 }
 
+/// `scrollPadding` for every text box in the collection and hand-over forms.
+///
+/// Flutter's default keeps only 20 px clear below a focused box, so the box
+/// after it sat under the keyboard -- after the father's name, a sliver of
+/// "Father mobile" showed (A5). 160 px fits the next box and its label at a
+/// large phone font size.
+const fieldScrollPadding = EdgeInsets.fromLTRB(20, 20, 20, 160);
+
 const collectionStepLabels = [
   'Pickup',
   'Consent',

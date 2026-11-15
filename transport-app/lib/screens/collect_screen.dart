@@ -638,6 +638,7 @@ class _CollectScreenState extends State<CollectScreen>
                   TextFormField(
                     controller: _pickupName,
                     textCapitalization: TextCapitalization.words,
+                    scrollPadding: fieldScrollPadding,
                     decoration: InputDecoration(
                       labelText: 'Hospital name',
                       helperText: _pickupLocationId != null
@@ -689,6 +690,7 @@ class _CollectScreenState extends State<CollectScreen>
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _temperature,
+                  scrollPadding: fieldScrollPadding,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                     signed: true,

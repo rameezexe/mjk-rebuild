@@ -10,6 +10,7 @@ import '../core/models.dart';
 import '../core/name_rules.dart';
 import '../core/submit_draft.dart';
 import '../theme.dart';
+import '../widgets/collection_steps.dart';
 import '../widgets/common.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -297,6 +298,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
           TextFormField(
             controller: _facultyName,
             textCapitalization: TextCapitalization.words,
+            scrollPadding: fieldScrollPadding,
             decoration: const InputDecoration(
               labelText: 'Full name *',
               helperText: 'The person at the lab receiving these samples.',
