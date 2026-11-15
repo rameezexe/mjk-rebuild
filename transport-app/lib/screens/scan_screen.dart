@@ -1131,13 +1131,9 @@ class _GroupMarkPainter extends CustomPainter {
   bool shouldRepaint(_GroupMarkPainter old) => old.group != group;
 }
 
-/// The two answers of a scan-screen question, stacked full width.
-///
-/// The theme's FilledButton has a full-width minimum size, which makes an
-/// AlertDialog's default action bar stack a small text link above one wide
-/// button. Side-by-side halves were tried and wrapped every label onto two
-/// lines at a large phone font size, so both buttons take the full width: the
-/// main action on top, the other answer outlined beneath it.
+/// The two answers of a scan-screen question, stacked full width: the main
+/// action on top, the other answer outlined beneath it ([DialogButtons]).
+/// Side-by-side halves wrapped every label at a large phone font size.
 class _DialogChoices extends StatelessWidget {
   const _DialogChoices({
     required this.no,
@@ -1150,36 +1146,12 @@ class _DialogChoices extends StatelessWidget {
   final ValueChanged<bool> onChoose;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FilledButton(
-          onPressed: () => onChoose(true),
-          child: Text(yes, textAlign: TextAlign.center),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.accent,
-            // The theme's hairline border vanishes against the dialog surface.
-            side: const BorderSide(color: AppColors.accent, width: 1.5),
-            minimumSize: const Size.fromHeight(54),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            textStyle: const TextStyle(
-              fontFamily: 'DMSans',
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          onPressed: () => onChoose(false),
-          child: Text(no, textAlign: TextAlign.center),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => DialogButtons(
+    primaryLabel: yes,
+    onPrimary: () => onChoose(true),
+    secondaryLabel: no,
+    onSecondary: () => onChoose(false),
+  );
 }
 
 enum _Tone { added, refused, quiet }

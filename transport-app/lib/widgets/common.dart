@@ -299,12 +299,27 @@ class DialogButtons extends StatelessWidget {
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FilledButton(onPressed: onPrimary, child: Text(primaryLabel)),
+          FilledButton(
+            onPressed: onPrimary,
+            child: Text(primaryLabel, textAlign: TextAlign.center),
+          ),
           if (secondaryLabel != null) ...[
             const SizedBox(height: 10),
             OutlinedButton(
               style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.accent,
+                // The theme's hairline border vanishes against the dialog
+                // surface; same as the scanner's questions.
+                side: const BorderSide(color: AppColors.accent, width: 1.5),
                 minimumSize: const Size.fromHeight(54),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: const TextStyle(
+                  fontFamily: 'DMSans',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               onPressed: onSecondary,
               child: Text(secondaryLabel!, textAlign: TextAlign.center),

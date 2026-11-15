@@ -647,6 +647,9 @@ void main() {
       expect(find.descendant(of: dialog, matching: find.byType(TextButton)), findsNothing);
       expect(t.getTopLeft(p).dy, lessThan(t.getTopLeft(s).dy));
       expect(t.getSize(p).width, t.getSize(s).width);
+      // A visible outline: the theme's hairline vanishes on the dialog surface.
+      final style = t.widget<OutlinedButton>(s).style!;
+      expect(style.side!.resolve({})!.width, 1.5);
     }
 
     testWidgets('check-in is step 1 of 3, and "Are you at the lab?" is stacked', (t) async {
