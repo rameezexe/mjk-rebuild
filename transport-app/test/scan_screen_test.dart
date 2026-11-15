@@ -138,6 +138,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Leave the scanner?'), findsOneWidget);
     expect(find.textContaining('The 1 scanned tube will be dropped'), findsOne);
+    expect(find.textContaining('scan it again'), findsOne);
 
     await t.tap(find.text('Keep scanning'));
     await t.pumpAndSettle();

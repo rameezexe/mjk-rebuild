@@ -898,7 +898,7 @@ class _ScanScreenState extends State<ScanScreen> {
       title: 'Leave the scanner?',
       message:
           'The $n scanned ${n == 1 ? 'tube' : 'tubes'} will be dropped. '
-          'You can scan them again later.',
+          'You can scan ${n == 1 ? 'it' : 'them'} again later.',
       discardLabel: 'Leave',
       keepLabel: 'Keep scanning',
     );
