@@ -223,6 +223,12 @@ one release (see `AGENTS.md`).
   confidence.") push the first input down and will not translate. Use short
   plain titles. `widgets/collection_steps.dart`, titles at
   `collect_screen.dart:558`, `sample_form_screen.dart:654`.
+  **Fixed in code** (branch `app-ux-part-c`): progress bar first, then "Step 4
+  of 6" (13 px, normal case), a 20 px title, the hint; 16 px below instead of
+  24. Titles: Pickup and sample box / Consent / Annexure pages / Child details
+  / Contacts, specimens and lab / Check and sign; repeat visit: Annexure pages
+  / Check and sign. Titles wrap rather than truncate at a large phone font.
+  Tests in `collection_steps_header_test.dart`.
 
 - [ ] **C2. Hand-over screens were left behind by the redesign.** [phone] No
   step header on check-in / list / sign-off. Their popups ("Are you at the

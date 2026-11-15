@@ -18,42 +18,15 @@ class CollectionSteps extends StatelessWidget {
   final String title;
   final String subtitle;
 
+  // Kept compact so the first box shows without scrolling (C1): the bar,
+  // a small "Step n of m", a short plain title, then the hint. Titles fit
+  // one line at normal font size; they may wrap, never truncate, at large.
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 24),
+    padding: const EdgeInsets.only(bottom: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'STEP ${current + 1} OF ${labels.length} · ${labels[current].toUpperCase()}',
-          style: const TextStyle(
-            color: AppColors.accent,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.2,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          title,
-          style: const TextStyle(
-            fontFamily: 'Manrope',
-            fontSize: 25,
-            height: 1.25,
-            fontWeight: FontWeight.w800,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          subtitle,
-          style: const TextStyle(
-            color: AppColors.inkSoft,
-            fontSize: 14,
-            height: 1.5,
-          ),
-        ),
-        const SizedBox(height: 20),
         Semantics(
           label: 'Step ${current + 1} of ${labels.length}: ${labels[current]}',
           child: Row(
@@ -72,6 +45,37 @@ class CollectionSteps extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ExcludeSemantics(
+          child: Text(
+            'Step ${current + 1} of ${labels.length}',
+            style: const TextStyle(
+              color: AppColors.accent,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          title,
+          style: const TextStyle(
+            fontFamily: 'Manrope',
+            fontSize: 20,
+            height: 1.3,
+            fontWeight: FontWeight.w800,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          subtitle,
+          style: const TextStyle(
+            color: AppColors.inkSoft,
+            fontSize: 14,
+            height: 1.4,
           ),
         ),
       ],

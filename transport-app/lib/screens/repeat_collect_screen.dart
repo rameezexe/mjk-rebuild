@@ -314,9 +314,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
           CollectionSteps(
             current: _page + 1,
             labels: repeatStepLabels,
-            title: _page == 0
-                ? 'The paperwork for this visit'
-                : 'Confirm this collection',
+            title: _page == 0 ? 'Annexure pages' : 'Check and sign',
             subtitle: _page == 0
                 ? 'Add this visit’s annexure pages, starting with the QR sticker.'
                 : 'Choose who handed over the tubes and take their signature.',

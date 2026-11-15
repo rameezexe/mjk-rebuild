@@ -239,7 +239,7 @@ void main() {
         () => t.pumpWidget(host(SampleFormScreen(draft: draft))),
       );
       await settle(t);
-      expect(find.text('The paperwork for this visit'), findsOneWidget);
+      expect(find.text('Annexure pages'), findsOneWidget);
       await t.runAsync(() => t.tap(find.text('Continue')));
       await settle(t);
       expect(input('Name *'), findsOneWidget);
@@ -260,7 +260,7 @@ void main() {
       }
       await t.runAsync(() => t.tap(find.text('Continue')));
       await settle(t);
-      expect(find.text('Check once. Send with confidence.'), findsOneWidget);
+      expect(find.text('Check and sign'), findsOneWidget);
       expect(find.text('Edited Child'), findsOneWidget);
       await t.runAsync(() => t.tap(find.text('Back')));
       await settle(t);
@@ -352,7 +352,7 @@ void main() {
     );
     await t.tap(find.text('open'));
     await settle(t);
-    expect(find.text('A safe journey starts here.'), findsOneWidget);
+    expect(find.text('Pickup and sample box'), findsOneWidget);
     // Android back: PopScope blocks it and asks first.
     await t.runAsync(() => t.binding.handlePopRoute());
     await settle(t);
@@ -428,7 +428,7 @@ void main() {
       );
       await settle(t);
       await settle(t);
-      expect(find.text('Check once. Send with confidence.'), findsOneWidget);
+      expect(find.text('Check and sign'), findsOneWidget);
       expect(find.text('Test Child'), findsOneWidget);
       final saved = await t.runAsync(() => DraftStore.instance.load());
       expect(saved!.uiPage, 3);

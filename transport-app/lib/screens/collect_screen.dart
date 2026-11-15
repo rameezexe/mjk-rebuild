@@ -564,9 +564,7 @@ class _CollectScreenState extends State<CollectScreen>
             CollectionSteps(
               current: _page,
               labels: widget.isRepeat ? repeatStepLabels : collectionStepLabels,
-              title: _page == 0
-                  ? 'A safe journey starts here.'
-                  : 'Consent & paperwork',
+              title: _page == 0 ? 'Pickup and sample box' : 'Consent',
               subtitle: _page == 0
                   ? 'Confirm the pickup and photograph the sample box.'
                   : 'Record who took consent. Add the form pages if available.',

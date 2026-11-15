@@ -658,10 +658,10 @@ class _SampleFormScreenState extends State<SampleFormScreen>
         : null;
 
     const titles = [
-      'The paperwork for this visit',
-      'A few details about the child',
-      'Family, specimens & destination',
-      'Check once. Send with confidence.',
+      'Annexure pages',
+      'Child details',
+      'Contacts, specimens and lab',
+      'Check and sign',
     ];
     const hints = [
       'Photograph every annexure page. Start with the QR sticker page.',
