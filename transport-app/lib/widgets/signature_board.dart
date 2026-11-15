@@ -49,41 +49,48 @@ class SignatureBoard extends StatelessWidget {
         ],
         ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: Stack(
-            children: [
-              Signature(
-                controller: controller,
-                height: 190,
-                backgroundColor: Colors.black,
-              ),
-              // A hint, not a button: it never takes a touch, and goes with the
-              // first stroke.
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: ListenableBuilder(
-                    listenable: controller,
-                    builder: (context, _) => controller.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'Sign here',
-                              style: TextStyle(
-                                color: Colors.white54,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
+          child: ColoredBox(
+            color: Colors.black,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Stack(
+                  children: [
+                    Signature(
+                      controller: controller,
+                      height: 190,
+                      backgroundColor: Colors.black,
+                    ),
+                    // A hint, not a button: it never takes a touch, and goes
+                    // with the first stroke.
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ListenableBuilder(
+                          listenable: controller,
+                          builder: (context, _) => controller.isEmpty
+                              ? const Center(
+                                  child: Text(
+                                    'Sign here',
+                                    style: TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              // On the board itself, bottom left, ticking -- so the person
-              // signing can see the moment they are signing for. The exported
-              // image carries the same stamp in its pixels.
-              Positioned(
-                left: 12,
-                bottom: 10,
-                child: IgnorePointer(
+                // Below the drawing area, not on it: a stroke could run over
+                // the stamp and hide it (D6). Still on the black board, ticking,
+                // so the person signing sees the moment they sign for. The
+                // uploaded image is the strokes alone.
+                Padding(
+                  key: const Key('signature-stamp'),
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
                   child: Text(
                     DateFormat('d MMM yyyy, h:mm:ss a').format(now),
                     style: const TextStyle(
@@ -93,8 +100,8 @@ class SignatureBoard extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 6),

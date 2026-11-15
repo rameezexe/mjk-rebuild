@@ -77,4 +77,12 @@ void main() {
     undoLastStroke(controller);
     expect(controller.points.map((e) => e.offset.dx), [1, 2, 3]);
   });
+
+  // D6: a stroke drawn at the bottom of the pad ran over the date stamp.
+  testWidgets('the date stamp sits below the drawing area', (t) async {
+    await pump(t);
+    final stamp = find.textContaining('15 Nov 2026');
+    expect(stamp, findsOneWidget);
+    expect(t.getRect(stamp).top, greaterThanOrEqualTo(t.getRect(pad).bottom));
+  });
 }

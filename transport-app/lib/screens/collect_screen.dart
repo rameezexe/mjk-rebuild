@@ -763,7 +763,6 @@ class _CollectScreenState extends State<CollectScreen>
               CollectionPage(
                 visible: _page == 1,
                 children: [
-                  const SizedBox(height: 22),
                   const SectionHeader('Consent *'),
                   _ConsentTile(
                     label: 'Consent form taken by Share India Team',

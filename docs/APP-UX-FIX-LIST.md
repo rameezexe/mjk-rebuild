@@ -419,6 +419,10 @@ one release (see `AGENTS.md`).
   contacts, specimens), and nothing once met — "ok" is gone.
 - [ ] **D6. Empty gap at the top of the step 4 and 5 cards;** a signature can
   run over the date stamp; no "sign here" hint on the black pad. [phone]
+  **Fixed in code** (branch `app-ux-part-d`): steps 4 and 5 (and the consent
+  step) start at the top of the card; the ticking stamp is on the black
+  board below the drawing area, so no stroke can cover it. The faint "Sign
+  here" was already in since A6. Check on the phone.
 - [ ] **D7. Small text** — much of the app is 11–12 px. [phone]
 - [ ] **D8. The signing clock redraws the whole form every second.** [code]
   `sample_form_screen.dart:167`.

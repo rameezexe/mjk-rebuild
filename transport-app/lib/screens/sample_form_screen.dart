@@ -880,7 +880,6 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                         visible: _page == 1,
                         formKey: _pageForms[1],
                         children: [
-                          const SizedBox(height: 22),
                           const SectionHeader('Child'),
                           TextFormField(
                             controller: _name,
@@ -1086,7 +1085,6 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                         visible: _page == 2,
                         formKey: _pageForms[2],
                         children: [
-                          const SizedBox(height: 22),
                           SectionHeader(
                             'Parent or guardian',
                             trailing: _hasContact

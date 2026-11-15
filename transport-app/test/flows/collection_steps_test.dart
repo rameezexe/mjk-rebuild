@@ -991,6 +991,29 @@ void main() {
     await settle(t);
   });
 
+  // D6: steps 4 and 5 opened with an empty band at the top of their card.
+  for (final (page, header) in [(1, 'CHILD'), (2, 'PARENT OR GUARDIAN')]) {
+    testWidgets('D6: step ${page + 3} starts at the top of its card', (
+      t,
+    ) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.runAsync(() => seed(page: page));
+      await t.runAsync(
+        () => t.pumpWidget(host(SampleFormScreen(draft: draft))),
+      );
+      await settle(t);
+      final card = t.getRect(
+        find.ancestor(of: find.text(header), matching: find.byType(Card)),
+      );
+      expect(t.getRect(find.text(header)).top - card.top, lessThan(24));
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+  }
+
   group('D5: contacts are a count', () {
     Future<void> openAt2(WidgetTester t, FormDraft form) async {
       t.view.physicalSize = const Size(390, 844);
