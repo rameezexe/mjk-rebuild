@@ -432,15 +432,10 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
             children: [
               SectionHeader(
                 'Annexure — ${_annexure.length} of $annexurePagesMax',
-                trailing: Text(
+                trailing: SectionNote(
                   _annexure.isEmpty
                       ? 'at least 1'
                       : '${_annexure.length} added',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.inkFaint,
-                  ),
                 ),
               ),
               const Padding(

@@ -411,6 +411,12 @@ one release (see `AGENTS.md`).
   line shows once, in the step hint; step 5 is "Contacts".
 - [ ] **D5. Required markers are inconsistent** — `*`, "one required", "ok",
   "at least 1", "optional"; box temperature is optional but unmarked.
+  **Fixed in code** (branch `app-ux-part-d`): one rule, one `SectionNote`
+  widget. Required ends in `*` (now also "Collected from", "Hospital name",
+  the collection box photo, "Consent", "Which other specimen?"); optional says
+  "(optional)" (Nikshay ID, treatment unit, consent form pages, the hand-over
+  box photo and temperature); "at least 1" only for counts (annexure,
+  contacts, specimens), and nothing once met — "ok" is gone.
 - [ ] **D6. Empty gap at the top of the step 4 and 5 cards;** a signature can
   run over the date stamp; no "sign here" hint on the black pad. [phone]
 - [ ] **D7. Small text** — much of the app is 11–12 px. [phone]

@@ -857,15 +857,10 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                         children: [
                           SectionHeader(
                             'Annexure — ${_annexure.length} of $annexurePagesMax',
-                            trailing: Text(
+                            trailing: SectionNote(
                               _annexure.isEmpty
                                   ? 'at least 1'
                                   : '${_annexure.length} added',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.inkFaint,
-                              ),
                             ),
                           ),
                           PageStrip(
@@ -983,9 +978,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                             textInputAction: TextInputAction.next,
                             scrollPadding: fieldScrollPadding,
                             decoration: const InputDecoration(
-                              labelText: 'Nikshay ID',
+                              labelText: 'Nikshay ID (optional)',
                               helperText:
-                                  'Optional — links this sample to the patient record.',
+                                  'Links this sample to the patient record.',
                               helperMaxLines: 2,
                             ),
                             validator: (v) {
@@ -1071,7 +1066,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                             AppDropdown<String>(
                               initialValue: _treatmentUnit,
                               decoration: const InputDecoration(
-                                labelText: 'Treatment unit',
+                                labelText: 'Treatment unit (optional)',
                               ),
                               items: units
                                   .map(
@@ -1094,16 +1089,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           const SizedBox(height: 22),
                           SectionHeader(
                             'Parent or guardian',
-                            trailing: Text(
-                              _hasContact ? 'ok' : 'one required',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: _hasContact
-                                    ? AppColors.ok
-                                    : AppColors.warn,
-                              ),
-                            ),
+                            trailing: _hasContact
+                                ? null
+                                : const SectionNote('at least 1'),
                           ),
                           _ContactPair(
                             title: 'Father',
@@ -1126,7 +1114,12 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           ),
 
                           const SizedBox(height: 10),
-                          const SectionHeader('Specimen'),
+                          SectionHeader(
+                            'Specimen',
+                            trailing: !_fromLabels && _specimens.isEmpty
+                                ? const SectionNote('at least 1')
+                                : null,
+                          ),
                           if (_fromLabels)
                             _ScannedSpecimens(names: _labelSpecimens)
                           else ...[
@@ -1154,7 +1147,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                                 controller: _specimenOther,
                                 scrollPadding: fieldScrollPadding,
                                 decoration: const InputDecoration(
-                                  labelText: 'Which other specimen?',
+                                  labelText: 'Which other specimen? *',
                                 ),
                                 onChanged: (_) => setState(() {}),
                               ),

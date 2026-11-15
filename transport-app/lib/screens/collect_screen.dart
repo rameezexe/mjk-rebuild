@@ -645,7 +645,7 @@ class _CollectScreenState extends State<CollectScreen>
                 ),
 
                 const SizedBox(height: 22),
-                const SectionHeader('Collected from'),
+                const SectionHeader('Collected from *'),
                 Row(
                   children: [
                     Expanded(
@@ -681,7 +681,7 @@ class _CollectScreenState extends State<CollectScreen>
                     textCapitalization: TextCapitalization.words,
                     scrollPadding: fieldScrollPadding,
                     decoration: InputDecoration(
-                      labelText: 'Hospital name',
+                      labelText: 'Hospital name *',
                       helperText: _pickupLocationId != null
                           ? 'Filled in from a previous visit here. Change it if this is somewhere else.'
                           : 'Type it once — the next visit here fills itself in.',
@@ -723,7 +723,7 @@ class _CollectScreenState extends State<CollectScreen>
                 const SizedBox(height: 22),
                 const SectionHeader('Sample box'),
                 PhotoTile(
-                  label: 'Photo of the sample box',
+                  label: 'Photo of the sample box *',
                   hint: 'Date, time and position are stamped onto the photo.',
                   done: _boxPhoto != null,
                   photo: _boxPhoto?.bytes,
@@ -764,7 +764,7 @@ class _CollectScreenState extends State<CollectScreen>
                 visible: _page == 1,
                 children: [
                   const SizedBox(height: 22),
-                  const SectionHeader('Consent'),
+                  const SectionHeader('Consent *'),
                   _ConsentTile(
                     label: 'Consent form taken by Share India Team',
                     selected: _consentBy == 'SHARE_INDIA',
@@ -780,15 +780,10 @@ class _CollectScreenState extends State<CollectScreen>
                   const SizedBox(height: 22),
                   SectionHeader(
                     'Consent form — ${_formPages.length} of $formPagesMax',
-                    trailing: Text(
+                    trailing: SectionNote(
                       _formPages.isEmpty
-                          ? 'optional'
+                          ? '(optional)'
                           : '${_formPages.length} added',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.inkFaint,
-                      ),
                     ),
                   ),
                   PageStrip(

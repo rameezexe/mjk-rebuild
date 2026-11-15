@@ -418,21 +418,11 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
 
           const SizedBox(height: 22),
           // Called the sample box here too, as at collection; both are
-          // optional at the lab, and now say so (C9).
-          const SectionHeader(
-            'Sample box',
-            trailing: Text(
-              'optional',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: AppColors.inkFaint,
-              ),
-            ),
-          ),
+          // optional at the lab, and each says so (C9, D5).
+          const SectionHeader('Sample box'),
           PhotoTile(
-            label: 'Photo of the sample box',
-            hint: 'Optional. Date, time and position are stamped onto the photo.',
+            label: 'Photo of the sample box (optional)',
+            hint: 'Date, time and position are stamped onto the photo.',
             done: _boxPhoto != null,
             photo: _boxPhoto?.bytes,
             onTap: _captureBox,

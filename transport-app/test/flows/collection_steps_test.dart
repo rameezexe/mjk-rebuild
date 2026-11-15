@@ -246,7 +246,7 @@ void main() {
       await t.enterText(input('Name *'), 'Edited Child');
       expect(t.widget<TextField>(input('Months')).controller!.text, '4');
       expect(
-        t.widget<TextField>(input('Nikshay ID')).controller!.text,
+        t.widget<TextField>(input('Nikshay ID (optional)')).controller!.text,
         '12345678',
       );
       expect(
@@ -482,7 +482,7 @@ void main() {
         }
       }
 
-      await walk(['Years', 'Months', 'Nikshay ID', 'Project ID *']);
+      await walk(['Years', 'Months', 'Nikshay ID (optional)', 'Project ID *']);
       expect(
         t.widget<TextField>(input('Project ID *')).textInputAction,
         TextInputAction.done,
@@ -972,6 +972,67 @@ void main() {
       expect(find.text('Check and sign'), findsOneWidget);
       expect(find.text('Mother — Mother Test'), findsNothing);
       expect(find.text('Father — Father Test'), findsNothing);
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+  });
+
+  testWidgets('D5: pickup marks what it requires with *', (t) async {
+    await t.runAsync(
+      () => t.pumpWidget(
+        host(CollectScreen(qrCode: draft.qrCode, labelCodes: draft.labelCodes)),
+      ),
+    );
+    await settle(t);
+    expect(find.text('COLLECTED FROM *'), findsOneWidget);
+    expect(find.text('Photo of the sample box *'), findsOneWidget);
+    expect(find.text('Box temperature (optional)'), findsOneWidget);
+    await t.pumpWidget(const SizedBox.shrink());
+    await settle(t);
+  });
+
+  group('D5: contacts are a count', () {
+    Future<void> openAt2(WidgetTester t, FormDraft form) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.runAsync(
+        () => DraftStore.instance.save(
+          CollectionDraftSnapshot(
+            startedAt: DateTime.now(),
+            step: 2,
+            uiPage: 2,
+            draft: draft,
+            form: form,
+          ),
+        ),
+      );
+      await t.runAsync(
+        () => t.pumpWidget(host(SampleFormScreen(draft: draft))),
+      );
+      await settle(t);
+      expect(find.text('Contacts, specimens and lab'), findsOneWidget);
+    }
+
+    testWidgets('none yet: "at least 1"', (t) async {
+      await openAt2(t, FormDraft(annexure: [draft.boxPhoto!]));
+      expect(find.text('at least 1'), findsWidgets);
+      expect(find.text('one required'), findsNothing);
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+
+    testWidgets('one entered: no "ok", nothing left to say', (t) async {
+      await openAt2(
+        t,
+        FormDraft(
+          annexure: [draft.boxPhoto!],
+          motherName: 'Mother Test',
+          motherMobile: '9000000002',
+        ),
+      );
+      expect(find.text('ok'), findsNothing);
       await t.pumpWidget(const SizedBox.shrink());
       await settle(t);
     });

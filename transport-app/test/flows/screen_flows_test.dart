@@ -770,7 +770,7 @@ void main() {
 
     await t.scrollUntilVisible(find.text('SAMPLE BOX'), 200);
     expect(find.text('SAMPLE BOX'), findsOneWidget);
-    expect(find.text('optional'), findsOneWidget);
+    expect(find.text('Photo of the sample box (optional)'), findsOneWidget);
     expect(find.textContaining('ransport box'), findsNothing);
   });
 

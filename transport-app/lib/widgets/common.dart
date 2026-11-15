@@ -403,6 +403,26 @@ class ErrorNote extends StatelessWidget {
   }
 }
 
+/// The small grey note at the end of a section header: "at least 1" for a
+/// count still to be met, "2 added", "(optional)". One rule for markers (D5):
+/// a required field ends in `*`, an optional one says "(optional)", and "at
+/// least 1" is only for counts.
+class SectionNote extends StatelessWidget {
+  const SectionNote(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: AppColors.inkFaint,
+        ),
+      );
+}
+
 class SectionHeader extends StatelessWidget {
   const SectionHeader(this.title, {super.key, this.trailing});
 
