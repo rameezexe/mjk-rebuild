@@ -271,6 +271,35 @@ void main() {
     });
   });
 
+  group('B2: a missing field at sign-off is not a failure', () {
+    Future<void> tapSubmitWith(WidgetTester t, {String name = '', bool signed = false}) async {
+      final sample = Sample.fromJson(jsonDecode(s3) as Map<String, dynamic>);
+      final draft = SubmitDraft(
+          lab: const IrlLab(id: 1, name: 'Bandra IRL', city: 'Mumbai', distanceM: 100),
+          fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 20, capturedAt: DateTime.now(), isMocked: false));
+      final api = ApiClient(client: MockClient((r) async => http.Response('{}', 201)));
+      await t.pumpWidget(host(api, SubmitAckScreen(draft: draft, samples: [sample], ticked: {sample.id: {'STOOL_1'}})));
+      await t.pump(const Duration(milliseconds: 500));
+      if (name.isNotEmpty) await t.enterText(find.byType(TextField).first, name);
+      if (signed) await sign(t);
+      await t.tap(find.textContaining('Submit 1 sample'));
+      await t.pump(const Duration(milliseconds: 500));
+    }
+
+    for (final c in [
+      ('no technician name', '', false, 'Enter the lab technician name.'),
+      ('digits in the name', '98765', true, 'The lab technician name cannot contain numbers.'),
+      ('no signature', 'Lab Tech', false, 'Take the signature.'),
+    ]) {
+      testWidgets(c.$1, (t) async {
+        await tapSubmitWith(t, name: c.$2, signed: c.$3);
+        expect(find.text('One thing missing'), findsOneWidget);
+        expect(find.text(c.$4), findsOneWidget);
+        expect(find.text("That didn't go through"), findsNothing);
+      });
+    }
+  });
+
   group('BUG-7 at sign-off', () {
     testWidgets('server refusal asks, then retries flagged as overridden', (t) async {
       final bodies = <Map<String, dynamic>>[];

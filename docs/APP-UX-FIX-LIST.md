@@ -139,6 +139,9 @@ one release (see `AGENTS.md`).
 - [ ] **B2. Missing technician name or signature shows "That didn't go
   through".** [phone] That title reads as a network failure. Use the
   "One thing missing" popup. `submit_ack_screen.dart:88`, `:92`.
+  **Fixed in code** (branch `app-ux-part-b`): name missing, digits in the name
+  and signature missing all use "One thing missing". Tests in
+  `screen_flows_test.dart` (group B2).
 
 - [ ] **B3. Rejected scans look the same as accepted ones.** [phone] "Already
   collected" and "belongs to a different patient" use the same dark bar as
