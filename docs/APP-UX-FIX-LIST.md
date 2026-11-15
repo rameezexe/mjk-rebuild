@@ -362,6 +362,13 @@ one release (see `AGENTS.md`).
   Sample Details" / "All Submitted Sample Details" are long ("In my bag" /
   "Given to lab"); the logo is a small white square on teal; the "14 h" pill
   was an hour behind.
+  **Fixed in code** (branch `app-ux-part-c`): the scan button beside the
+  greeting is gone ("Collect Sample" box stays); tiles and their lists are "In
+  my bag" and "Given to lab"; the logo shows at its own (landscape) shape on a
+  white tile with "MJK Transport" beside it. The hours pill floored (14 h 55
+  min read "14 h"); it now rounds, and keeps minutes under three hours — the
+  likely cause, but check against a real sample on the phone. Test:
+  `held_for_test.dart`; the rest is visual, phone check.
 
 - [ ] **C15. Registration and reset.** [phone] Password rules are hidden behind
   the keyboard while typing the password; the grey "000000" placeholder looks

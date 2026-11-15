@@ -252,7 +252,24 @@ class _HomeScreenState extends State<HomeScreen>
       appBar: AppBar(
         // Logo, per the NGO: the first thing on the screen should say whose
         // app this is.
-        title: BrandMark(size: 40),
+        // The logo is wider than tall; squeezed into a square it showed as a
+        // small white square on the teal bar (C14). Its own shape, on a white
+        // tile, with the app's name beside it.
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Image.asset('assets/images/logo.png', height: 30),
+            ),
+            const SizedBox(width: 10),
+            const Text('MJK Transport'),
+          ],
+        ),
         actions: [
           // The NGO wanted the home screen to be the four boxes and nothing
           // else. These three still have to be reachable — a courier heading
@@ -287,8 +304,9 @@ class _HomeScreenState extends State<HomeScreen>
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  // Greeting on the left, scanner on the right — the scan is
-                  // the one thing a courier reaches for without reading.
+                  // Greeting only: scanning is the "Collect Sample" box below.
+                  // A second scan button here was a second way in to the same
+                  // screen (C14).
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -315,8 +333,6 @@ class _HomeScreenState extends State<HomeScreen>
                           ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      _ScanButton(onTap: () => _open(const ScanScreen())),
                     ],
                   ),
                   const SizedBox(height: 18),
@@ -394,12 +410,12 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     right: _ActionBox(
                       icon: Icons.inventory_2_outlined,
-                      label: 'All Collected Sample Details',
+                      label: 'In my bag',
                       detail: 'Collected, not yet at the lab',
                       count: _counts?.toSubmitToLab,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COLLECTED',
-                        title: 'Collected samples',
+                        title: 'In my bag',
                       )),
                     ),
                   ),
@@ -413,12 +429,12 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     right: _ActionBox(
                       icon: Icons.science_outlined,
-                      label: 'All Submitted Sample Details',
+                      label: 'Given to lab',
                       detail: 'Handed over to the lab — done',
                       count: _counts?.completed,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COMPLETED',
-                        title: 'Submitted samples',
+                        title: 'Given to lab',
                       )),
                     ),
                   ),
@@ -642,35 +658,6 @@ class _BoxRow extends StatelessWidget {
   }
 }
 
-/// Square scanner button that sits beside the greeting.
-class _ScanButton extends StatelessWidget {
-  const _ScanButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.accent,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: const SizedBox(
-          width: 54,
-          height: 54,
-          child: Tooltip(
-            message: 'Scan a sample',
-            child: Icon(Icons.qr_code_scanner, color: Colors.white, size: 26),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One of the four home boxes. The count, when there is one, sits in the top
-/// right corner so the courier can read all four totals down one edge.
 class _ActionBox extends StatelessWidget {
   const _ActionBox({
     required this.icon,
