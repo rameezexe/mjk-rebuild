@@ -47,6 +47,7 @@ one release (see `AGENTS.md`).
 - [ ] **A3. "Mark all" on the hand-over list is invisible.** [phone] Teal text
   on the teal header; tapping the blank corner works.
   `submit_line_list_screen.dart:164`.
+  **Fixed in code** (branch `app-ux-part-a`): white, bold. Check at large font.
 
 - [ ] **A4. Name fields accept a phone number.** [phone] `9876543210` in
   "Guardian name" was accepted silently.

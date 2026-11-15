@@ -161,8 +161,18 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
         title: Text('Hand over — $done of $total'),
         actions: [
           if (_samples.isNotEmpty)
+            // White, not the theme's teal: this is the only text button on the
+            // teal header, and in teal it was invisible (A3).
             TextButton(
               onPressed: _markAll,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                textStyle: const TextStyle(
+                  fontFamily: 'DMSans',
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               child: const Text('Mark all'),
             ),
         ],
