@@ -85,4 +85,23 @@ void main() {
     expect(stamp, findsOneWidget);
     expect(t.getRect(stamp).top, greaterThanOrEqualTo(t.getRect(pad).bottom));
   });
+
+  // D8: the stamp keeps time by itself, so the screen need not rebuild.
+  testWidgets('the stamp ticks on its own', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SignatureBoard(controller: controller, onCleared: () {}),
+        ),
+      ),
+    );
+    final stamp = find.descendant(
+      of: find.byKey(const Key('signature-stamp')),
+      matching: find.byType(Text),
+    );
+    final before = t.widget(stamp);
+    await t.pump(const Duration(seconds: 1));
+    expect(identical(before, t.widget(stamp)), isFalse);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -22,6 +22,7 @@ import 'package:mjk_transport/screens/collect_screen.dart';
 import 'package:mjk_transport/screens/repeat_collect_screen.dart';
 import 'package:mjk_transport/screens/sample_form_screen.dart';
 import 'package:mjk_transport/theme.dart';
+import 'package:mjk_transport/widgets/collection_steps.dart';
 
 class TestLocation extends LocationService {
   TestLocation(super.api);
@@ -1013,6 +1014,29 @@ void main() {
       await settle(t);
     });
   }
+
+  // D8: a one-second timer in the screen rebuilt the whole form to move the
+  // clock on the signature pad. The stamp now ticks by itself.
+  testWidgets('D8: a second on the signing step does not rebuild the form', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.runAsync(() => seed(page: 3));
+    await t.runAsync(() => t.pumpWidget(host(SampleFormScreen(draft: draft))));
+    await settle(t);
+    expect(find.text('Check and sign'), findsOneWidget);
+    final before = t.widget(find.byType(CollectionSteps));
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1300)),
+    );
+    await t.pump();
+    expect(identical(before, t.widget(find.byType(CollectionSteps))), isTrue);
+    await t.pumpWidget(const SizedBox.shrink());
+    await settle(t);
+  });
 
   group('D5: contacts are a count', () {
     Future<void> openAt2(WidgetTester t, FormDraft form) async {

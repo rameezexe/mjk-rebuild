@@ -87,9 +87,6 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     exportPenColor: Colors.white,
   );
 
-  Timer? _clock;
-  DateTime _now = DateTime.now();
-
   Map<String, String> _signerOptions = const {};
   bool _loadingSigners = true;
 
@@ -107,14 +104,10 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     _saver = SampleSaver(api: context.read<ApiClient>(), draft: widget.draft);
     _signature.points = List.of(_work.signaturePoints);
     _loadSigners();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
   }
 
   @override
   void dispose() {
-    _clock?.cancel();
     _scroll.dispose();
     _work.signaturePoints = List.of(_signature.points);
     _signature.dispose();
@@ -489,7 +482,6 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
               const SizedBox(height: 16),
               SignatureBoard(
                 controller: _signature,
-                now: _now,
                 onCleared: () => setState(() {}),
               ),
             ],

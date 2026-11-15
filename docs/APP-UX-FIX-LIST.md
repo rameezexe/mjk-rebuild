@@ -430,6 +430,10 @@ one release (see `AGENTS.md`).
   so. Check on the phone at large font for wrapping.
 - [ ] **D8. The signing clock redraws the whole form every second.** [code]
   `sample_form_screen.dart:167`.
+  **Fixed in code** (branch `app-ux-part-d`): the stamp on the signature pad
+  keeps its own one-second tick; the form, the repeat visit and the lab
+  hand-over no longer have a timer, so only the stamp line redraws. Nothing
+  else depended on that rebuild (missing-item checks run on tap).
 - [ ] **D9. Time formats differ** (`h:mm a` on the Today card, `HH:mm` on the
   resume card and record). [code]
 

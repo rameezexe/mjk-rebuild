@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:signature/signature.dart';
@@ -19,15 +21,17 @@ class SignatureBoard extends StatelessWidget {
   const SignatureBoard({
     super.key,
     required this.controller,
-    required this.now,
+    this.now,
     required this.onCleared,
     this.label = 'Signature *',
   });
 
   final SignatureController controller;
 
-  /// The moment shown on the pad, ticking while the screen is open.
-  final DateTime now;
+  /// A fixed moment to show on the pad, for tests. Left null, the pad shows
+  /// the time now and ticks each second. The tick lives in the stamp alone:
+  /// a timer in the screen redrew the whole form every second (D8).
+  final DateTime? now;
 
   /// Called after Clear or Undo, so the screen can re-check what is missing.
   final VoidCallback onCleared;
@@ -91,14 +95,7 @@ class SignatureBoard extends StatelessWidget {
                 Padding(
                   key: const Key('signature-stamp'),
                   padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
-                  child: Text(
-                    DateFormat('d MMM yyyy, h:mm:ss a').format(now),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Colors.white70,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
+                  child: _Stamp(fixed: now),
                 ),
               ],
             ),
@@ -135,6 +132,46 @@ class SignatureBoard extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The date and time on the board, ticking each second unless [fixed].
+class _Stamp extends StatefulWidget {
+  const _Stamp({this.fixed});
+
+  final DateTime? fixed;
+
+  @override
+  State<_Stamp> createState() => _StampState();
+}
+
+class _StampState extends State<_Stamp> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.fixed == null) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(
+    DateFormat('d MMM yyyy, h:mm:ss a').format(widget.fixed ?? DateTime.now()),
+    style: const TextStyle(
+      fontSize: 13,
+      color: Colors.white70,
+      fontFeatures: [FontFeature.tabularFigures()],
+    ),
+  );
 }
 
 /// Removes the last stroke from [controller], keeping every stroke before it.

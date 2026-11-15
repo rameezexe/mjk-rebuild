@@ -129,9 +129,6 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     exportPenColor: Colors.white,
   );
 
-  Timer? _clock;
-  DateTime _now = DateTime.now();
-
   bool _saving = false;
 
   /// The save went through; the button says so while the confirmation is up.
@@ -187,9 +184,6 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     // The signature is the most tedious thing to redo, and the controller is a
     // ValueNotifier over its points, so watching it costs nothing.
     _signature.addListener(_checkpointSoon);
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
   }
 
   /// Android delivers `paused` before killing a backgrounded app, so this is the
@@ -331,7 +325,6 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
   @override
   void dispose() {
-    _clock?.cancel();
     _scroll.dispose();
     _debounce?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -1221,7 +1214,6 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           const SizedBox(height: 16),
                           SignatureBoard(
                             controller: _signature,
-                            now: _now,
                             onCleared: () => setState(() {}),
                           ),
                         ],

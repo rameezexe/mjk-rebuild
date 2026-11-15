@@ -42,8 +42,6 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
     exportPenColor: Colors.white,
   );
 
-  Timer? _clock;
-  DateTime _now = DateTime.now();
   bool _saving = false;
 
   /// The hand-over went through; the button says so while the confirmation
@@ -78,16 +76,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   bool _gpsGaveUp = false;
 
   @override
-  void initState() {
-    super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
-  }
-
-  @override
   void dispose() {
-    _clock?.cancel();
     _facultyName.dispose();
     _signature.dispose();
     super.dispose();
@@ -349,7 +338,6 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
           const SectionHeader('Signature'),
           SignatureBoard(
             controller: _signature,
-            now: _now,
             label: null,
             onCleared: () => setState(() {}),
           ),
