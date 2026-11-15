@@ -299,6 +299,18 @@ void main() {
       // B4: behind the popup the button says it is done, not still spinning.
       expect(find.text('Saved'), findsOneWidget);
       expect(find.text('Saving…'), findsNothing);
+      // Phone check: pulling down the notification shade over "Sample saved"
+      // paused the app, and the pause checkpoint wrote the cleared draft back.
+      await t.runAsync(() async {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      });
+      expect(
+        await t.runAsync(() => DraftStore.instance.exists()),
+        isFalse,
+        reason: 'a saved collection must not come back as a draft',
+      );
       final payload = jsonDecode(
         posts.firstWhere((r) => r.url.path.endsWith('/samples')).body,
       );

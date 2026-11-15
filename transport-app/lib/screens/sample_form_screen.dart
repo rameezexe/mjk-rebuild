@@ -138,6 +138,13 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   /// The save went through; the button says so while the confirmation is up.
   bool _saved = false;
 
+  /// Set the moment a save has gone through and its draft is cleared. From
+  /// then on nothing may write the draft back: pulling down the notification
+  /// shade while "Sample saved" was showing paused the app, the pause
+  /// checkpoint rewrote the draft, and home offered to resume a collection
+  /// that was already in the system.
+  bool _done = false;
+
   late SampleSaver _saver;
 
   /// When the collection began, carried through from step one so the resume card
@@ -291,7 +298,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   }
 
   Future<void> _checkpoint() async {
-    if (!_draftable) return;
+    if (!_draftable || _done) return;
     await DraftStore.instance.save(
       CollectionDraftSnapshot(
         startedAt: _startedAt,
@@ -654,6 +661,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       // Saved. The draft has done its job and must go, or the home screen
       // offers a resume for a collection that is already in the system.
       _debounce?.cancel();
+      _done = true;
       if (_draftable) await DraftStore.instance.clear();
 
       if (!mounted) return;
