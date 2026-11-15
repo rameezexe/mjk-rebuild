@@ -33,4 +33,13 @@ void main() {
     ];
     expect(over, isEmpty, reason: 'text below 13 px: $over');
   });
+
+  // D4: the NGO's name is "MJK NGO" everywhere; the review summary missed it.
+  test('no "MJK Ngo" left in the app', () {
+    final left = [
+      for (final f in Directory('lib').listSync(recursive: true))
+        if (f is File && f.readAsStringSync().contains('MJK Ngo')) f.path,
+    ];
+    expect(left, isEmpty);
+  });
 }

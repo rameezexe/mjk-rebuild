@@ -1299,7 +1299,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
           : '${widget.draft.temperatureC} °C',
       'Consent taken by': widget.draft.consentBy == 'SHARE_INDIA'
           ? 'Share India Team'
-          : 'MJK Ngo',
+          : 'MJK NGO',
       'Documents':
           '${_pages(_annexure.length, 'annexure')} · ${_pages(widget.draft.formPages.length, 'consent')}',
     };

@@ -408,7 +408,8 @@ one release (see `AGENTS.md`).
   **Fixed in code** (branch `app-ux-part-d`): "MJK NGO"; scanner says "Swab 1";
   the form's lab field is "IRL lab *" (owner's choice; admin and PDFs keep
   IRL); "Re-login" is "Sign in again" (title and banner button); the QR-sticker
-  line shows once, in the step hint; step 5 is "Contacts".
+  line shows once, in the step hint; step 5 is "Contacts". Phone check found
+  "MJK Ngo" still in the review summary; fixed, with a test.
 - [ ] **D5. Required markers are inconsistent** — `*`, "one required", "ok",
   "at least 1", "optional"; box temperature is optional but unmarked.
   **Fixed in code** (branch `app-ux-part-d`): one rule, one `SectionNote`
