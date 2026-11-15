@@ -4,8 +4,17 @@ Findings from the code review and the on-phone walkthrough of 15 Nov 2026
 (Galaxy SM-S931B, "MJK Preview" build `1.0.12-preview.10`, which is `main` at
 `45ae2e7` — the stepped collection form, merged but not released).
 
-**Status: nothing here is fixed yet.** Tick items off as they land. Line numbers
-were taken on 15 Nov 2026 and will drift.
+**Status (15 Nov 2026, late): Parts A–D are fixed in code, and the "How it
+works" guide is built.** The phone check on the Galaxy (MJK Preview
+preview.11–14, large font) confirmed: A2, A3, A4, A9, B1, B2, B3, B4, B5, B7,
+B8, C2, C3, C6, C7, C9, C10, C11, C12, C15, D1–D9 and the guide. It found and
+fixed four more: a saved collection came back as an unfinished draft after the
+notification shade was pulled down over "Sample saved"; "MJK Ngo" in the
+review summary; "scan them again" for one tube; and a fixed box kept its old
+error until the next Continue. Not checked on a phone: A1 (needs a sticker
+sheet), A5, A6, A7, A8, A10, A11, A12, B6 (needs 2+ samples), B9 (needs a real
+city label), C1, C4, C5, C8, C13, C14 — covered by tests or seen in passing.
+Line numbers were taken on 15 Nov 2026 and will drift.
 
 How each item was found is marked: **[phone]** seen on the device, **[code]**
 read in the source only and still to be confirmed on a device.
