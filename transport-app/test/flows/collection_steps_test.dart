@@ -836,4 +836,144 @@ void main() {
       await settle(t);
     });
   });
+
+  group('C6: fewer repeated choices', () {
+    Future<void> seedForm(FormDraft form, {int page = 1}) =>
+        DraftStore.instance.save(
+          CollectionDraftSnapshot(
+            startedAt: DateTime.now(),
+            step: 2,
+            uiPage: page,
+            draft: draft,
+            form: form,
+          ),
+        );
+
+    Future<void> open(WidgetTester t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.runAsync(
+        () => t.pumpWidget(host(SampleFormScreen(draft: draft))),
+      );
+      await settle(t);
+    }
+
+    ProgrammeCity? chosenCity(WidgetTester t) => t
+        .widget<DropdownButtonFormField<ProgrammeCity>>(
+          find.byType(DropdownButtonFormField<ProgrammeCity>),
+        )
+        .initialValue;
+
+    testWidgets('the city this phone used last is chosen already', (t) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'mjk.token': 'test',
+        'mjk.lastCityId': '2',
+      });
+      final two = [
+        geography.single,
+        {'id': 2, 'name': 'Second city', 'districts': [], 'labs': []},
+      ];
+      api = ApiClient(
+        client: MockClient(
+          (req) async => http.Response(
+            jsonEncode(req.url.path.endsWith('programme-geography') ? two : {}),
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+      await t.runAsync(() => seedForm(const FormDraft(name: 'Test Child')));
+      await open(t);
+      expect(chosenCity(t)?.name, 'Second city');
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+
+    testWidgets('a city chosen in the draft is kept over the remembered one', (
+      t,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'mjk.token': 'test',
+        'mjk.lastCityId': '2',
+      });
+      await t.runAsync(() => seed(page: 1));
+      await open(t);
+      expect(chosenCity(t)?.name, 'Test city');
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+
+    testWidgets('one contact: they are already chosen as "Signed by"', (
+      t,
+    ) async {
+      final city = ProgrammeCity.fromJson(geography.single);
+      await t.runAsync(
+        () => seedForm(
+          FormDraft(
+            annexure: [draft.boxPhoto!],
+            name: 'Test Child',
+            sex: 'FEMALE',
+            ageYears: '1',
+            projectId: 'TST-5',
+            city: city,
+            tbDistrict: city.districts.single,
+            treatmentUnit: 'TU-1',
+            motherName: 'Mother Test',
+            motherMobile: '9000000002',
+            irlLabId: 5,
+          ),
+          page: 2,
+        ),
+      );
+      await open(t);
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      expect(find.text('Check and sign'), findsOneWidget);
+      expect(find.text('Mother — Mother Test'), findsOneWidget);
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+
+    testWidgets('two contacts: nobody is chosen for the rider', (t) async {
+      await t.runAsync(
+        () => seed(page: 2).then((_) async {
+          final snap = await DraftStore.instance.load();
+          final f = snap!.form!;
+          await DraftStore.instance.save(
+            CollectionDraftSnapshot(
+              startedAt: snap.startedAt,
+              step: 2,
+              uiPage: 2,
+              draft: draft,
+              form: FormDraft(
+                annexure: f.annexure,
+                name: f.name,
+                sex: f.sex,
+                ageYears: f.ageYears,
+                projectId: f.projectId,
+                city: f.city,
+                tbDistrict: f.tbDistrict,
+                treatmentUnit: f.treatmentUnit,
+                fatherName: f.fatherName,
+                fatherMobile: f.fatherMobile,
+                motherName: f.motherName,
+                motherMobile: f.motherMobile,
+                irlLabId: f.irlLabId,
+              ),
+            ),
+          );
+        }),
+      );
+      await open(t);
+      await t.runAsync(() => t.tap(find.text('Continue')));
+      await settle(t);
+      expect(find.text('Check and sign'), findsOneWidget);
+      expect(find.text('Mother — Mother Test'), findsNothing);
+      expect(find.text('Father — Father Test'), findsNothing);
+      await t.pumpWidget(const SizedBox.shrink());
+      await settle(t);
+    });
+  });
 }

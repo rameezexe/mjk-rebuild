@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 import 'package:signature/signature.dart';
 
@@ -56,6 +57,17 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   /// The steps in between were already passed on the way to Review, and
   /// [_save] checks every step again before anything is sent.
   bool _fromReview = false;
+
+  /// The signer was chosen by the app because only one contact was named
+  /// (C6). Such a choice is dropped if a second contact appears later, so the
+  /// app never quietly picks between two people.
+  bool _autoSigner = false;
+
+  /// The city this phone last registered a child in (C6). A rider works in
+  /// one city, and choosing it on every collection was a wasted step. Only an
+  /// id, nothing about the patient.
+  static const _lastCityKey = 'mjk.lastCityId';
+  static const _prefs = FlutterSecureStorage();
 
   /// True for an NGO collection, where the scanned tubes already say what was
   /// collected. Asking again would be a second, contradictable answer: a rider
@@ -350,8 +362,16 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       final cities = list
           .map((c) => ProgrammeCity.fromJson(c as Map<String, dynamic>))
           .toList();
+      final lastCity = _city == null
+          ? await _prefs.read(key: _lastCityKey).catchError((_) => null)
+          : null;
+      if (!mounted) return;
       setState(() {
         _cities = cities;
+        // Nothing restored: preselect the only city, or this phone's last one.
+        _city ??= cities.length == 1
+            ? cities.single
+            : cities.where((c) => '${c.id}' == lastCity).firstOrNull;
         // A restored selection is a *different object* with the same id -- it
         // came out of the draft, not out of this list -- and the dropdown
         // compares by identity. Re-matching here is what keeps the restored
@@ -439,7 +459,19 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   void _onContactsChanged() {
     setState(() {
       if (!_signerOptions.containsKey(_ackRelation)) _ackRelation = null;
+      if (_autoSigner && _signerOptions.length != 1) _ackRelation = null;
+      if (_ackRelation == null) _autoSigner = false;
     });
+  }
+
+  /// One contact named: they are the only person who can sign, so choose them
+  /// on reaching the signature (C6). The rider can still change it.
+  void _preselectSigner() {
+    final options = _signerOptions;
+    if (_ackRelation == null && options.length == 1) {
+      _ackRelation = options.keys.single;
+      _autoSigner = true;
+    }
   }
 
   String? get _blocker {
@@ -497,7 +529,10 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   void _changePage(int page) {
     FocusManager.instance.primaryFocus?.unfocus();
     _debounce?.cancel();
-    setState(() => _page = page);
+    setState(() {
+      _page = page;
+      if (page == 3) _preselectSigner();
+    });
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _checkpoint();
   }
@@ -1001,12 +1036,19 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                             // Changing city invalidates everything under it — a Mumbai
                             // district on a Delhi sample would be nonsense, and the IRL
                             // belongs to the city too.
-                            onChanged: (v) => _choose(() {
-                              _city = v;
-                              _district = null;
-                              _treatmentUnit = null;
-                              _irlLabId = null;
-                            }),
+                            onChanged: (v) {
+                              _choose(() {
+                                _city = v;
+                                _district = null;
+                                _treatmentUnit = null;
+                                _irlLabId = null;
+                              });
+                              if (v != null) {
+                                _prefs
+                                    .write(key: _lastCityKey, value: '${v.id}')
+                                    .catchError((_) {});
+                              }
+                            },
                           ),
                           const SizedBox(height: 12),
                           DropdownButtonFormField<ProgrammeTbDistrict>(
@@ -1188,7 +1230,10 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                                   child: Text('${e.key} — ${e.value}'),
                                 ),
                             ],
-                            onChanged: (v) => _choose(() => _ackRelation = v),
+                            onChanged: (v) => _choose(() {
+                              _ackRelation = v;
+                              _autoSigner = false;
+                            }),
                           ),
 
                           const SizedBox(height: 16),

@@ -286,6 +286,13 @@ one release (see `AGENTS.md`).
 
 - [ ] **C6. City is never remembered,** and "Signed by" is not pre-selected
   when there is one contact. [phone] `sample_form_screen.dart:910`, `:1094`.
+  **Fixed in code** (branch `app-ux-part-c`): the phone remembers the last
+  city chosen (its id only, in secure storage) and preselects it when the
+  draft has none; with only one city on file that one is chosen. A city in the
+  draft always wins. With exactly one contact named, "Signed by" is set to
+  them on reaching Check and sign; if a second contact is added later the
+  app's choice is cleared, never a rider's own. Tests: C6 group in
+  `collection_steps_test.dart`.
 
 - [ ] **C7. No preview of the box photo** — only a tick; annexure pages do show
   a thumbnail. [phone] `widgets/common.dart:345` (`PhotoTile`).
