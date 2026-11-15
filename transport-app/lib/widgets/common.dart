@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -433,6 +435,7 @@ class PhotoTile extends StatelessWidget {
     required this.done,
     required this.onTap,
     this.hint,
+    this.photo,
   });
 
   final String label;
@@ -440,15 +443,38 @@ class PhotoTile extends StatelessWidget {
   final bool done;
   final VoidCallback onTap;
 
+  /// The photo taken, shown as a thumbnail in place of the tick (C7) -- a tick
+  /// said a photo existed, not that it showed the box. Tap it to check it
+  /// full-screen; the rest of the row retakes.
+  final Uint8List? photo;
+
   @override
   Widget build(BuildContext context) {
+    final shot = photo;
     return Card(
       child: ListTile(
         onTap: onTap,
-        leading: Icon(
-          done ? Icons.check_circle : Icons.photo_camera_outlined,
-          color: done ? AppColors.ok : AppColors.accent,
-        ),
+        leading: shot != null
+            ? Semantics(
+                button: true,
+                label: 'Check the photo',
+                child: GestureDetector(
+                  onTap: () => showPhotoPreview(context, shot, label),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(
+                      shot,
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+              )
+            : Icon(
+                done ? Icons.check_circle : Icons.photo_camera_outlined,
+                color: done ? AppColors.ok : AppColors.accent,
+              ),
         title: Text(label, style: const TextStyle(fontSize: 14)),
         subtitle: hint == null
             ? null
@@ -459,6 +485,49 @@ class PhotoTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A photo full-screen, pinch to zoom, so the rider can check it is clear.
+Future<void> showPhotoPreview(
+  BuildContext context,
+  Uint8List bytes,
+  String caption,
+) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: Stack(
+        children: [
+          InteractiveViewer(
+            child: Center(child: Image.memory(bytes, fit: BoxFit.contain)),
+          ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: SafeArea(
+              child: IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close, color: Colors.white),
+                style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 24,
+            child: Text(
+              caption,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 Future<void> showMessage(BuildContext context, String message) async {

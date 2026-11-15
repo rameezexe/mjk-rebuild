@@ -296,6 +296,10 @@ one release (see `AGENTS.md`).
 
 - [ ] **C7. No preview of the box photo** — only a tick; annexure pages do show
   a thumbnail. [phone] `widgets/common.dart:345` (`PhotoTile`).
+  **Fixed in code** (branch `app-ux-part-c`): `PhotoTile` shows the photo as
+  a thumbnail in place of the tick, at collection and at lab check-in; tap the
+  thumbnail to check it full-screen (`showPhotoPreview`), the rest of the row
+  or Retake retakes. Tests: `photo_tile_test.dart`.
 
 - [ ] **C8. Location card leads with raw coordinates.** [phone] Lead with
   "Location found · accurate to 24 m". `collect_screen.dart:916`,

@@ -726,6 +726,7 @@ class _CollectScreenState extends State<CollectScreen>
                   label: 'Photo of the sample box',
                   hint: 'Date, time and position are stamped onto the photo.',
                   done: _boxPhoto != null,
+                  photo: _boxPhoto?.bytes,
                   onTap: _captureBox,
                 ),
                 const SizedBox(height: 12),

@@ -390,6 +390,7 @@ class _SubmitCheckinScreenState extends State<SubmitCheckinScreen> {
             label: 'Photo of the transport box',
             hint: 'Date, time and position are stamped onto the photo.',
             done: _boxPhoto != null,
+            photo: _boxPhoto?.bytes,
             onTap: _captureBox,
           ),
           const SizedBox(height: 12),
