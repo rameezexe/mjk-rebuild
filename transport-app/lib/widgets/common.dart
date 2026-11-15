@@ -4,22 +4,27 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// The MJK logo mark, shown at the top of the home screen.
+/// The MJK logo on a white tile, in its own (landscape) shape: on the home
+/// bar and on the sign-in screen (C14, D3). [height] is the logo's height;
+/// the tile adds a small margin around it. [outlined] draws a hairline for
+/// light backgrounds, where a white tile would otherwise vanish.
 class BrandMark extends StatelessWidget {
-  const BrandMark({super.key, this.size = 36});
+  const BrandMark({super.key, this.height = 30, this.outlined = false});
 
-  final double size;
+  final double height;
+  final bool outlined;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.15),
-      child: Image.asset(
-        'assets/images/logo.png',
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
+    return Container(
+      padding: EdgeInsets.symmetric(
+          horizontal: height * 0.2, vertical: height * 0.1),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(height * 0.27),
+        border: outlined ? Border.all(color: AppColors.line) : null,
       ),
+      child: Image.asset('assets/images/logo.png', height: height),
     );
   }
 }

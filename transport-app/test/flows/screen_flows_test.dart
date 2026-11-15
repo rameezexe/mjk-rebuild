@@ -437,6 +437,14 @@ void main() {
     final email = find.byKey(const ValueKey('email'));
     final password = find.byKey(const ValueKey('password'));
 
+    testWidgets('D3: sign-in shows the real logo, not a placeholder "M"', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await t.pumpWidget(host(wrongPassword(), const SignInScreen()));
+      await t.pumpAndSettle();
+      expect(find.byType(BrandMark), findsOneWidget);
+      expect(find.text('M'), findsNothing);
+    });
+
     testWidgets('errors are not carried over to Create account', (t) async {
       FlutterSecureStorage.setMockInitialValues({});
       await t.pumpWidget(host(wrongPassword(), const SignInScreen()));

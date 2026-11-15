@@ -397,6 +397,10 @@ one release (see `AGENTS.md`).
   white, and only the current value is shaded. Check on the phone.
 - [ ] **D3. Sign-in screen:** placeholder "M" tile instead of the MJK logo;
   status bar clock and icons are white on near-white. [phone]
+  **Fixed in code** (branch `app-ux-part-d`): the real logo on a white tile
+  (`BrandMark`, shared with home). Dark status-bar icons by default; blue
+  headers keep white. Cause: the icons kept the last blue header's setting
+  after sign-out. Check on the phone, including after signing out.
 - [ ] **D4. Wording:** "MJK Ngo" → "MJK NGO"; "Tongue swab 1" on the scanner vs
   "Swab 1" on the record; "IRL" unexplained; "Re-login" next to "Sign in"; the
   QR-sticker instruction appears twice on step 3; step 5 is called "Sample" but

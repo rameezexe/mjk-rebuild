@@ -258,14 +258,7 @@ class _HomeScreenState extends State<HomeScreen>
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Image.asset('assets/images/logo.png', height: 30),
-            ),
+            const BrandMark(),
             const SizedBox(width: 10),
             const Text('MJK Transport'),
           ],
