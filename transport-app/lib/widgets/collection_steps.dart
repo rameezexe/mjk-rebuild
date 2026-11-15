@@ -141,10 +141,17 @@ class CollectionPage extends StatelessWidget {
     required this.visible,
     required this.children,
     this.formKey,
+    this.checked = false,
   });
   final bool visible;
   final List<Widget> children;
   final GlobalKey<FormState>? formKey;
+
+  /// Set once Continue has found a problem on this step. From then on each
+  /// box re-checks as it is edited, so a fixed name loses its "cannot contain
+  /// numbers" at once instead of keeping it until the next Continue. Before
+  /// that nothing is checked while typing: a half-typed mobile is not wrong.
+  final bool checked;
 
   @override
   Widget build(BuildContext context) {
@@ -155,7 +162,15 @@ class CollectionPage extends StatelessWidget {
     return Visibility(
       visible: visible,
       maintainState: true,
-      child: formKey == null ? body : Form(key: formKey, child: body),
+      child: formKey == null
+          ? body
+          : Form(
+              key: formKey,
+              autovalidateMode: checked
+                  ? AutovalidateMode.onUserInteraction
+                  : AutovalidateMode.disabled,
+              child: body,
+            ),
     );
   }
 }

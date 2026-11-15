@@ -78,6 +78,9 @@ class CollectScreen extends StatefulWidget {
 class _CollectScreenState extends State<CollectScreen>
     with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
+
+  /// Continue found a problem; boxes now re-check as they are edited.
+  bool _checked = false;
   final _scroll = ScrollController();
 
   /// A repeat visit's annexure, signer and signature, kept here so going Back
@@ -460,7 +463,12 @@ class _CollectScreenState extends State<CollectScreen>
 
   Future<void> _continue() async {
     if (_childOpen) return;
-    if (!_form.currentState!.validate()) return;
+    if (!_form.currentState!.validate()) {
+      // From now on each box re-checks as it is edited, so a fixed one loses
+      // its error at once.
+      setState(() => _checked = true);
+      return;
+    }
     final pickupBlocker = _pickupKind == null
         ? 'Choose where you collected this from.'
         : _pickupKind == 'HOSPITAL' && _pickupName.text.trim().isEmpty
@@ -591,6 +599,9 @@ class _CollectScreenState extends State<CollectScreen>
       ),
       body: Form(
         key: _form,
+        autovalidateMode: _checked
+            ? AutovalidateMode.onUserInteraction
+            : AutovalidateMode.disabled,
         child: ListView(
           controller: _scroll,
           padding: const EdgeInsets.all(16),

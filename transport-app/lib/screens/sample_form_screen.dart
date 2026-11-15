@@ -50,6 +50,10 @@ class SampleFormScreen extends StatefulWidget {
 class _SampleFormScreenState extends State<SampleFormScreen>
     with WidgetsBindingObserver {
   final _pageForms = List.generate(4, (_) => GlobalKey<FormState>());
+
+  /// Steps where Continue has found a problem; their boxes re-check as they
+  /// are edited from then on.
+  final _checkedPages = <int>{};
   final _scroll = ScrollController();
   int _page = 0;
 
@@ -533,6 +537,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
   Future<bool> _validatePage(int page) async {
     final valid = _pageForms[page].currentState?.validate() ?? false;
+    if (!valid) setState(() => _checkedPages.add(page));
     final blocker = _pageBlocker(page);
     if (!valid || blocker != null) {
       _changePage(page);
@@ -847,6 +852,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                       CollectionPage(
                         visible: _page == 0,
                         formKey: _pageForms[0],
+                        checked: _checkedPages.contains(0),
                         children: [
                           SectionHeader(
                             'Annexure — ${_annexure.length} of $annexurePagesMax',
@@ -872,6 +878,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                       CollectionPage(
                         visible: _page == 1,
                         formKey: _pageForms[1],
+                        checked: _checkedPages.contains(1),
                         children: [
                           const SectionHeader('Child'),
                           TextFormField(
@@ -1077,6 +1084,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                       CollectionPage(
                         visible: _page == 2,
                         formKey: _pageForms[2],
+                        checked: _checkedPages.contains(2),
                         children: [
                           SectionHeader(
                             'Parent or guardian',
@@ -1181,6 +1189,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                       CollectionPage(
                         visible: _page == 3,
                         formKey: _pageForms[3],
+                        checked: _checkedPages.contains(3),
                         children: [
                           _reviewSummary(),
                           const SizedBox(height: 24),

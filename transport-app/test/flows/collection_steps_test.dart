@@ -1038,6 +1038,29 @@ void main() {
     await settle(t);
   });
 
+  // Phone check: after Continue flagged a name with digits, fixing it left
+  // "A name cannot contain numbers" up until the next Continue.
+  testWidgets('a fixed box loses its error as it is edited', (t) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.runAsync(() => seed(page: 1));
+    await t.runAsync(() => t.pumpWidget(host(SampleFormScreen(draft: draft))));
+    await settle(t);
+    await t.enterText(input('Name *'), 'Child9');
+    await t.runAsync(() => t.tap(find.text('Continue')));
+    await settle(t);
+    await t.runAsync(() => t.tap(find.text('OK')));
+    await settle(t);
+    expect(find.text('A name cannot contain numbers'), findsOneWidget);
+    await t.enterText(input('Name *'), 'Child');
+    await t.pump();
+    expect(find.text('A name cannot contain numbers'), findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+    await settle(t);
+  });
+
   group('D5: contacts are a count', () {
     Future<void> openAt2(WidgetTester t, FormDraft form) async {
       t.view.physicalSize = const Size(390, 844);
