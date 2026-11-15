@@ -4,89 +4,77 @@ import 'package:mjk_transport/theme.dart';
 import 'package:mjk_transport/widgets/signature_board.dart';
 import 'package:signature/signature.dart';
 
-/// A6: a swipe over the pad used to draw a stroke and leave the page still.
+/// A6: a stray stroke can be taken back without losing the signature.
 void main() {
   late SignatureController controller;
-  late ScrollController scroll;
 
-  setUp(() {
-    controller = SignatureController(penColor: Colors.white);
-    scroll = ScrollController();
-  });
-  tearDown(() {
-    controller.dispose();
-    scroll.dispose();
-  });
+  setUp(() => controller = SignatureController(penColor: Colors.white));
+  tearDown(() => controller.dispose());
 
-  Future<void> pump(WidgetTester t) async {
-    t.view.physicalSize = const Size(390, 700);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    await t.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: Scaffold(
-          body: ListView(
-            controller: scroll,
-            padding: const EdgeInsets.all(16),
-            children: [
-              const SizedBox(height: 300, child: Text('above')),
-              SignatureBoard(
-                controller: controller,
-                now: DateTime(2026, 11, 15, 10),
-                onCleared: () {},
-              ),
-              const SizedBox(height: 900, child: Text('below')),
-            ],
-          ),
+  Future<void> pump(WidgetTester t) => t.pumpWidget(
+    MaterialApp(
+      theme: buildTheme(),
+      home: Scaffold(
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SignatureBoard(
+              controller: controller,
+              now: DateTime(2026, 11, 15, 10),
+              onCleared: () {},
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 
   final pad = find.byType(Signature);
 
-  testWidgets('a swipe over the locked pad scrolls and draws nothing', (
-    t,
-  ) async {
+  testWidgets('signs straight away, with no tap first', (t) async {
     await pump(t);
-    expect(find.text('Tap here to sign'), findsOneWidget);
-    await t.drag(pad, const Offset(0, -150));
-    await t.pumpAndSettle();
-    expect(scroll.offset, greaterThan(0));
-    expect(controller.isEmpty, isTrue);
-  });
-
-  testWidgets('tap unlocks, a stroke draws, Done locks again', (t) async {
-    await pump(t);
-    await t.tap(pad);
-    await t.pump();
-    expect(find.text('Done'), findsOneWidget);
-    expect(find.text('Tap here to sign'), findsNothing);
-
-    final before = scroll.offset;
+    expect(find.text('Sign here'), findsOneWidget);
     await t.drag(pad, const Offset(60, 40));
     await t.pump();
     expect(controller.isNotEmpty, isTrue);
-    expect(scroll.offset, before, reason: 'signing must not scroll the page');
-
-    await t.tap(find.text('Done'));
-    await t.pump();
-    expect(find.text('Done'), findsNothing);
-    final points = controller.points.length;
-    await t.drag(pad, const Offset(0, -100));
-    await t.pumpAndSettle();
-    expect(controller.points.length, points, reason: 'locked again');
+    expect(find.text('Sign here'), findsNothing);
   });
 
-  testWidgets('a touch outside the pad locks it', (t) async {
+  testWidgets('Undo removes only the last stroke', (t) async {
     await pump(t);
-    await t.tap(pad);
+    await t.drag(pad, const Offset(60, 40));
     await t.pump();
-    expect(find.text('Done'), findsOneWidget);
-    await t.tap(find.text('above'));
+    final first = List.of(controller.points);
+    await t.drag(pad, const Offset(-50, 30));
     await t.pump();
-    expect(find.text('Done'), findsNothing);
+    expect(controller.points.length, greaterThan(first.length));
+
+    await t.tap(find.text('Undo'));
+    await t.pump();
+    expect(controller.points.length, first.length);
+
+    await t.tap(find.text('Undo'));
+    await t.pump();
+    expect(controller.isEmpty, isTrue);
+    expect(find.text('Sign here'), findsOneWidget);
+  });
+
+  test('Undo keeps a signature restored from a draft', () {
+    // Restored points carry no undo history; the package's own undo() would
+    // wipe them along with the new stroke.
+    Point p(double x, PointType type) => Point(Offset(x, 10), type, 1);
+    controller.points = [
+      p(1, PointType.tap),
+      p(2, PointType.move),
+      p(3, PointType.tap),
+    ];
+    controller.points = [
+      ...controller.points,
+      p(10, PointType.tap),
+      p(11, PointType.move),
+      p(12, PointType.tap),
+    ];
+    undoLastStroke(controller);
+    expect(controller.points.map((e) => e.offset.dx), [1, 2, 3]);
   });
 }

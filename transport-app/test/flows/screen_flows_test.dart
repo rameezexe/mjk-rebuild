@@ -78,12 +78,6 @@ Future<void> sign(WidgetTester t) async {
   final pad = find.byType(Signature).first;
   await t.ensureVisible(pad);
   await t.pumpAndSettle();
-  // The form pads start locked (A6); one tap unlocks them. The full-screen
-  // signature capture has no lock and no such prompt.
-  if (find.text('Tap here to sign').evaluate().isNotEmpty) {
-    await t.tap(pad);
-    await t.pump();
-  }
   final c = t.getCenter(pad);
   final g = await t.startGesture(c - const Offset(40, 10));
   for (var i = 0; i < 10; i++) {

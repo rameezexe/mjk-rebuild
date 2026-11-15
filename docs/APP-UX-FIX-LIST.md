@@ -73,11 +73,13 @@ one release (see `AGENTS.md`).
   `repeat_collect_screen.dart` (signature block, ~`:445`); the same pad is at
   `sample_form_screen.dart:1317` and `submit_ack_screen.dart:301`.
   (Signing itself is fine: vertical strokes draw and do not scroll the page.)
-  **Fixed in code** (branch `app-ux-part-a`): shared `widgets/signature_board.dart`
-  on all three screens — locked until tapped ("Tap here to sign"), Done or a
-  touch outside locks it again; test `test/signature_board_test.dart`. The
-  separate re-sign screen (`signature_capture_screen.dart`) is left as it was:
-  signing is all that page is for. Check on the phone at large font.
+  **Mitigated in code** (branch `app-ux-part-a`): shared
+  `widgets/signature_board.dart` on all three screens, with a "Sign here" hint
+  and an **Undo** button that removes only the last stroke (Clear used to be the
+  only way out). Owner ruled out a tap-to-unlock step (15 Nov 2026), so a swipe
+  that *starts on the pad* still draws rather than scrolls — Undo is the
+  remedy. Test `test/signature_board_test.dart`. The re-sign screen
+  (`signature_capture_screen.dart`) keeps its own pad. Check on the phone.
 
 - [ ] **A7. Consent form can be replaced by one stray tap.** [code] On the
   sample record, tapping the tile opens the camera and overwrites with no

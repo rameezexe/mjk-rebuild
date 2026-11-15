@@ -4,23 +4,18 @@ import 'package:signature/signature.dart';
 
 import '../theme.dart';
 
-/// Black pad, white ink, with the live date and time on it -- locked until the
-/// rider taps it.
+/// Black pad, white ink, with the live date and time on it.
 ///
 /// The `signature` package records every finger movement on the pad as ink and
-/// deliberately swallows vertical drags so the page cannot scroll while someone
-/// signs. On a 190 px pad that fills much of a phone at a large font size, a
-/// rider scrolling the form drew stray strokes into the signature and the page
-/// never moved (A6). So the pad starts locked: a swipe across it scrolls like
-/// any other part of the page, and one tap unlocks it for signing. It locks
-/// again on Done or on a touch anywhere outside it.
-///
-/// The lock is screen state only. What is saved -- the controller's points and
-/// the exported image -- is exactly what it was.
+/// swallows vertical drags so the page cannot scroll while someone signs. A
+/// rider scrolling with a finger that started on the pad therefore drew a
+/// stray stroke (A6). Locking the pad until tapped was tried and rejected by
+/// the owner: no extra step before signing. Instead Undo removes just the
+/// last stroke, where the only way out used to be Clear and a fresh signature.
 ///
 /// Shared by the first-visit form, the repeat visit and the lab hand-over, so
 /// the pad looks and behaves the same in the rider's hand on all three.
-class SignatureBoard extends StatefulWidget {
+class SignatureBoard extends StatelessWidget {
   const SignatureBoard({
     super.key,
     required this.controller,
@@ -34,160 +29,126 @@ class SignatureBoard extends StatefulWidget {
   /// The moment shown on the pad, ticking while the screen is open.
   final DateTime now;
 
-  /// Called after Clear, so the screen can re-check what is missing.
+  /// Called after Clear or Undo, so the screen can re-check what is missing.
   final VoidCallback onCleared;
 
   /// Shown above the pad; null when the screen has its own heading.
   final String? label;
 
   @override
-  State<SignatureBoard> createState() => _SignatureBoardState();
-}
-
-class _SignatureBoardState extends State<SignatureBoard> {
-  bool _active = false;
-
-  void _unlock() {
-    // The keyboard may be up from the last box, covering the pad.
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _active = true);
-  }
-
-  void _lock() {
-    if (_active) setState(() => _active = false);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return TapRegion(
-      // Anything outside the pad and its buttons -- including the start of a
-      // scroll elsewhere on the page -- ends signing.
-      onTapOutside: (_) => _lock(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.label case final label?) ...[
-            Text(
-              label,
-              style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
-            ),
-            const SizedBox(height: 8),
-          ],
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: _active ? AppColors.accent : Colors.transparent,
-                width: 2,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                children: [
-                  // Locked, the pad sees no touches at all, so a drag that
-                  // starts on it reaches the page's scroll view instead.
-                  IgnorePointer(
-                    ignoring: !_active,
-                    child: Signature(
-                      controller: widget.controller,
-                      height: 190,
-                      backgroundColor: Colors.black,
-                    ),
-                  ),
-                  // On the board itself, bottom left, ticking -- so the person
-                  // signing can see the moment they are signing for. The
-                  // exported image carries the same stamp in its pixels.
-                  Positioned(
-                    left: 12,
-                    bottom: 10,
-                    child: IgnorePointer(
-                      child: Text(
-                        DateFormat('d MMM yyyy, h:mm:ss a').format(widget.now),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.white70,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (!_active)
-                    Positioned.fill(
-                      // A tap, not a drag: the scroll view still wins a swipe.
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _unlock,
-                        child: ListenableBuilder(
-                          listenable: widget.controller,
-                          builder: (context, _) => widget.controller.isEmpty
-                              ? const Center(
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.draw_outlined,
-                                        color: Colors.white70,
-                                      ),
-                                      SizedBox(width: 8),
-                                      Flexible(
-                                        child: Text(
-                                          'Tap here to sign',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : const SizedBox.expand(),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (label case final label?) ...[
+          Text(
+            label,
+            style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
           ),
-          const SizedBox(height: 6),
-          Row(
+          const SizedBox(height: 8),
+        ],
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Stack(
             children: [
-              Expanded(
-                child: Text(
-                  _active
-                      ? 'Signing… press Done when finished.'
-                      : widget.controller.isNotEmpty
-                      ? 'Tap the pad to add to the signature.'
-                      : '',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.inkSoft,
+              Signature(
+                controller: controller,
+                height: 190,
+                backgroundColor: Colors.black,
+              ),
+              // A hint, not a button: it never takes a touch, and goes with the
+              // first stroke.
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ListenableBuilder(
+                    listenable: controller,
+                    builder: (context, _) => controller.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Sign here',
+                              style: TextStyle(
+                                color: Colors.white54,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: () {
-                  widget.controller.clear();
-                  widget.onCleared();
-                  setState(() {});
-                },
-                child: const Text('Clear'),
-              ),
-              if (_active)
-                FilledButton(
-                  onPressed: _lock,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(88, 42),
+              // On the board itself, bottom left, ticking -- so the person
+              // signing can see the moment they are signing for. The exported
+              // image carries the same stamp in its pixels.
+              Positioned(
+                left: 12,
+                bottom: 10,
+                child: IgnorePointer(
+                  child: Text(
+                    DateFormat('d MMM yyyy, h:mm:ss a').format(now),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.white70,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
-                  child: const Text('Done'),
                 ),
+              ),
             ],
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 6),
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                onPressed: controller.isEmpty
+                    ? null
+                    : () {
+                        undoLastStroke(controller);
+                        onCleared();
+                      },
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('Undo'),
+              ),
+              TextButton(
+                onPressed: controller.isEmpty
+                    ? null
+                    : () {
+                        controller.clear();
+                        onCleared();
+                      },
+                child: const Text('Clear'),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
+}
+
+/// Removes the last stroke from [controller], keeping every stroke before it.
+///
+/// Not the package's `undo()`: that replays snapshots it took itself, so on a
+/// signature restored from a draft its first undo wiped the restored strokes
+/// along with the new one. This reads the strokes off the points instead. The
+/// package writes each stroke as a `tap` point at finger-down, `move` points,
+/// and a `tap` point at finger-up.
+void undoLastStroke(SignatureController controller) {
+  final points = controller.points;
+  var start = 0;
+  var lastStart = 0;
+  while (start < points.length) {
+    lastStart = start;
+    var end = start + 1;
+    while (end < points.length && points[end].type != PointType.tap) {
+      end++;
+    }
+    // `end` is the finger-up tap (or past the end of a stroke cut short).
+    start = end + 1;
+  }
+  controller.points = points.sublist(0, lastStart);
 }
