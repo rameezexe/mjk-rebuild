@@ -181,6 +181,13 @@ one release (see `AGENTS.md`).
   pulls down. [phone] Refresh when connectivity comes back, and say "No signal
   — showing saved data". `home_screen.dart:320`, `sample_detail_screen.dart:267`,
   `samples_screen.dart:105`.
+  **Fixed in code** (branch `app-ux-part-b`): while saved data is shown, the
+  screen retries every 20 s and on returning to the app, and the first success
+  clears the banner (`widgets/saved_data.dart`, no new plugin). Banner: "No
+  signal — showing saved data. It will update by itself.", or "Server not
+  answering — …" when the server answered with an error. Test
+  `test/saved_data_test.dart`. Check on the phone: airplane mode on, open
+  home, airplane mode off, wait.
 
 - [ ] **B8. Sign-in errors.** [phone]
   - Create account shows "Enter a valid email" under Full name and "Enter your

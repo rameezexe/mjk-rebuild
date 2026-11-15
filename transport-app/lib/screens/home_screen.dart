@@ -15,6 +15,7 @@ import '../core/qr_label.dart';
 import '../core/reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/saved_data.dart';
 import 'collect_screen.dart';
 import 'sample_detail_screen.dart';
 import 'samples_screen.dart';
@@ -35,11 +36,18 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with RouteAware {
+class _HomeScreenState extends State<HomeScreen>
+    with RouteAware, SavedDataRetry {
   QueueCounts? _counts;
   bool _loading = true;
   String? _error;
   bool _fromCache = false;
+
+  /// Why saved data is shown: true when the server was never reached.
+  bool _noSignal = true;
+
+  @override
+  Future<void> retryLoad() => _load();
 
   /// An unfinished collection, if one is on disk. Offered here because this is
   /// the screen a rider lands on after the app was killed, and the draft is
@@ -200,6 +208,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         _loading = false;
         _fromCache = false;
       });
+      showingSavedData(false);
       unawaited(Reminders.syncPendingSamples(counts.toSubmitToLab));
       // Refresh the NGO label pools while there is clearly signal. Riders lose
       // it mid-round, and a pool is only useful if it arrived beforehand.
@@ -214,8 +223,10 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
           _counts = QueueCounts.fromJson(cached as Map<String, dynamic>);
           _loading = false;
           _fromCache = true;
+          _noSignal = e.statusCode == 0;
           _error = null;
         });
+        showingSavedData(true);
       } else {
         setState(() {
           _error = e.message;
@@ -348,27 +359,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
                   ],
 
                   if (_fromCache) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.muted,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        children: const [
-                          Icon(Icons.wifi_off, size: 14, color: AppColors.inkSoft),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Showing cached data — pull to refresh',
-                              style: TextStyle(
-                                  color: AppColors.inkSoft, fontSize: 12),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    SavedDataBanner(noSignal: _noSignal),
                     const SizedBox(height: 14),
                   ],
 

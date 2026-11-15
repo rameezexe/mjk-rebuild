@@ -10,6 +10,7 @@ import '../core/qr_label.dart';
 import '../core/sample_saver.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/saved_data.dart';
 import 'collect_screen.dart';
 import 'scan_screen.dart';
 import 'signature_capture_screen.dart';
@@ -23,11 +24,18 @@ class SampleDetailScreen extends StatefulWidget {
   State<SampleDetailScreen> createState() => _SampleDetailScreenState();
 }
 
-class _SampleDetailScreenState extends State<SampleDetailScreen> {
+class _SampleDetailScreenState extends State<SampleDetailScreen>
+    with SavedDataRetry {
   Sample? _sample;
   bool _loading = true;
   String? _error;
   bool _fromCache = false;
+
+  /// Why saved data is shown: true when the server was never reached.
+  bool _noSignal = true;
+
+  @override
+  Future<void> retryLoad() => _load();
 
   String get _cacheKey => 'sample_${widget.sampleId}';
 
@@ -57,6 +65,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
         _loading = false;
         _fromCache = false;
       });
+      showingSavedData(false);
     } on ApiException catch (e) {
       if (!mounted) return;
       final cached = await LocalCache.instance.get(_cacheKey);
@@ -65,8 +74,10 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
           _sample = Sample.fromJson(cached as Map<String, dynamic>);
           _loading = false;
           _fromCache = true;
+          _noSignal = e.statusCode == 0;
           _error = null;
         });
+        showingSavedData(true);
       } else {
         setState(() {
           _error = e.message;
@@ -265,28 +276,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen> {
                     padding: const EdgeInsets.all(16),
                     children: [
                       if (_fromCache) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: AppColors.muted,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: const [
-                              Icon(Icons.wifi_off,
-                                  size: 14, color: AppColors.inkSoft),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Showing cached data — pull to refresh',
-                                  style: TextStyle(
-                                      color: AppColors.inkSoft, fontSize: 12),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        SavedDataBanner(noSignal: _noSignal),
                         const SizedBox(height: 14),
                       ],
                       StatusPill(s!.statusLabel,

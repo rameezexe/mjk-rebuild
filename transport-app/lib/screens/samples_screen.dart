@@ -6,6 +6,7 @@ import '../core/local_cache.dart';
 import '../core/models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/saved_data.dart';
 import 'sample_detail_screen.dart';
 
 /// Runs filtered by queue status — the list behind each home-screen tile.
@@ -18,11 +19,18 @@ class SamplesScreen extends StatefulWidget {
   State<SamplesScreen> createState() => _SamplesScreenState();
 }
 
-class _SamplesScreenState extends State<SamplesScreen> {
+class _SamplesScreenState extends State<SamplesScreen>
+    with SavedDataRetry {
   List<Sample> _samples = [];
   bool _loading = true;
   String? _error;
   bool _fromCache = false;
+
+  /// Why saved data is shown: true when the server was never reached.
+  bool _noSignal = true;
+
+  @override
+  Future<void> retryLoad() => _load();
 
   String get _cacheKey => 'samples_${widget.status}';
 
@@ -46,6 +54,7 @@ class _SamplesScreenState extends State<SamplesScreen> {
         _loading = false;
         _fromCache = false;
       });
+      showingSavedData(false);
     } on ApiException catch (e) {
       if (!mounted) return;
       final cached = await LocalCache.instance.get(_cacheKey);
@@ -56,8 +65,10 @@ class _SamplesScreenState extends State<SamplesScreen> {
           _samples = res.items;
           _loading = false;
           _fromCache = true;
+          _noSignal = e.statusCode == 0;
           _error = null;
         });
+        showingSavedData(true);
       } else {
         setState(() {
           _error = e.message;
@@ -88,28 +99,9 @@ class _SamplesScreenState extends State<SamplesScreen> {
                     slivers: [
                       if (_fromCache)
                         SliverToBoxAdapter(
-                          child: Container(
-                            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: AppColors.muted,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              children: const [
-                                Icon(Icons.wifi_off,
-                                    size: 14, color: AppColors.inkSoft),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Showing cached data — pull to refresh',
-                                    style: TextStyle(
-                                        color: AppColors.inkSoft, fontSize: 12),
-                                  ),
-                                ),
-                              ],
-                            ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                            child: SavedDataBanner(noSignal: _noSignal),
                           ),
                         ),
                       if (_samples.isEmpty)
