@@ -730,4 +730,12 @@ void main() {
       expect(find.text('Later'), findsNothing);
     });
   });
+
+  testWidgets('C8: check-in leads with "Location found", not coordinates', (t) async {
+    final api = ApiClient(client: MockClient((r) async =>
+        http.Response(jsonEncode([{'id': 1, 'name': 'Bandra IRL', 'city': 'Mumbai', 'distanceM': 120}]), 200)));
+    await t.pumpWidget(host(api, const SubmitCheckinScreen()));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Location found · accurate to'), findsOneWidget);
+  });
 }

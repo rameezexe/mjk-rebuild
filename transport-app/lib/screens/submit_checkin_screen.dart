@@ -464,15 +464,16 @@ class _FixCard extends StatelessWidget {
       child: ListTile(
         leading: Icon(Icons.my_location,
             color: rough ? AppColors.warn : AppColors.ok),
+        // Plain words first, coordinates last and small (C8).
         title: Text(
-          '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
-          style: const TextStyle(fontSize: 14, fontFamily: 'monospace'),
+          'Location found · accurate to ${fix!.accuracyM.round()} m',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
           rough
-              ? 'Accurate to about ${fix!.accuracyM.round()} m — move outside for a better fix'
-              : 'Accurate to about ${fix!.accuracyM.round()} m',
-          style: const TextStyle(fontSize: 12),
+              ? 'Rough — move outside for a better fix'
+              : '${fix!.latitude.toStringAsFixed(5)}, ${fix!.longitude.toStringAsFixed(5)}',
+          style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
         ),
         trailing: IconButton(
           tooltip: 'Check again',

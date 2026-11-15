@@ -976,4 +976,19 @@ void main() {
       await settle(t);
     });
   });
+
+  testWidgets('C8: pickup leads with "Location found", not coordinates', (
+    t,
+  ) async {
+    await t.runAsync(
+      () => t.pumpWidget(
+        host(CollectScreen(qrCode: draft.qrCode, labelCodes: draft.labelCodes)),
+      ),
+    );
+    await settle(t);
+    expect(find.text('Location found · accurate to 10 m'), findsOneWidget);
+    expect(find.text('19.00000, 72.00000'), findsOneWidget);
+    await t.pumpWidget(const SizedBox.shrink());
+    await settle(t);
+  });
 }

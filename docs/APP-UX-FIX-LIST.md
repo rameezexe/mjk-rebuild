@@ -304,6 +304,10 @@ one release (see `AGENTS.md`).
 - [ ] **C8. Location card leads with raw coordinates.** [phone] Lead with
   "Location found · accurate to 24 m". `collect_screen.dart:916`,
   `submit_checkin_screen.dart:407`.
+  **Fixed in code** (branch `app-ux-part-c`): both cards read "Location found
+  · accurate to N m", with the coordinates small and grey underneath, or
+  "Rough — move outside for a better fix" when worse than 100 m. Tests: C8 in
+  `screen_flows_test.dart` and `collection_steps_test.dart`.
 
 - [ ] **C9. Lab check-in shows the lab twice** (card, then a "Change lab"
   dropdown with the same name). The box is "Transport box" here and "Sample
