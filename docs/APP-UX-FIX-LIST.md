@@ -197,6 +197,13 @@ one release (see `AGENTS.md`).
     while retyping.
   - "Invalid credentials" → "Wrong email or password".
   `auth_screens.dart`.
+  **Fixed in code** (branch `app-ux-part-b`): cause of the first was the form
+  matching boxes by position, so inserting Full name shifted the errors down.
+  Switching forms now starts a fresh form (typed text kept), boxes have fixed
+  keys, each box re-checks as you type after a failed attempt, and the server
+  message clears on any edit. "Invalid credentials" (exact match, app side
+  only) shows as "Wrong email or password." Tests in `screen_flows_test.dart`
+  (group B8).
 
 - [ ] **B9. Offline scan of a TST label was refused** ("This label cannot be
   checked offline yet"). [phone] Not shown whether real city labels work

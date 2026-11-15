@@ -18,7 +18,14 @@ class SignInScreen extends StatefulWidget {
 }
 
 class _SignInScreenState extends State<SignInScreen> {
-  final _form = GlobalKey<FormState>();
+  /// Replaced when switching between sign-in and create-account, so neither
+  /// form inherits the other's errors (B8). Typed text lives in the
+  /// controllers and is kept.
+  var _form = GlobalKey<FormState>();
+
+  /// A submit has failed validation: from then on each box re-checks as the
+  /// rider types, so a fixed field loses its error at once (B8).
+  bool _triedOnce = false;
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -110,8 +117,17 @@ class _SignInScreenState extends State<SignInScreen> {
     super.dispose();
   }
 
+  /// The server's wording for a wrong email or password, which riders read
+  /// as jargon. Matched exactly: other 401 reasons ("Email not verified…")
+  /// are already plain and are shown as sent.
+  static String _plain(String message) =>
+      message == 'Invalid credentials' ? 'Wrong email or password.' : message;
+
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    if (!_form.currentState!.validate()) {
+      setState(() => _triedOnce = true);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -136,9 +152,11 @@ class _SignInScreenState extends State<SignInScreen> {
         await auth.signIn(_email.text, _password.text);
       }
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = _plain(e.message));
     } catch (_) {
-      setState(() => _error = 'Something went wrong. Please try again.');
+      if (mounted) {
+        setState(() => _error = 'Something went wrong. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -155,6 +173,14 @@ class _SignInScreenState extends State<SignInScreen> {
               constraints: const BoxConstraints(maxWidth: 420),
               child: Form(
                 key: _form,
+                autovalidateMode: _triedOnce
+                    ? AutovalidateMode.onUserInteraction
+                    : AutovalidateMode.disabled,
+                // The server's answer was about what was typed before; once
+                // the rider edits, it no longer applies.
+                onChanged: () {
+                  if (_error != null) setState(() => _error = null);
+                },
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -199,6 +225,7 @@ class _SignInScreenState extends State<SignInScreen> {
 
                     if (_registering) ...[
                       TextFormField(
+                        key: const ValueKey('name'),
                         controller: _name,
                         textCapitalization: TextCapitalization.words,
                         decoration: const InputDecoration(labelText: 'Full name'),
@@ -210,6 +237,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     ],
 
                     TextFormField(
+                      key: const ValueKey('email'),
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
                       autocorrect: false,
@@ -221,6 +249,7 @@ class _SignInScreenState extends State<SignInScreen> {
                     const SizedBox(height: 14),
 
                     TextFormField(
+                      key: const ValueKey('password'),
                       controller: _password,
                       obscureText: _obscure,
                       onChanged: _registering
@@ -252,6 +281,7 @@ class _SignInScreenState extends State<SignInScreen> {
                       PasswordChecklist(password: _password.text),
                       const SizedBox(height: 14),
                       TextFormField(
+                        key: const ValueKey('confirm'),
                         controller: _confirm,
                         obscureText: _obscure,
                         decoration: const InputDecoration(
@@ -296,6 +326,8 @@ class _SignInScreenState extends State<SignInScreen> {
                           : () => setState(() {
                                 _registering = !_registering;
                                 _error = null;
+                                _triedOnce = false;
+                                _form = GlobalKey<FormState>();
                               }),
                       child: Text(
                         _registering

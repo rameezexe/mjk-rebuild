@@ -425,6 +425,52 @@ void main() {
     });
   });
 
+  group('B8: sign-in errors', () {
+    ApiClient wrongPassword() => ApiClient(client: MockClient((r) async =>
+        http.Response('{"message":"Invalid credentials"}', 401)));
+    final email = find.byKey(const ValueKey('email'));
+    final password = find.byKey(const ValueKey('password'));
+
+    testWidgets('errors are not carried over to Create account', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await t.pumpWidget(host(wrongPassword(), const SignInScreen()));
+      await t.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await t.pumpAndSettle();
+      expect(find.text('Enter a valid email'), findsOneWidget);
+      expect(find.text('Enter your password'), findsOneWidget);
+      await t.tap(find.text('Create an account'));
+      await t.pumpAndSettle();
+      expect(find.text('Enter a valid email'), findsNothing);
+      expect(find.text('Enter your password'), findsNothing);
+    });
+
+    testWidgets('a box loses its error as it is fixed', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await t.pumpWidget(host(wrongPassword(), const SignInScreen()));
+      await t.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await t.pumpAndSettle();
+      expect(find.text('Enter a valid email'), findsOneWidget);
+      await t.enterText(email, 'rider@example.org');
+      await t.pump();
+      expect(find.text('Enter a valid email'), findsNothing);
+      expect(find.text('Enter your password'), findsOneWidget);
+    });
+
+    testWidgets('a wrong password says so plainly, and clears on retyping', (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await t.pumpWidget(host(wrongPassword(), const SignInScreen()));
+      await t.enterText(email, 'rider@example.org');
+      await t.enterText(password, 'nope');
+      await t.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await t.pumpAndSettle();
+      expect(find.text('Wrong email or password.'), findsOneWidget);
+      expect(find.textContaining('Invalid credentials'), findsNothing);
+      await t.enterText(password, 'nope2');
+      await t.pump();
+      expect(find.text('Wrong email or password.'), findsNothing);
+    });
+  });
+
   group('BUG-12 at sign-off', () {
     // By default the check-in fix is five minutes old by the time the
     // technician signs: past the server's two-minute freshness rule.
