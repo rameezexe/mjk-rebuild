@@ -79,6 +79,10 @@ class _CollectScreenState extends State<CollectScreen>
     with WidgetsBindingObserver {
   final _form = GlobalKey<FormState>();
   final _scroll = ScrollController();
+
+  /// A repeat visit's annexure, signer and signature, kept here so going Back
+  /// from the next screen to fix the pickup does not lose them (A10).
+  final _repeatWork = RepeatVisitWork();
   int _page = 0;
   bool _childOpen = false;
 
@@ -492,6 +496,7 @@ class _CollectScreenState extends State<CollectScreen>
                   patientName: widget.patientName,
                   tubeNames: widget.tubeNames,
                   rescue: widget.rescue,
+                  work: _repeatWork,
                 )
               : SampleFormScreen(draft: draft),
         ),

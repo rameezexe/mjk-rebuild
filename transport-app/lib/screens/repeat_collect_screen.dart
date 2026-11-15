@@ -18,6 +18,20 @@ import '../widgets/signature_board.dart';
 import 'photo_edit_screen.dart';
 import 'sample_detail_screen.dart';
 
+/// What a repeat visit's last steps have gathered, kept by the pickup screen
+/// underneath so Back does not throw it away.
+///
+/// [RepeatCollectScreen] is closed by Back and built afresh by Continue, and it
+/// used to hold the annexure, signer and signature itself -- so a rider going
+/// back to fix the pickup lost all three (A10). The first visit's form keeps
+/// its work in the draft on disk; this is held in memory only, so it survives
+/// Back but not the app being killed.
+class RepeatVisitWork {
+  final List<UploadFile> annexure = [];
+  String? ackRelation;
+  List<Point> signaturePoints = const [];
+}
+
 /// Step two of a **repeat** collection: this visit's annexure, who handed the
 /// tube over, and their signature.
 ///
@@ -33,7 +47,11 @@ class RepeatCollectScreen extends StatefulWidget {
     this.patientName,
     this.tubeNames = const [],
     this.rescue = false,
+    this.work,
   });
+
+  /// Kept by the screen underneath across Back; see [RepeatVisitWork].
+  final RepeatVisitWork? work;
 
   final CollectDraft draft;
   final String sampleId;
@@ -50,13 +68,16 @@ class RepeatCollectScreen extends StatefulWidget {
 }
 
 class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
+  late final RepeatVisitWork _work = widget.work ?? RepeatVisitWork();
+
   /// This visit's annexure, one to [annexurePagesMax] pages. Held in memory
   /// only, like the signature: a repeat collection has no saved draft.
-  final List<UploadFile> _annexure = [];
+  List<UploadFile> get _annexure => _work.annexure;
 
   /// The relation of whoever signed. The name comes with it from the contacts
   /// already on the record, so there is nothing to mistype.
-  String? _ackRelation;
+  String? get _ackRelation => _work.ackRelation;
+  set _ackRelation(String? v) => _work.ackRelation = v;
 
   final _signature = SignatureController(
     penStrokeWidth: 2.8,
@@ -80,6 +101,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   void initState() {
     super.initState();
     _saver = SampleSaver(api: context.read<ApiClient>(), draft: widget.draft);
+    _signature.points = List.of(_work.signaturePoints);
     _loadSigners();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
@@ -90,6 +112,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   void dispose() {
     _clock?.cancel();
     _scroll.dispose();
+    _work.signaturePoints = List.of(_signature.points);
     _signature.dispose();
     super.dispose();
   }
@@ -207,12 +230,16 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     }
   }
 
-  /// Refused outright mid-save, confirmed otherwise.
+  /// Refused outright mid-save; otherwise Back steps back, losing nothing.
   ///
   /// Leaving while saving is what strands work here: opening the round claims
   /// the tubes, and the saver's place between that and the leg lives only in
   /// memory. Walking out in between leaves tubes claimed against a round with
   /// no journey — the same shape as the orphan BUG-3 exists to rescue.
+  ///
+  /// Leaving otherwise needs no question: the annexure, signer and signature
+  /// stay with the pickup screen underneath ([RepeatVisitWork]) and come back
+  /// on Continue. This used to warn that they would be lost (A10).
   Future<void> _confirmLeave(bool didPop) async {
     if (didPop) return;
     if (_saving) {
@@ -222,27 +249,12 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     if (_page > 0) {
       setState(() => _page = 0);
       if (_scroll.hasClients) _scroll.jumpTo(0);
-      return;
     }
-    final leave = await showDiscardDialog(
-      context,
-      title: 'Go back to step one?',
-      message:
-          'The annexure and signature taken here will be lost. The '
-          'scan, box photo and location are kept.',
-      discardLabel: 'Go back',
-    );
-    if (leave && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop:
-        _page == 0 &&
-        !_saving &&
-        _annexure.isEmpty &&
-        _ackRelation == null &&
-        _signature.isEmpty,
+    canPop: _page == 0 && !_saving,
     onPopInvokedWithResult: (didPop, _) => _confirmLeave(didPop),
     child: _scaffold(),
   );

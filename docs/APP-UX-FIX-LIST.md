@@ -105,6 +105,9 @@ one release (see `AGENTS.md`).
 - [ ] **A10. Going back loses work on a repeat visit.** [phone] From step 2 a
   popup says the annexure and signature will be lost; the first-visit form
   keeps everything. `repeat_collect_screen.dart:229`.
+  **Fixed in code** (branch `app-ux-part-a`): the pickup screen keeps the
+  annexure, signer and signature (`RepeatVisitWork`), so Back loses nothing and
+  the popup is gone. In memory only — killing the app still loses them.
 
 - [ ] **A11. The discard popup understates the loss.** [phone] From step 1 it
   says "everything on this screen will be lost" but deletes all six steps.

@@ -19,6 +19,7 @@ import 'package:mjk_transport/core/location.dart';
 import 'package:mjk_transport/core/models.dart';
 import 'package:mjk_transport/core/sample_saver.dart';
 import 'package:mjk_transport/screens/collect_screen.dart';
+import 'package:mjk_transport/screens/repeat_collect_screen.dart';
 import 'package:mjk_transport/screens/sample_form_screen.dart';
 import 'package:mjk_transport/theme.dart';
 
@@ -499,4 +500,74 @@ void main() {
       await settle(t);
     },
   );
+
+  testWidgets('Back from a repeat visit keeps its annexure and signature (A10)', (
+    t,
+  ) async {
+    final repeatApi = ApiClient(
+      client: MockClient(
+        (req) async => http.Response(
+          jsonEncode({
+            'id': 'p1',
+            'qrCode': '9005-ETBIC-TST/2026',
+            'status': 'DELIVERED',
+            'motherName': 'Mother Test',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
+    );
+    final work = RepeatVisitWork()
+      ..annexure.add(
+        UploadFile(
+          'a.png',
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          ),
+        ),
+      )
+      ..signaturePoints = [
+        Point(const Offset(10, 10), PointType.tap, 1),
+        Point(const Offset(20, 20), PointType.move, 1),
+        Point(const Offset(30, 30), PointType.tap, 1),
+      ];
+    await t.pumpWidget(
+      MultiProvider(
+        providers: [Provider<ApiClient>.value(value: repeatApi)],
+        child: MaterialApp(
+          theme: buildTheme(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => RepeatCollectScreen(
+                      draft: draft,
+                      sampleId: 'p1',
+                      work: work,
+                    ),
+                  ),
+                ),
+                child: const Text('pickup'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (var visit = 0; visit < 2; visit++) {
+      await t.tap(find.text('pickup'));
+      await settle(t);
+      expect(find.text('1 added'), findsOneWidget, reason: 'visit $visit');
+      expect(find.text('Sign here'), findsNothing, reason: 'signature kept');
+      await t.runAsync(() => t.binding.handlePopRoute());
+      await settle(t);
+      expect(find.text('Go back to step one?'), findsNothing);
+      expect(find.text('pickup'), findsOneWidget);
+    }
+    expect(work.annexure, hasLength(1));
+    expect(work.signaturePoints, hasLength(3));
+  });
 }
