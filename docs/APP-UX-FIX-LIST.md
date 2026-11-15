@@ -112,6 +112,8 @@ one release (see `AGENTS.md`).
 - [ ] **A11. The discard popup understates the loss.** [phone] From step 1 it
   says "everything on this screen will be lost" but deletes all six steps.
   `collect_screen.dart:421`.
+  **Fixed in code** (branch `app-ux-part-a`): "The scanned tubes, photos and
+  everything typed for <serial> will be deleted. This cannot be undone."
 
 - [ ] **A12. Manual code entry hides the start of the code.** [phone] The box
   shows `11-ETBIC-TST/ST-1/2026`; the rider cannot check the serial. Same in

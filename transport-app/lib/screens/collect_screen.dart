@@ -422,9 +422,13 @@ class _CollectScreenState extends State<CollectScreen>
     final leave = await showDiscardDialog(
       context,
       title: 'Discard this collection?',
-      message: widget.labelCodes.isEmpty
-          ? 'Everything on this screen will be lost.'
-          : 'The tubes you scanned and everything on this screen will be lost.',
+      // Said in full: this deletes the whole draft, every step of it, and it
+      // used to say only "this screen" (A11). Worded as the home screen's
+      // discard says it.
+      message:
+          '${widget.labelCodes.isEmpty ? 'The scan' : 'The scanned tubes'}, '
+          'photos and everything typed for ${widget.qrCode} will be deleted. '
+          'This cannot be undone.',
       discardLabel: 'Discard',
     );
     if (!leave || !mounted) return;
