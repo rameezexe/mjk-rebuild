@@ -66,4 +66,29 @@ void main() {
     expect(find.text('1 tube scanned'), findsOneWidget);
     expect(find.text('Continue with 1 tube'), findsOneWidget);
   });
+
+  testWidgets('Back with nothing scanned leaves at once (A9)', (t) async {
+    await open(t, const ScanScreen());
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
+  });
+
+  testWidgets('Back with tubes scanned asks first (A9)', (t) async {
+    await open(t, ScanScreen(repeatFor: patient, firstTube: tube));
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('Leave the scanner?'), findsOneWidget);
+    expect(find.textContaining('The 1 scanned tube will be dropped'), findsOne);
+
+    await t.tap(find.text('Keep scanning'));
+    await t.pumpAndSettle();
+    expect(find.text('1 tube scanned'), findsOneWidget);
+
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Leave'));
+    await t.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
+  });
 }

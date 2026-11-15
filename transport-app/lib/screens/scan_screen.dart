@@ -557,13 +557,15 @@ class _ScanScreenState extends State<ScanScreen> {
         body: {'labelCodes': codes},
       );
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text('Added to the collection: $names')),
-      );
+      final added = SnackBar(content: Text('Added to the collection: $names'));
       if (widget.addTo != null) {
-        // Came from the record; it reloads when we return.
+        // Came from the record; it reloads when we return. Popped before the
+        // message is shown: leaving clears this screen's messages ([_onBack]),
+        // and this one is meant for the record.
         navigator.pop(true);
+        messenger.showSnackBar(added);
       } else {
+        messenger.showSnackBar(added);
         await navigator.pushReplacement(
           MaterialPageRoute(
             builder: (_) => SampleDetailScreen(sampleId: patient.id),
@@ -813,8 +815,41 @@ class _ScanScreenState extends State<ScanScreen> {
     );
   }
 
+  /// Back with tubes in the list asks first; they were dropped silently (A9).
+  ///
+  /// Either way out also clears this screen's messages. They go to the app-wide
+  /// messenger, so a rejection said here ("belongs to a different patient")
+  /// used to carry on showing over the home screen.
+  Future<void> _onBack(bool didPop) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (didPop) {
+      messenger.clearSnackBars();
+      return;
+    }
+    if (_handling) return;
+    final n = _scanned.length;
+    final leave = await showDiscardDialog(
+      context,
+      title: 'Leave the scanner?',
+      message:
+          'The $n scanned ${n == 1 ? 'tube' : 'tubes'} will be dropped. '
+          'You can scan them again later.',
+      discardLabel: 'Leave',
+      keepLabel: 'Keep scanning',
+    );
+    if (!leave || !mounted) return;
+    messenger.clearSnackBars();
+    Navigator.of(context).pop();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: _scanned.isEmpty,
+    onPopInvokedWithResult: (didPop, _) => _onBack(didPop),
+    child: _scaffold(context),
+  );
+
+  Widget _scaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(_adding ? 'Add tubes' : 'Scan tubes'),

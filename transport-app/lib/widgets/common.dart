@@ -229,6 +229,7 @@ Future<bool> showDiscardDialog(
   required String title,
   required String message,
   required String discardLabel,
+  String keepLabel = 'Keep editing',
 }) async {
   final leave = await showDialog<bool>(
     context: context,
@@ -246,7 +247,7 @@ Future<bool> showDiscardDialog(
           children: [
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Keep editing'),
+              child: Text(keepLabel),
             ),
             const SizedBox(height: 10),
             OutlinedButton(

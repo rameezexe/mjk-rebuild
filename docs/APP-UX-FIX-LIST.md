@@ -99,6 +99,8 @@ one release (see `AGENTS.md`).
 - [ ] **A9. Leaving the scanner with tubes scanned gives no warning.** [phone]
   Four scanned tubes were dropped silently on Back, and the scanner's last
   error message then appeared on the home screen.
+  **Fixed in code** (branch `app-ux-part-a`): Back with tubes in the list asks
+  ("Keep scanning" / "Leave"); leaving clears the scanner's messages.
 
 - [ ] **A10. Going back loses work on a repeat visit.** [phone] From step 2 a
   popup says the annexure and signature will be lost; the first-visit form
