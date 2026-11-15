@@ -145,20 +145,46 @@ class _ScanScreenState extends State<ScanScreen> {
       if (mounted) setState(() {});
     });
     setState(() => _scanned.add(tube));
-    _say(note ?? 'Added — ${_tubeName(tube)}. ${_scanned.length} scanned.');
+    _show(
+      note ?? 'Added — ${_tubeName(tube)}. ${_scanned.length} scanned.',
+      _Tone.added,
+    );
   }
 
   @override
   void dispose() {
     _cooldownTimer?.cancel();
+    _messageTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
-  void _say(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  /// What the scanner last said, shown on the camera picture (B3). It used to
+  /// be one dark bar at the bottom for every outcome, so "belongs to a
+  /// different patient" looked like "Added", and it covered Continue.
+  _ScanMessage? _message;
+  Timer? _messageTimer;
+
+  void _show(String text, _Tone tone) {
+    _messageTimer?.cancel();
+    setState(() => _message = _ScanMessage(text, tone));
+    // A refusal is the one the rider must read, so it stays longer. The next
+    // scan replaces either.
+    _messageTimer = Timer(
+      tone == _Tone.refused
+          ? const Duration(seconds: 6)
+          : const Duration(seconds: 3),
+      () {
+        if (mounted) setState(() => _message = null);
+      },
+    );
+  }
+
+  /// Nothing was added. Felt as a long buzz, unlike the short tap of an add,
+  /// because the rider is looking at the tube, not the screen.
+  void _refuse(String message) {
+    HapticFeedback.vibrate();
+    _show(message, _Tone.refused);
   }
 
   /// Takes one camera frame's worth of barcodes, already limited to the white
@@ -184,7 +210,7 @@ class _ScanScreenState extends State<ScanScreen> {
       // Keyed on a sentinel so it is said once while the sheet stays in view,
       // not strobed on every frame.
       if (!_isRepeatRead(_multipleLabels)) {
-        _say(
+        _refuse(
           'More than one label in the frame. '
           'Point at one tube at a time.',
         );
@@ -227,19 +253,19 @@ class _ScanScreenState extends State<ScanScreen> {
 
     if (tube == null) {
       if (!isMjkLabel(code)) {
-        _say('That is not a sample label. Scan the label on the tube.');
+        _refuse('That is not a sample label. Scan the label on the tube.');
         return;
       }
       // A legacy MJK sticker. It identifies the whole sample on its own, so it
       // cannot be mixed into a set of tubes.
       if (_adding) {
-        _say(
+        _refuse(
           'That is an old MJK sticker, not a tube from this patient\'s sheet.',
         );
         return;
       }
       if (_scanned.isNotEmpty) {
-        _say('That is an old MJK sticker. Finish these tubes first.');
+        _refuse('That is an old MJK sticker. Finish these tubes first.');
         return;
       }
       await _openOrCollect(code, const []);
@@ -249,7 +275,7 @@ class _ScanScreenState extends State<ScanScreen> {
     // Same tube twice is the normal consequence of a rider sweeping the camera
     // back over the box. Nothing is wrong, so say so quietly and move on.
     if (_scanned.any((l) => l.code == tube.code)) {
-      _say('Already scanned — ${_tubeName(tube)}.');
+      _show('Already scanned — ${_tubeName(tube)}.', _Tone.quiet);
       return;
     }
 
@@ -257,7 +283,7 @@ class _ScanScreenState extends State<ScanScreen> {
     // results under another's name, which is the worst thing this screen could
     // be allowed to do.
     if (_scanned.isNotEmpty && tube.serial != _scanned.first.serial) {
-      _say(
+      _refuse(
         'That label belongs to a different patient '
         '(${tube.serial}). Check the serial numbers match.',
       );
@@ -277,7 +303,7 @@ class _ScanScreenState extends State<ScanScreen> {
     final pool = await LabelPoolStore.instance.load(tube.cityCode);
     if (!mounted) return;
     if (pool != null && !pool.knows(tube.serial)) {
-      _say(
+      _refuse(
         'That label is not part of the issued series. '
         'Check you scanned an NGO tube label.',
       );
@@ -294,21 +320,21 @@ class _ScanScreenState extends State<ScanScreen> {
     // is let through to the lookup below: it may be a tube already on file,
     // scanned to open the record, which is still a fine thing to do.
     if (isRetiredTube(tube) && (_scanned.isNotEmpty || known != null)) {
-      _say(retiredTubeMessage);
+      _refuse(retiredTubeMessage);
       return;
     }
 
     if (known != null) {
       final patient = known;
       if (tube.serial != patient.qrCode) {
-        _say(
+        _refuse(
           'That tube belongs to a different patient (${tube.serial}). '
           'This is ${patient.qrCode}.',
         );
         return;
       }
       if (patient.tubes.any((t) => t.code == tube.code)) {
-        _say('${_tubeName(tube)} was already collected for this patient.');
+        _refuse('${_tubeName(tube)} was already collected for this patient.');
         return;
       }
       _accept(tube);
@@ -410,7 +436,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (!mounted) return;
       if (retired && !patient.tubes.any((t) => t.code == first.first.code)) {
         // Not this patient's tube, and not one that can be collected now.
-        _say(retiredTubeMessage);
+        _refuse(retiredTubeMessage);
         await _resumeScanning();
         return;
       }
@@ -424,7 +450,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (retired && (e.statusCode == 404 || e.statusCode == 0)) {
         // No patient behind it, or no signal to find one: either way it would
         // be collected, and it cannot be.
-        _say(retiredTubeMessage);
+        _refuse(retiredTubeMessage);
         await _resumeScanning();
       } else if (e.statusCode == 404) {
         if (first.isEmpty) {
@@ -446,7 +472,7 @@ class _ScanScreenState extends State<ScanScreen> {
         // rider with a patient in front of them and no signal.
         await _continueOffline(first.first, pool, e.message);
       } else {
-        _say(e.message);
+        _refuse(e.message);
         await _resumeScanning();
       }
     }
@@ -574,7 +600,7 @@ class _ScanScreenState extends State<ScanScreen> {
       }
     } on ApiException catch (e) {
       if (!mounted) return;
-      _say(
+      _refuse(
         e.statusCode == 0
             ? 'No signal — nothing was added. Try again when you have signal.'
             : e.message,
@@ -593,7 +619,7 @@ class _ScanScreenState extends State<ScanScreen> {
     if (pool == null || !pool.knows(tube.serial)) {
       // Nothing local to go on: this device has never synced this city, so
       // there is no way to tell an issued label from an invented one.
-      _say('$reason This label cannot be checked offline yet.');
+      _refuse('$reason This label cannot be checked offline yet.');
       await _resumeScanning();
       return;
     }
@@ -601,12 +627,12 @@ class _ScanScreenState extends State<ScanScreen> {
     // patient with one tube gone still has a sheet of tubes to give; what they
     // need is the record, which only the server has.
     if (pool.isTaken(tube.code)) {
-      _say('${_tubeName(tube)} was already collected for this patient.');
+      _refuse('${_tubeName(tube)} was already collected for this patient.');
       await _resumeScanning();
       return;
     }
     if (pool.isUsed(tube.serial)) {
-      _say(
+      _refuse(
         'This patient is already on file. You need signal to add a tube '
         'or record a new visit.',
       );
@@ -944,6 +970,13 @@ class _ScanScreenState extends State<ScanScreen> {
                               ),
                             ),
                           ),
+                        if (_message case final m?)
+                          Positioned(
+                            left: 10,
+                            right: 10,
+                            top: 10,
+                            child: _ScanMessageBar(m),
+                          ),
                       ],
                     ),
                   ),
@@ -1145,6 +1178,59 @@ class _DialogChoices extends StatelessWidget {
           child: Text(no, textAlign: TextAlign.center),
         ),
       ],
+    );
+  }
+}
+
+enum _Tone { added, refused, quiet }
+
+class _ScanMessage {
+  const _ScanMessage(this.text, this.tone);
+  final String text;
+  final _Tone tone;
+}
+
+/// The scanner's message, on the camera picture where the rider is looking.
+/// Green with a tick for an add, red with a stop sign for a refusal.
+class _ScanMessageBar extends StatelessWidget {
+  const _ScanMessageBar(this.message);
+  final _ScanMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color colour, IconData icon) = switch (message.tone) {
+      _Tone.added => (AppColors.ok, Icons.check_circle),
+      _Tone.refused => (AppColors.danger, Icons.block),
+      _Tone.quiet => (AppColors.ink, Icons.info_outline),
+    };
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        key: ValueKey('scan-message-${message.tone.name}'),
+        color: colour,
+        elevation: 3,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, color: Colors.white, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message.text,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

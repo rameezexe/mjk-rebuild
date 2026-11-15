@@ -147,6 +147,12 @@ one release (see `AGENTS.md`).
   collected" and "belongs to a different patient" use the same dark bar as
   "Added", at the bottom of the screen, with no vibration. The bar also covers
   the Continue button. `scan_screen.dart:152` (`_say`).
+  **Fixed in code** (branch `app-ux-part-b`): messages show on the camera
+  picture, not over Continue. Added = green with a tick and a short tap;
+  refused (16 cases) = red with a stop sign and a long buzz, kept 6 s;
+  "Already scanned" = neutral, no buzz, since re-sweeping a box is normal.
+  Tests in `scan_screen_test.dart`. Check on the phone: that the buzz is
+  distinct, and that the bar does not hide the white frame at large font.
 
 - [ ] **B4. "Saving…" keeps spinning behind the "Thank you" popup,** on save
   and on hand-over. [phone] `sample_form_screen.dart:584`,

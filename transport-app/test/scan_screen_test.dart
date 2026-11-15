@@ -91,4 +91,64 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('open'), findsOneWidget);
   });
+
+  /// Types [code] into "Enter code manually", as a scan would deliver it.
+  Future<void> enter(WidgetTester t, String code) async {
+    await t.tap(find.text('Enter code manually'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), code);
+    await t.tap(find.text('Continue').last);
+    await t.pump();
+  }
+
+  testWidgets('a refused scan is red, buzzes, and leaves Continue clear (B3)', (
+    t,
+  ) async {
+    final haptics = <String?>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'HapticFeedback.vibrate') {
+          haptics.add(call.arguments as String?);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    await open(t, ScanScreen(firstTube: tube));
+    await enter(t, '0002-ETBIC-TST/ST-1/2026');
+
+    expect(find.byKey(const ValueKey('scan-message-refused')), findsOneWidget);
+    expect(find.textContaining('belongs to a different patient'), findsOne);
+    expect(haptics, isNotEmpty);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text('1 tube scanned'), findsOneWidget);
+    final cont = find.text('Continue with 1 tube');
+    await t.ensureVisible(cont);
+    await t.pump();
+    expect(cont.hitTestable(), findsOneWidget);
+
+    // A refusal stays long enough to read, then goes.
+    await t.pump(const Duration(seconds: 5));
+    expect(find.byKey(const ValueKey('scan-message-refused')), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+    expect(find.byKey(const ValueKey('scan-message-refused')), findsNothing);
+  });
+
+  testWidgets(
+    'scanning the same tube again is said quietly, not refused (B3)',
+    (t) async {
+      await open(t, ScanScreen(firstTube: tube));
+      await enter(t, tube.code);
+      expect(find.byKey(const ValueKey('scan-message-quiet')), findsOneWidget);
+      expect(find.textContaining('Already scanned'), findsOne);
+      await t.pump(const Duration(seconds: 4));
+    },
+  );
 }
