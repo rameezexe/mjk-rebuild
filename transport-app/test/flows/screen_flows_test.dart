@@ -17,6 +17,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:intl/intl.dart';
 import 'package:mjk_transport/core/api_client.dart';
 import 'package:mjk_transport/core/auth.dart';
 import 'package:mjk_transport/core/location.dart';
@@ -25,6 +26,7 @@ import 'package:mjk_transport/core/submit_draft.dart';
 import 'package:mjk_transport/core/update_check.dart';
 import 'package:mjk_transport/screens/auth_screens.dart';
 import 'package:mjk_transport/screens/sample_detail_screen.dart';
+import 'package:mjk_transport/screens/samples_screen.dart';
 import 'package:mjk_transport/screens/submit_ack_screen.dart';
 import 'package:mjk_transport/screens/submit_checkin_screen.dart';
 import 'package:mjk_transport/screens/submit_line_list_screen.dart';
@@ -819,5 +821,17 @@ void main() {
     final submit = t.widget<Text>(find.text('Submit to lab'));
     expect(submit.style!.fontWeight, isNot(FontWeight.w700));
     expect(find.textContaining('Done at the lab'), findsOneWidget);
+  });
+
+  testWidgets('C12: the Collected list shows cards with name, time and tubes', (t) async {
+    final api = ApiClient(client: MockClient((r) async =>
+        http.Response(jsonEncode({'items': [jsonDecode(s3)], 'total': 1}), 200)));
+    await t.pumpWidget(host(api, const SamplesScreen(status: 'COLLECTED', title: 'In my bag')));
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(Card, 'Test Child'), findsOneWidget);
+    expect(find.text('0003-ETBIC-MUM/2026'), findsOneWidget);
+    expect(find.text('2 tubes'), findsOneWidget);
+    final leg = (jsonDecode(s3)['legs'] as List).first['occurredAt'] as String;
+    expect(find.text(DateFormat('d MMM, HH:mm').format(DateTime.parse(leg).toLocal())), findsOneWidget);
   });
 }

@@ -344,6 +344,10 @@ one release (see `AGENTS.md`).
 
 - [ ] **C12. Collected / Submitted lists are bare text rows** — no cards, time
   or tube count. [phone] `samples_screen.dart`.
+  **Fixed in code** (branch `app-ux-part-c`): each sample is a card: patient
+  name (or serial), serial, a time pill (latest step of this trip, local
+  time), a tube-count pill, and the pickup place. Test: C12 in
+  `screen_flows_test.dart`.
 
 - [ ] **C13. Find a site mixes Mumbai, Delhi and Chennai in one A–Z list;**
   "I have arrived" wraps to two lines and makes the two buttons uneven. [phone]
