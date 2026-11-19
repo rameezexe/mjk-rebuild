@@ -8,6 +8,24 @@ system. Line numbers were taken at `572e79a` and still resolve except where a
 line is marked otherwise. **Re-read each cited line before changing it** — some
 of these files move around.
 
+**Status at 2026-11-20, 01:00 IST. OPS-1 and OPS-2 are DONE** (Part 5 has the details),
+and two admin-panel changes are live: PR #19, merge `ee69138`, `deploy.sh` smoke test
+passed, one additive migration (`20261119120000_add_viewer_role`).
+- **View-only role (`VIEWER`)** for the Share India team. It sees every city and can read
+  the dashboard, its CSV export, sample detail and photos, but can write nothing. The API
+  allows it on exactly five GET routes, and `api/src/auth/viewer-role.spec.ts` fails if
+  any other route opens to it. The menu shows only Dashboard and Status of Sample
+  Collected. The prod login `viewer@shareindia.com` was inserted directly with psql; that
+  domain may not be an inbox anyone reads, so **never use Forgot password on it**.
+  Change its password with a bcrypt hash and an `UPDATE` run on the box.
+- **Patient export: one row per collection trip** (Trip column, "1 of 2"). Before this,
+  later trips were folded into trip 1's row and missed by the date filter. The date
+  filter and trend chart now use the Indian day; on the UTC box they were 5.5 h off. The
+  CSV now carries a UTF-8 BOM for Excel. The summary sheets still count patients.
+
+Courier app 1.0.13 (PR #18) is still the live forced build. Open items: reprint sticker
+sheets, SEC-1's AWS half, OPS-4, partial lab hand-over (option B, later).
+
 **Status at 2026-11-13, 01:30 IST. 1.0.12+17 is RELEASED and the update is FORCED**
 (`min` = `1.0.12`). The API went out first (PR #13, merge `43b6979`, `deploy.sh`, smoke
 test passed, no migrations), then the app fixes found on the owner's handset (PR #14,
@@ -850,17 +868,32 @@ correctly across app restarts.
 
 ## Part 5 — Operational follow-ups
 
-- **OPS-1 — Clean up test data.** Test serials `9001`..`9004` under the fake city `TST`
-  were imported for device testing. **Updated 2026-11-13:** the old orphan was deleted
-  from the Dev console on 2026-11-12, but the 1.0.12 handset test created new TST
-  samples (9001 with two visits, both at the lab; possibly 9002). Deleting a sample
-  releases its labels by itself (the relation's default is `SET NULL`), so delete, then
-  check for orphaned old `ST` labels (OPS-5). Prod DB mutation — blast radius, backup
-  check and explicit go required.
-- **OPS-2 — Nightly DB backup is still not installed.** `deploy/mjk-backup.sh` exists
-  in the repo but was never put on the box. Current recovery point is "last deploy".
-  Install to `/usr/local/bin`, run once by hand, add root cron
-  `15 2 * * *`, set an S3 lifecycle around 90 days.
+- **OPS-1 — Clean up test data.** — **DONE 2026-11-19 19:03 UTC.** By then the only
+  test samples left were `9009-ETBIC-TST/2026` and `9012-ETBIC-TST/2026` (both recorded
+  under city MUMBAI, 1 trip each, not invoiced); earlier TST serials were already gone.
+  One transaction, guarded by count checks (exactly 2 samples, 8 tubes, 0 invoice
+  items), cleared the 8 tubes' claim fields back to unused stock, deleted the 2 samples
+  (their 4 legs cascade), and wrote audit entry `ops.samples.delete-test`. **The TST
+  label stock is kept** (owner's call) for future handset tests. Backup first:
+  `/srv/mjk/backups/pre-tstclean-20261119-190239.dump`, also in S3 under
+  `backups/predeploy/`. Afterwards: 0 TST samples, 0 TST tubes claimed, 0 orphaned old
+  `ST` labels (OPS-5 check), 39 samples. A sweep for other test-looking rows (patient
+  name or project ID containing "test", any `MJK-` code) returned 0. Not cleaned: the
+  two samples' photos in S3 and any courier pings that name them — harmless.
+  **From now on, handset tests go on TST serials only**, so the next clean-up is the
+  same scoped delete.
+- **OPS-2 — Nightly DB backup.** — **DONE 2026-11-19.** `deploy/mjk-backup.sh` is
+  installed as `/usr/local/bin/mjk-backup.sh` (root, 755) and runs from root's crontab
+  at `45 20 * * *`. **The box clock is UTC**, so that is 02:15 IST (the script's header
+  originally said `15 2`, which would have been 07:45 IST; corrected). Log: `/var/log/mjk-backup.log`. It keeps the newest 7
+  `nightly-*.dump` on the box and uploads each to `s3://mjk-transport-doc/backups/nightly/`.
+  First manual run: 324K, uploaded. **Restore tested** the same night: the dump
+  restored into a throwaway `mjk_restoretest` gave 39 samples, matching live; the
+  throwaway was then dropped. **S3 lifecycle** rule `nightly-backups-90d` (console,
+  2026-11-20; the bucket is versioned and had no rules before): prefix
+  `backups/nightly/` only, current versions expire at 90 days, noncurrent versions are
+  deleted 30 days later, incomplete multipart uploads at 7 days. `backups/predeploy/`
+  and courier photos are outside the prefix and kept indefinitely.
 - **OPS-3 — Back up `~/.android/debug.keystore`.** — **DONE 2026-11-08**: the owner
   copied it off the laptop and checked the copy's sha256 (`b380a989…7049`). It is the
   only key that can update existing installs.
@@ -1488,7 +1521,7 @@ action that handles it.
 
 ### Release order
 
-1. ~~OPS-2 first~~ The owner deferred the nightly backup to after the release;
+1. ~~OPS-2 first~~ **Done 2026-11-19**, see Part 5. The owner deferred the nightly backup to after the release;
    `deploy.sh` and OPS-5 each took their own dump. **Still open.**
 2. ~~BUG-9..13 on the branch; bump to `1.0.12+13`.~~ Done 2026-11-12.
 3. ~~PR, merge, `deploy.sh`.~~ Done: PR #13, smoke test passed.
