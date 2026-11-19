@@ -524,20 +524,46 @@ export class SamplesService {
   /**
    * The full admin dashboard report, all scoped to the same collection-date
    * range: per-city and per-district breakdowns, an IRL-lab breakdown, a
-   * demographics summary, a patient-level list, and a per-day trend. Everything
-   * is derived from a single sample query so the numbers can never disagree.
+   * demographics summary, a trip-level list, and a per-day trend.
    *
-   * `from`/`to` are plain `YYYY-MM-DD` days; the whole of the `to` day counts.
+   * The summary sheets count patients (samples) by first collection. The
+   * trip list has one row per collection trip, so a patient whose stool was
+   * collected on the 1st and swab on the 5th shows twice -- and each trip is
+   * kept or dropped by its own date, so a second trip inside the range shows
+   * even when the first visit was before it.
+   *
+   * `from`/`to` are plain `YYYY-MM-DD` days in Indian time (the programme's
+   * day, whatever zone the server runs in); the whole of the `to` day counts.
    * A sample can carry more than one specimen, so specimen counts overlap and
    * do not sum to the collected total.
    */
   async dashboardReport(from?: string, to?: string) {
-    const createdAt: { gte?: Date; lte?: Date } = {};
-    if (from) createdAt.gte = new Date(`${from}T00:00:00.000`);
-    if (to) createdAt.lte = new Date(`${to}T23:59:59.999`);
-    const where = createdAt.gte || createdAt.lte ? { createdAt } : {};
+    const range: { gte?: Date; lte?: Date } = {};
+    if (from) range.gte = new Date(`${from}T00:00:00.000+05:30`);
+    if (to) range.lte = new Date(`${to}T23:59:59.999+05:30`);
+    const filtered = Boolean(range.gte || range.lte);
+    const inRange = (d: Date) =>
+      (!range.gte || d >= range.gte) && (!range.lte || d <= range.lte);
+    // Any patient with *some* collection in range: first visit, a later trip's
+    // collect leg, or a later trip's tube claim (a trip whose leg never landed).
+    const where = filtered
+      ? {
+          OR: [
+            { createdAt: range },
+            {
+              legs: {
+                some: {
+                  stage: 'COLLECT_FROM_POINT' as const,
+                  occurredAt: range,
+                },
+              },
+            },
+            { labels: { some: { claimedAt: range } } },
+          ],
+        }
+      : {};
 
-    const [cities, samples] = await Promise.all([
+    const [cities, allSamples] = await Promise.all([
       this.prisma.programmeCity.findMany({
         orderBy: { name: 'asc' },
         select: { name: true },
@@ -571,18 +597,38 @@ export class SamplesService {
           // where a house pickup happened. Both live on the legs: there is no
           // submitted-at column on the sample, and a patient's house has no
           // address anywhere — only the coordinates the rider collected at.
+          currentRound: true,
           legs: {
             select: {
               stage: true,
+              round: true,
               occurredAt: true,
               latitude: true,
               longitude: true,
+              courier: { select: { name: true } },
             },
             orderBy: { occurredAt: 'asc' },
+          },
+          // Which tubes each trip claimed; the sample's flat specimenKinds is
+          // the union across every trip and cannot tell them apart.
+          labels: {
+            select: {
+              specimenKind: true,
+              round: true,
+              claimedAt: true,
+              claimedBy: { select: { name: true } },
+            },
           },
         },
       }),
     ]);
+
+    // The summary sheets count patients first collected in range, as before.
+    // `allSamples` also carries patients who only had a later trip in range;
+    // they feed the trip list alone.
+    const samples = filtered
+      ? allSamples.filter((s) => inRange(s.createdAt))
+      : allSamples;
 
     const specimens = SamplesService.SPECIMEN_COLUMNS;
     const isSubmitted = (s: { status: string }) => s.status !== 'COLLECTED';
@@ -656,38 +702,75 @@ export class SamplesService {
       };
     });
 
-    // Sheet — patient-level list.
-    const patients = samples.map((s) => {
-      const collectLeg = s.legs.find((l) => l.stage === 'COLLECT_FROM_POINT');
-      const submitLeg = s.legs.find((l) => l.stage === 'SUBMIT_TO_LAB');
-      return {
-        qrCode: s.qrCode,
-        patientName: s.patientName,
-        nikshayId: s.nikshayId,
-        projectId: s.projectId,
-        city: s.city,
-        district: s.tbDistrict ?? s.district,
-        sex: s.sex,
-        ageYears: s.ageYears,
-        ageMonths: s.ageMonths,
-        patientType: s.patientType,
-        testFor: s.testFor,
-        specimenKinds: [...new Set(s.specimenKinds.map(normaliseSpecimenKind))],
-        specimenOther: s.specimenOther,
-        status: s.status,
-        collectedOn: s.createdAt,
-        /// Null until the sample reaches the lab; the sheet leaves it blank.
-        submittedOn: submitLeg?.occurredAt ?? null,
-        courier: s.courier?.name ?? null,
-        lab: s.irlLab?.name ?? null,
-        pickup: s.pickupName ?? s.collectionPoint?.name ?? null,
-        pickupKind: s.pickupKind,
-        /// Where the rider stood to collect. Only meaningful for house pickups,
-        /// which have no address on file — the sheet turns these into a map link.
-        collectLatitude: collectLeg?.latitude ?? null,
-        collectLongitude: collectLeg?.longitude ?? null,
-      };
-    });
+    // Sheet — trip-level list: one row per collection trip, newest first.
+    const patients = allSamples
+      .flatMap((s) => {
+        const trips = Math.max(
+          s.currentRound,
+          ...s.legs.map((l) => l.round),
+          ...s.labels.map((l) => l.round ?? 1),
+        );
+        return Array.from({ length: trips }, (_, i) => i + 1).map((round) => {
+          const legs = s.legs.filter((l) => l.round === round);
+          const collectLeg = legs.find((l) => l.stage === 'COLLECT_FROM_POINT');
+          const submitLeg = legs.find((l) => l.stage === 'SUBMIT_TO_LAB');
+          const tubes = s.labels.filter((l) => (l.round ?? 1) === round);
+          const claimed = tubes
+            .map((l) => l.claimedAt)
+            .filter((d): d is Date => d != null)
+            .sort((a, b) => a.getTime() - b.getTime())[0];
+          // Trip 1 is the first visit, so the sample's own record stands in
+          // where a leg is missing. A later trip with no collect leg yet (the
+          // rider claimed tubes, then lost the app) is dated by its tube claim.
+          const collectedOn =
+            collectLeg?.occurredAt ??
+            (round === 1 ? s.createdAt : (claimed ?? s.createdAt));
+          // MJK-minted codes carry no tube labels; their single trip's
+          // specimens are the sample's own list.
+          const kinds = tubes.length
+            ? tubes.map((l) => l.specimenKind)
+            : round === 1
+              ? s.specimenKinds
+              : [];
+          return {
+            qrCode: s.qrCode,
+            trip: round,
+            trips,
+            patientName: s.patientName,
+            nikshayId: s.nikshayId,
+            projectId: s.projectId,
+            city: s.city,
+            district: s.tbDistrict ?? s.district,
+            sex: s.sex,
+            ageYears: s.ageYears,
+            ageMonths: s.ageMonths,
+            patientType: s.patientType,
+            testFor: s.testFor,
+            specimenKinds: [...new Set(kinds.map(normaliseSpecimenKind))],
+            specimenOther: s.specimenOther,
+            /// This trip's own state: at the lab once its handover is recorded.
+            status: submitLeg ? 'AT_LAB' : 'COLLECTED',
+            collectedOn,
+            /// Null until this trip reaches the lab; the sheet leaves it blank.
+            submittedOn: submitLeg?.occurredAt ?? null,
+            /// Whoever ran this trip -- not always the first visit's rider.
+            courier:
+              collectLeg?.courier.name ??
+              tubes.find((l) => l.claimedBy)?.claimedBy?.name ??
+              (round === 1 ? (s.courier?.name ?? null) : null),
+            lab: s.irlLab?.name ?? null,
+            pickup: s.pickupName ?? s.collectionPoint?.name ?? null,
+            pickupKind: s.pickupKind,
+            /// Where the rider stood to collect on this trip. Only meaningful
+            /// for house pickups, which have no address on file — the sheet
+            /// turns these into a map link.
+            collectLatitude: collectLeg?.latitude ?? null,
+            collectLongitude: collectLeg?.longitude ?? null,
+          };
+        });
+      })
+      .filter((t) => !filtered || inRange(t.collectedOn))
+      .sort((a, b) => b.collectedOn.getTime() - a.collectedOn.getTime());
 
     // Sheet — demographics.
     const ageSex = SamplesService.AGE_BANDS.map((band) => {
@@ -721,7 +804,10 @@ export class SamplesService {
       { collected: number; submitted: number }
     >();
     for (const s of samples) {
-      const day = s.createdAt.toISOString().slice(0, 10);
+      // Indian day, so a 2 am collection is not filed under yesterday.
+      const day = new Date(s.createdAt.getTime() + 330 * 60_000)
+        .toISOString()
+        .slice(0, 10);
       const e = trendMap.get(day) ?? { collected: 0, submitted: 0 };
       e.collected += 1;
       if (isSubmitted(s)) e.submitted += 1;
@@ -1658,7 +1744,8 @@ export class SamplesService {
    * newest rider would erase who did the first trip.
    */
   private courierScope(actor: Actor): Prisma.SampleWhereInput[] {
-    if (actor.role === 'ADMIN') return [];
+    // VIEWER sees every sample; the controller lets it reach read routes only.
+    if (actor.role === 'ADMIN' || actor.role === 'VIEWER') return [];
     return [
       {
         OR: [
@@ -1679,7 +1766,7 @@ export class SamplesService {
     },
     actor: Actor,
   ) {
-    if (actor.role === 'ADMIN') return;
+    if (actor.role === 'ADMIN' || actor.role === 'VIEWER') return;
     if (sample.courierId === actor.id) return;
     if (sample.legs.some((l) => l.courierId === actor.id)) return;
     // Claiming the tube comes before recording the leg. A rider whose app died

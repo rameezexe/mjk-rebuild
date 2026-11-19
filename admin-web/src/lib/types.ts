@@ -1,10 +1,11 @@
-export type Role = "ADMIN" | "STAFF" | "COURIER" | "DEVELOPER";
+export type Role = "ADMIN" | "STAFF" | "COURIER" | "DEVELOPER" | "VIEWER";
 
 export const ROLE_LABEL: Record<Role, string> = {
   ADMIN: "Administrator",
   STAFF: "Field staff",
   COURIER: "Courier",
   DEVELOPER: "Developer",
+  VIEWER: "View only",
 };
 export interface CurrentUser {
   id: string;
@@ -88,8 +89,12 @@ export interface LabRow {
 }
 
 /** One patient/sample row on the patient sheet. */
+/** One collection trip. A patient visited twice has two rows. */
 export interface PatientRow {
   qrCode: string;
+  /** Which trip this row is, 1-based, out of `trips` for this patient. */
+  trip: number;
+  trips: number;
   patientName: string | null;
   nikshayId: string | null;
   projectId: string | null;
@@ -104,7 +109,7 @@ export interface PatientRow {
   specimenOther: string | null;
   status: string;
   collectedOn: string;
-  /** Null until the sample reaches the lab. */
+  /** Null until this trip reaches the lab. */
   submittedOn: string | null;
   courier: string | null;
   lab: string | null;

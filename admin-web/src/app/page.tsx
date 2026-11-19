@@ -19,7 +19,10 @@ function csvCell(value: Cell): string {
 }
 
 function downloadCsv(matrix: Cell[][], base: string, suffix: string) {
-  const csv = matrix.map((row) => row.map(csvCell).join(",")).join("\n");
+  // The BOM tells Excel the file is UTF-8; without it "—" and "–" open as
+  // "â€”". CRLF is what Excel itself writes.
+  const csv =
+    "\uFEFF" + matrix.map((row) => row.map(csvCell).join(",")).join("\r\n");
   const url = URL.createObjectURL(
     new Blob([csv], { type: "text/csv;charset=utf-8;" }),
   );
@@ -146,6 +149,7 @@ function patientsCsv(r: DashboardReport): Cell[][] {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const head = [
     "QR code",
+    "Trip",
     "Patient",
     "Nikshay ID",
     "Project ID",
@@ -175,6 +179,7 @@ function patientsCsv(r: DashboardReport): Cell[][] {
       .join("; ");
     return [
       p.qrCode,
+      `${p.trip} of ${p.trips}`,
       p.patientName ?? "",
       p.nikshayId ?? "",
       p.projectId ?? "",
@@ -515,8 +520,8 @@ function DashboardContent() {
 
           {/* --------------------------------------------- sheet: patients */}
           <Section
-            title={`Patient data (${data.patients.length})`}
-            subtitle="One row per sample. Use Export for the full detail."
+            title={`Patient data (${data.patients.length} trips)`}
+            subtitle="One row per collection trip — a patient visited twice has two rows. Use Export for the full detail."
             onExport={() => requestExport("patients", patientsCsv)}
           >
             <div className="max-h-[28rem] overflow-auto">
@@ -524,6 +529,7 @@ function DashboardContent() {
                 <thead className="sticky top-0 bg-surface-soft">
                   <tr className="border-b border-line text-xs text-ink-soft">
                     <th className="px-3 py-2 text-left font-semibold">QR</th>
+                    <th className="px-3 py-2 text-left font-semibold">Trip</th>
                     <th className="px-3 py-2 text-left font-semibold">Patient</th>
                     <th className="px-3 py-2 text-left font-semibold">City</th>
                     <th className="px-3 py-2 text-left font-semibold">District</th>
@@ -536,11 +542,12 @@ function DashboardContent() {
                 </thead>
                 <tbody>
                   {data.patients.length === 0 ? (
-                    <tr><td colSpan={9} className="px-3 py-6 text-center text-ink-soft">No samples in range.</td></tr>
+                    <tr><td colSpan={10} className="px-3 py-6 text-center text-ink-soft">No samples in range.</td></tr>
                   ) : (
                     data.patients.map((p) => (
-                      <tr key={p.qrCode} className="border-b border-line/50 last:border-0">
+                      <tr key={`${p.qrCode}#${p.trip}`} className="border-b border-line/50 last:border-0">
                         <td className="px-3 py-2 font-mono text-xs text-ink-soft">{p.qrCode}</td>
+                        <td className="px-3 py-2 text-ink-soft">{p.trip} of {p.trips}</td>
                         <td className="px-3 py-2 text-ink">{p.patientName ?? "—"}</td>
                         <td className="px-3 py-2 text-ink-soft">{p.city ?? "—"}</td>
                         <td className="px-3 py-2 text-ink-soft">{p.district ?? "—"}</td>
@@ -553,7 +560,7 @@ function DashboardContent() {
                             .join(", ") || "—"}
                         </td>
                         <td className="px-3 py-2 text-ink-soft">{statusLabel(p.status)}</td>
-                        <td className="px-3 py-2 text-ink-soft">{p.collectedOn.slice(0, 10)}</td>
+                        <td className="px-3 py-2 text-ink-soft">{istStamp(p.collectedOn).slice(0, 10)}</td>
                         <td className="px-3 py-2 text-ink-soft">{p.lab ?? "—"}</td>
                       </tr>
                     ))

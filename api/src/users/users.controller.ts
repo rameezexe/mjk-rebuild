@@ -28,7 +28,7 @@ class SetVerifiedDto {
 }
 
 class SetRoleDto {
-  @IsIn(['ADMIN', 'STAFF', 'COURIER'])
+  @IsIn(['ADMIN', 'STAFF', 'COURIER', 'VIEWER'])
   role: Role;
 }
 
