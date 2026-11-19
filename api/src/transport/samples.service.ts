@@ -1658,7 +1658,8 @@ export class SamplesService {
    * newest rider would erase who did the first trip.
    */
   private courierScope(actor: Actor): Prisma.SampleWhereInput[] {
-    if (actor.role === 'ADMIN') return [];
+    // VIEWER sees every sample; the controller lets it reach read routes only.
+    if (actor.role === 'ADMIN' || actor.role === 'VIEWER') return [];
     return [
       {
         OR: [
@@ -1679,7 +1680,7 @@ export class SamplesService {
     },
     actor: Actor,
   ) {
-    if (actor.role === 'ADMIN') return;
+    if (actor.role === 'ADMIN' || actor.role === 'VIEWER') return;
     if (sample.courierId === actor.id) return;
     if (sample.legs.some((l) => l.courierId === actor.id)) return;
     // Claiming the tube comes before recording the leg. A rider whose app died

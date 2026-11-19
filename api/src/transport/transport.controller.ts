@@ -51,6 +51,8 @@ export class TransportController {
 
   /* ------------------------------------------------------------- samples */
 
+  // VIEWER: read-only partner account; reads only, never a write route.
+  @Roles('ADMIN', 'STAFF', 'COURIER', 'VIEWER')
   @Get('samples')
   list(@Query() query: SampleQueryDto, @Req() req: AuthedRequest) {
     return this.samples.list(query, req.user);
@@ -115,7 +117,7 @@ export class TransportController {
 
   /** One row per city: collected, submitted, and specimen-wise counts. */
   @Get('dashboard')
-  @Roles('ADMIN')
+  @Roles('ADMIN', 'VIEWER')
   dashboard(@Query('from') from?: string, @Query('to') to?: string) {
     return this.samples.dashboardReport(from, to);
   }
@@ -140,11 +142,15 @@ export class TransportController {
     return this.samples.nearbyPickup(latitude, longitude);
   }
 
+  // VIEWER: read-only partner account; reads only, never a write route.
+  @Roles('ADMIN', 'STAFF', 'COURIER', 'VIEWER')
   @Get('samples/by-qr/:qrCode')
   byQr(@Param('qrCode') qrCode: string, @Req() req: AuthedRequest) {
     return this.samples.findByQr(qrCode, req.user);
   }
 
+  // VIEWER: read-only partner account; reads only, never a write route.
+  @Roles('ADMIN', 'STAFF', 'COURIER', 'VIEWER')
   @Get('samples/:id')
   findOne(@Param('id', EntityIdPipe) id: string, @Req() req: AuthedRequest) {
     return this.samples.findOne(id, req.user);
@@ -209,6 +215,8 @@ export class TransportController {
     return this.samples.attachPhoto(id, slot, stage, file, req.user);
   }
 
+  // VIEWER: read-only partner account; reads only, never a write route.
+  @Roles('ADMIN', 'STAFF', 'COURIER', 'VIEWER')
   @Get('photo-url')
   photoUrl(@Query('key') key: string, @Req() req: AuthedRequest) {
     return this.samples.photoUrl(key, req.user);

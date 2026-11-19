@@ -13,6 +13,7 @@ enum Role {
   STAFF
   COURIER // sample-transport driver; uses the MJK Transport app
   DEVELOPER // handover/ops account: the Dev Team console, gated by a second login
+  VIEWER // read-only partner account (Share India): dashboard, export, sample records; no writes
 }
 
 model User {

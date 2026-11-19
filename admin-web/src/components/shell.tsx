@@ -12,6 +12,8 @@ interface NavItem {
   label: string;
   icon: ReactNode;
   adminOnly?: boolean;
+  /** Shown to the read-only VIEWER role (Share India). */
+  viewer?: boolean;
 }
 
 const icon = (d: string) => (
@@ -27,9 +29,9 @@ const icon = (d: string) => (
 );
 
 const NAV: NavItem[] = [
-  { href: "/", label: "Dashboard", icon: icon("M3 12h7V3H3v9Zm11 9h7v-9h-7v9ZM3 21h7v-6H3v6Zm11-12h7V3h-7v6Z") },
+  { href: "/", label: "Dashboard", viewer: true, icon: icon("M3 12h7V3H3v9Zm11 9h7v-9h-7v9ZM3 21h7v-6H3v6Zm11-12h7V3h-7v6Z") },
   { href: "/facilities", label: "Facilities", icon: icon("M3 21h18M5 21V7l7-4 7 4v14M10 21v-5h4v5") },
-  { href: "/transport", label: "Status of Sample Collected", icon: icon("M3 17h2m14 0h2M5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm10 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM3 17V7a1 1 0 0 1 1-1h9v11M13 9h4l3 4v4"), adminOnly: true },
+  { href: "/transport", label: "Status of Sample Collected", icon: icon("M3 17h2m14 0h2M5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm10 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM3 17V7a1 1 0 0 1 1-1h9v11M13 9h4l3 4v4"), adminOnly: true, viewer: true },
   { href: "/transport/labels", label: "QR Labels", icon: icon("M4 5h16v6H4zM4 13h16v6H4zM7 8h1M7 16h1M11 8h6M11 16h6"), adminOnly: true },
   { href: "/users", label: "Users", icon: icon("M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM22 20v-2a4 4 0 0 0-3-3.9"), adminOnly: true },
   { href: "/regions", label: "Cities & districts", icon: icon("M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11Zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"), adminOnly: true },
@@ -76,14 +78,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  // VIEWER (read-only partner account) may open only the pages flagged
+  // `viewer` in NAV -- exact paths, so /transport/labels stays out of reach.
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const viewerBlocked =
+    user?.role === "VIEWER" &&
+    !NAV.some((item) => item.viewer && item.href === path);
+
   useEffect(() => {
     if (loading) return;
     if (!user) {
       router.replace("/login");
     } else if (user.role === "COURIER" && pathname !== "/facilities") {
       router.replace("/facilities");
+    } else if (viewerBlocked) {
+      router.replace("/");
     }
-  }, [loading, user, pathname, router]);
+  }, [loading, user, pathname, router, viewerBlocked]);
 
   useEffect(() => {
     setCollapsed(window.localStorage.getItem("mjk.nav") === "collapsed");
@@ -92,7 +103,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Close the mobile drawer whenever navigation happens.
   useEffect(() => setMobileOpen(false), [pathname]);
 
-  if (loading || !user) {
+  // Hold the spinner while a blocked viewer is redirected, so the page behind
+  // never mounts and never fires requests the API would refuse anyway.
+  if (loading || !user || viewerBlocked) {
     return (
       <div className="flex min-h-dvh items-center justify-center">
         <Spinner className="size-6 text-accent" />
@@ -103,8 +116,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Couriers work in the Transport app; everything else in this panel is either
   // admin-only or patient data the API now refuses them, so show only what works.
   const isCourier = user?.role === "COURIER";
+  const isViewer = user?.role === "VIEWER";
   const items = NAV.filter((item) =>
-    isCourier ? item.href === "/facilities" : isAdmin || !item.adminOnly,
+    isViewer
+      ? item.viewer
+      : isCourier
+        ? item.href === "/facilities"
+        : isAdmin || !item.adminOnly,
   );
   const initials = (name ?? user.email)
     .split(" ")
