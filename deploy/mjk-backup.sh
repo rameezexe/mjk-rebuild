@@ -3,7 +3,9 @@
 # Nightly database backup. Install at /usr/local/bin/mjk-backup.sh and run from
 # root's crontab:
 #
-#   15 2 * * * /usr/local/bin/mjk-backup.sh >> /var/log/mjk-backup.log 2>&1
+#   45 20 * * * /usr/local/bin/mjk-backup.sh >> /var/log/mjk-backup.log 2>&1
+#
+# The box clock is UTC, so 45 20 is 02:15 IST -- what is installed (OPS-2).
 #
 # Mirrors the pre-deploy backup in deploy.sh (same database, same bucket) but
 # writes under backups/nightly/ so the two retention policies stay independent:
