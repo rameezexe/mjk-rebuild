@@ -32,7 +32,10 @@ RSH="ssh ${SSH_OPTS[*]}"
 
 # ----------------------------------------------------------------------------
 echo "==> [1/6] Building API + admin panel (laptop)"
-pushd api >/dev/null; npm ci; npm run build; popd >/dev/null
+# Regenerate the Prisma client before building. api/generated/ is gitignored and
+# shipped as-is below, so without this it is whatever was last generated on this
+# laptop -- after a Prisma upgrade, a client that no longer matches the runtime.
+pushd api >/dev/null; npm ci; npx prisma generate; npm run build; popd >/dev/null
 pushd admin-web >/dev/null; npm ci; NEXT_PUBLIC_API_BASE="https://$HOST/api" npx next build; popd >/dev/null
 
 # ----------------------------------------------------------------------------
