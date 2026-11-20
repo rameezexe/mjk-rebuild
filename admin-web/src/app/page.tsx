@@ -149,6 +149,8 @@ function patientsCsv(r: DashboardReport): Cell[][] {
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const head = [
     "QR code",
+    "Tube",
+    "Specimen",
     "Trip",
     "Patient",
     "Nikshay ID",
@@ -160,7 +162,6 @@ function patientsCsv(r: DashboardReport): Cell[][] {
     "Type",
     // No "Test for": the NGO does not fill it in, so every cell was empty.
     // The field still feeds the dashboard's Test for breakdown.
-    "Specimens",
     "Status",
     "Collected on",
     "Submitted to IRL date & time",
@@ -170,15 +171,14 @@ function patientsCsv(r: DashboardReport): Cell[][] {
     "All the documents",
   ];
   const body = r.patients.map((p) => {
-    const specs = p.specimenKinds
-      .map((k) =>
-        k === "OTHER" && p.specimenOther
-          ? `Other (${p.specimenOther})`
-          : (specLabel.get(k) ?? k),
-      )
-      .join("; ");
+    const spec =
+      p.specimen === "OTHER" && p.specimenOther
+        ? `Other (${p.specimenOther})`
+        : (specLabel.get(p.specimen) ?? p.specimen);
     return [
       p.qrCode,
+      p.tube ?? "",
+      spec,
       `${p.trip} of ${p.trips}`,
       p.patientName ?? "",
       p.nikshayId ?? "",
@@ -188,7 +188,6 @@ function patientsCsv(r: DashboardReport): Cell[][] {
       p.sex ?? "",
       ageLabel(p.ageYears, p.ageMonths),
       p.patientType ?? "",
-      specs,
       statusLabel(p.status),
       istStamp(p.collectedOn),
       istStamp(p.submittedOn),
@@ -520,8 +519,8 @@ function DashboardContent() {
 
           {/* --------------------------------------------- sheet: patients */}
           <Section
-            title={`Patient data (${data.patients.length} trips)`}
-            subtitle="One row per collection trip — a patient visited twice has two rows. Use Export for the full detail."
+            title={`Patient data (${data.patients.length} tubes)`}
+            subtitle="One row per scanned tube — a patient with 6 tubes scanned has 6 rows. Use Export for the full detail."
             onExport={() => requestExport("patients", patientsCsv)}
           >
             <div className="max-h-[28rem] overflow-auto">
@@ -534,7 +533,8 @@ function DashboardContent() {
                     <th className="px-3 py-2 text-left font-semibold">City</th>
                     <th className="px-3 py-2 text-left font-semibold">District</th>
                     <th className="px-3 py-2 text-left font-semibold">Age/Sex</th>
-                    <th className="px-3 py-2 text-left font-semibold">Specimens</th>
+                    <th className="px-3 py-2 text-left font-semibold">Tube</th>
+                    <th className="px-3 py-2 text-left font-semibold">Specimen</th>
                     <th className="px-3 py-2 text-left font-semibold">Status</th>
                     <th className="px-3 py-2 text-left font-semibold">Collected</th>
                     <th className="px-3 py-2 text-left font-semibold">Lab</th>
@@ -542,10 +542,10 @@ function DashboardContent() {
                 </thead>
                 <tbody>
                   {data.patients.length === 0 ? (
-                    <tr><td colSpan={10} className="px-3 py-6 text-center text-ink-soft">No samples in range.</td></tr>
+                    <tr><td colSpan={11} className="px-3 py-6 text-center text-ink-soft">No samples in range.</td></tr>
                   ) : (
                     data.patients.map((p) => (
-                      <tr key={`${p.qrCode}#${p.trip}`} className="border-b border-line/50 last:border-0">
+                      <tr key={`${p.qrCode}#${p.trip}#${p.tube ?? p.specimen}`} className="border-b border-line/50 last:border-0">
                         <td className="px-3 py-2 font-mono text-xs text-ink-soft">{p.qrCode}</td>
                         <td className="px-3 py-2 text-ink-soft">{p.trip} of {p.trips}</td>
                         <td className="px-3 py-2 text-ink">{p.patientName ?? "—"}</td>
@@ -554,10 +554,9 @@ function DashboardContent() {
                         <td className="px-3 py-2 text-ink-soft">
                           {[ageLabel(p.ageYears, p.ageMonths), p.sex].filter(Boolean).join(" · ") || "—"}
                         </td>
+                        <td className="px-3 py-2 font-mono text-xs text-ink-soft">{p.tube ?? "—"}</td>
                         <td className="px-3 py-2 text-ink-soft">
-                          {p.specimenKinds
-                            .map((k) => specimens.find((s) => s.key === k)?.label ?? k)
-                            .join(", ") || "—"}
+                          {specimens.find((s) => s.key === p.specimen)?.label ?? p.specimen}
                         </td>
                         <td className="px-3 py-2 text-ink-soft">{statusLabel(p.status)}</td>
                         <td className="px-3 py-2 text-ink-soft">{istStamp(p.collectedOn).slice(0, 10)}</td>
