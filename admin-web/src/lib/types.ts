@@ -88,8 +88,10 @@ export interface LabRow {
   submitted: number;
 }
 
-/** One patient/sample row on the patient sheet. */
-/** One collection trip. A patient visited twice has two rows. */
+/**
+ * One scanned tube. A patient with 6 of 9 tubes scanned has 6 rows; each row
+ * carries the times and rider of the trip that collected that tube.
+ */
 export interface PatientRow {
   qrCode: string;
   /** Which trip this row is, 1-based, out of `trips` for this patient. */
@@ -105,7 +107,10 @@ export interface PatientRow {
   ageMonths: number | null;
   patientType: string | null;
   testFor: string | null;
-  specimenKinds: string[];
+  /** The scanned tube code; null for an old MJK-coded sample with no tubes. */
+  tube: string | null;
+  /** This tube's specimen key, e.g. SWAB_1. */
+  specimen: string;
   specimenOther: string | null;
   status: string;
   collectedOn: string;

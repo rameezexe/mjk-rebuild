@@ -613,6 +613,7 @@ export class SamplesService {
           // the union across every trip and cannot tell them apart.
           labels: {
             select: {
+              code: true,
               specimenKind: true,
               round: true,
               claimedAt: true,
@@ -702,7 +703,13 @@ export class SamplesService {
       };
     });
 
-    // Sheet — trip-level list: one row per collection trip, newest first.
+    // Sheet — tube-level list: one row per scanned tube, newest trip first.
+    // A patient with 6 of 9 tubes scanned has 6 rows. Each row carries its
+    // trip's times and rider, worked out per trip below and then fanned out.
+    const specimenOrder = (k: string) => {
+      const i = specimens.findIndex((c) => c.key === k);
+      return i < 0 ? specimens.length : i;
+    };
     const patients = allSamples
       .flatMap((s) => {
         const trips = Math.max(
@@ -725,14 +732,19 @@ export class SamplesService {
           const collectedOn =
             collectLeg?.occurredAt ??
             (round === 1 ? s.createdAt : (claimed ?? s.createdAt));
-          // MJK-minted codes carry no tube labels; their single trip's
-          // specimens are the sample's own list.
-          const kinds = tubes.length
-            ? tubes.map((l) => l.specimenKind)
+          // MJK-minted codes carry no tube labels; their single trip has one
+          // row per specimen the sample recorded, with no tube code.
+          const rows: { tube: string | null; specimen: string }[] = tubes.length
+            ? tubes.map((l) => ({
+                tube: l.code,
+                specimen: normaliseSpecimenKind(l.specimenKind),
+              }))
             : round === 1
-              ? s.specimenKinds
+              ? [...new Set(s.specimenKinds.map(normaliseSpecimenKind))].map(
+                  (k) => ({ tube: null, specimen: k }),
+                )
               : [];
-          return {
+          const trip = {
             qrCode: s.qrCode,
             trip: round,
             trips,
@@ -746,7 +758,6 @@ export class SamplesService {
             ageMonths: s.ageMonths,
             patientType: s.patientType,
             testFor: s.testFor,
-            specimenKinds: [...new Set(kinds.map(normaliseSpecimenKind))],
             specimenOther: s.specimenOther,
             /// This trip's own state: at the lab once its handover is recorded.
             status: submitLeg ? 'AT_LAB' : 'COLLECTED',
@@ -767,10 +778,24 @@ export class SamplesService {
             collectLatitude: collectLeg?.latitude ?? null,
             collectLongitude: collectLeg?.longitude ?? null,
           };
+          return rows
+            .sort(
+              (a, b) =>
+                specimenOrder(a.specimen) - specimenOrder(b.specimen) ||
+                (a.tube ?? '').localeCompare(b.tube ?? ''),
+            )
+            .map((r) => ({ ...trip, ...r }));
         });
       })
+      .flat()
+      // A tube is in range when the trip that collected it is.
       .filter((t) => !filtered || inRange(t.collectedOn))
-      .sort((a, b) => b.collectedOn.getTime() - a.collectedOn.getTime());
+      // Newest trip first; a trip's tubes stay together, in specimen order.
+      .sort(
+        (a, b) =>
+          b.collectedOn.getTime() - a.collectedOn.getTime() ||
+          a.qrCode.localeCompare(b.qrCode),
+      );
 
     // Sheet — demographics.
     const ageSex = SamplesService.AGE_BANDS.map((band) => {
