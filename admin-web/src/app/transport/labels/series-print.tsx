@@ -294,7 +294,9 @@ interface Sticker {
 /** One patient's row on the sheet. */
 interface PatientRow {
   participant: string;
-  used: boolean;
+  /** Codes of this patient's tubes already collected. Per tube, not per
+   *  serial: a patient who gave both swabs still has seven tubes to give. */
+  taken: Set<string>;
   tubes: Sticker[];
 }
 
@@ -382,7 +384,7 @@ export function SeriesPrint() {
     setSheets(null);
     const rows: PatientRow[] = selection.map((s) => ({
       participant: participantId(s.serial),
-      used: s.used,
+      taken: new Set(s.takenCodes ?? []),
       tubes: [],
     }));
     const jobs = selection.flatMap((s, row) =>
@@ -579,7 +581,7 @@ export function SeriesPrint() {
                         <CodeLine code={t.code} />
                         {/* Screen only: a reprinted sticker must not carry
                             "used" onto the tube it is stuck to. */}
-                        {row.used && (
+                        {row.taken.has(t.code) && (
                           <p className="mt-0.5 text-[10px] font-medium text-red-600 print:hidden">
                             already used
                           </p>
