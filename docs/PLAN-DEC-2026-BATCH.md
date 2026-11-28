@@ -187,9 +187,13 @@ no upload ever reached the server. Offer "Take photo" / "Choose from gallery"
 for annexure pages (and consider the referral form). Fixed by hand on 28 Nov:
 the owner uploaded it as admin; trip 2 went from 7 to 8 pages.
 
-**Ask the NGO:** that form's sticker is SWAB 3 ("Tongue swab No-3"), but trip 2
-claimed TS4 and TS3 was never scanned. Wrong tube scanned, or stickers swapped?
-Nothing changed in the data.
+**Resolved 28 Nov:** that form's sticker is SWAB 3 ("Tongue swab No-3"), but
+trip 2 had only TS4 claimed. The owner confirmed the lab received both Swab 3
+and Swab 4, so TS3 was claimed on trip 2 by hand (SQL transaction, backup
+first, audit-log entry) and the "Other: Swab" workaround was cleared. Likely, not
+confirmed: the TS3 tube was never scanned, and once a trip is at the lab the
+app cannot add a tube to it (`addTubes` refuses), so "Other: Swab" was the only
+way left to record it. Worth asking the courier.
 
 **A5. Home dashboard number** (D9) and **logo white patch** (D10).
 
