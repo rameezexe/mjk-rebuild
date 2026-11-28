@@ -15,6 +15,28 @@ The work splits into two releases that ship separately:
 Do **W first**, as the owner asked. Every item needs the owner's approval before
 any code changes (AGENTS.md).
 
+## Status (updated 2026-11-28, evening)
+
+**Part W is live** (PRs #23 and #24, deployed by the owner from `main` on
+2026-11-28; smoke test passed; no migrations). Shipped: W1–W7, plus
+owner rulings made while building it:
+
+- D1/D2 settled as recommended. D3: Collected = trips; trip 1 is the
+  "First visit", trips 2+ are "Follow up N" (dashboard and export only).
+- D4: Demographics drop **Other and Unknown entirely** (owner), not "show if > 0".
+- The NGO's long tagline and note stay in the dashboard header: they asked for it.
+- Charts: city bars split new participants / follow ups; specimen bars show
+  counts; daily trend is bars. Transport status filter: Collected / Completed only.
+- Collection → lab time leaves out gaps below zero or over a week, and says how many.
+
+**Moved:** W8 (Project ID data fix) now ships **with the app batch**, next to A4.
+**Moved:** W9 logo is an app change: now A7 (PNG supplied).
+
+**Still open for Part A** (ask before starting): D5 "Referred From" label or new
+field; D6 box temperature required or not; D7 Project ID locked (recommended) or
+editable; D8 "In my bag" wording; D9 home-screen number (where, total or today);
+D11 meaning of "Concent" / "Annexures".
+
 ---
 
 ## Decisions needed before starting
@@ -156,6 +178,32 @@ Check for translated copies (Tamil guide) too.
 **A4. Project ID auto-fill** (D7) from the scanned serial in
 `sample_form_screen.dart` (`_projectId`, ~line 102/1003). The server should also
 set or validate it, so old APKs can't keep typing it wrong.
+
+**A6. Annexure from the gallery.** The app only takes a new camera photo
+(`core/photos.dart:96`, `ImageSource.camera`), so a page that exists only as a
+picture (sent on WhatsApp after the paper form left with the sample) cannot be
+attached. That is why 0002-ETBIC-MUM's trip-2 page was missing (28 Nov 2026):
+no upload ever reached the server. Offer "Take photo" / "Choose from gallery"
+for annexure pages (and consider the referral form). Fixed by hand on 28 Nov:
+the owner uploaded it as admin; trip 2 went from 7 to 8 pages.
+
+**Resolved 28 Nov:** that form's sticker is SWAB 3 ("Tongue swab No-3"), but
+trip 2 had only TS4 claimed. The owner confirmed the lab received both Swab 3
+and Swab 4, so TS3 was claimed on trip 2 by hand (SQL transaction, backup
+first, audit-log entry) and the "Other: Swab" workaround was cleared. Likely, not
+confirmed: the TS3 tube was never scanned, and once a trip is at the lab the
+app cannot add a tube to it (`addTubes` refuses), so "Other: Swab" was the only
+way left to record it. Worth asking the courier.
+
+**A7 (was W9). Logo white patch** — the patch is in the app, not the admin
+(the admin header has no logo image). `assets/images/logo.png` is really a
+296×216 JPEG with a baked-in white background, and `widgets/common.dart:22`
+puts it on a white tile on purpose. Owner supplied a real transparent PNG on
+28 Nov: `~/Documents/logo_original_colors_transparent.png` (1536×1121 RGBA,
+corners alpha 0, letters opaque; checked). Swap it in (scale down to ~600 px
+wide to keep the APK small; keep the `logo.png` name or update `pubspec.yaml`
+and `common.dart`) and drop the white tile, then check it on the dark and light
+headers.
 
 **A5. Home dashboard number** (D9) and **logo white patch** (D10).
 
