@@ -100,11 +100,15 @@ function labCsv(r: DashboardReport): Cell[][] {
   return [head, ...body];
 }
 
+const anyOtherSex = (d: DashboardReport["demographics"]) =>
+  d.ageSex.some((a) => a.other > 0);
+
 function demographicsCsv(r: DashboardReport): Cell[][] {
   const d = r.demographics;
   return [
-    ["Age band", "Male", "Female", "Other"],
-    ...d.ageSex.map((a) => [a.band, a.male, a.female, a.other]),
+    // "Other" only when someone is recorded as it, so no real data is hidden.
+    ["Age band", "Male", "Female", ...(anyOtherSex(d) ? ["Other"] : [])],
+    ...d.ageSex.map((a) => [a.band, a.male, a.female, ...(anyOtherSex(d) ? [a.other] : [])]),
     [],
     ["Patient type", "Count"],
     ["Public", d.patientType.PUBLIC],
@@ -124,6 +128,11 @@ function ageLabel(y: number | null, m: number | null): string {
   if (m != null && m > 0) parts.push(`${m}m`);
   if (parts.length === 0 && (y === 0 || m === 0)) return "0m";
   return parts.join(" ");
+}
+
+/** Trip 1 is the first visit; every later trip is a follow up. */
+function visitLabel(trip: number): string {
+  return trip === 1 ? "First visit" : `Follow up ${trip - 1}`;
 }
 
 function statusLabel(s: string): string {
@@ -154,11 +163,12 @@ function patientsCsv(r: DashboardReport): Cell[][] {
   // Same host the admin is already signed in to, so the link works in dev too.
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const head = [
+    "Sr No",
     "QR code",
-    "Tube",
+    "Sample code",
     "Specimen",
-    "Trip",
-    "Patient",
+    "Visit",
+    "Participant name",
     "Nikshay ID",
     "Project ID",
     "City",
@@ -171,21 +181,22 @@ function patientsCsv(r: DashboardReport): Cell[][] {
     "Status",
     "Collected on",
     "Submitted to IRL date & time",
-    "Courier",
+    "MJK Staff",
     "IRL lab",
     "Pickup",
     "All the documents",
   ];
-  const body = r.patients.map((p) => {
+  const body = r.patients.map((p, i) => {
     const spec =
       p.specimen === "OTHER" && p.specimenOther
         ? `Other (${p.specimenOther})`
         : (specLabel.get(p.specimen) ?? p.specimen);
     return [
+      i + 1,
       p.qrCode,
       p.tube ?? "",
       spec,
-      `${p.trip} of ${p.trips}`,
+      visitLabel(p.trip),
       p.patientName ?? "",
       p.nikshayId ?? "",
       p.projectId ?? "",
@@ -303,8 +314,8 @@ function DashboardContent() {
   return (
     <>
       <PageHeader
-        title="Dashboard"
-        description="Samples by city, district, lab and patient — with charts. Collected counts trips: a patient's first visit plus each follow up. Specimen columns count tubes, so they don't sum to Collected."
+        title="Sample and Specimen Analytical Dashboard"
+        description="Sample collection data has been analysed across four dimensions — City, District, Lab and Patient — with charts for each. Collected counts every visit: a participant's first visit plus each follow up. Note: one person can give multiple samples with different specimens, hence specimen columns overlap and do not sum to Total Collected."
       />
 
       {error && <ErrorNote message={error} />}
@@ -339,11 +350,11 @@ function DashboardContent() {
           {/* ---------------------------------------------------- charts */}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card className="p-4">
-              <h2 className="mb-3 font-medium text-ink">Samples by city</h2>
+              <h2 className="mb-3 font-medium text-ink">Number of participants and follow ups</h2>
               <CityBar rows={data.cityRows} />
             </Card>
             <Card className="p-4">
-              <h2 className="mb-3 font-medium text-ink">Specimen mix by city</h2>
+              <h2 className="mb-3 font-medium text-ink">Specimen count citywise</h2>
               <SpecimenStacked rows={data.cityRows} specimens={specimens} />
             </Card>
             <Card className="p-4 lg:col-span-2">
@@ -495,7 +506,9 @@ function DashboardContent() {
                       <th className="py-1.5 text-left font-medium">Age band</th>
                       <th className="py-1.5 text-right font-medium">Male</th>
                       <th className="py-1.5 text-right font-medium">Female</th>
-                      <th className="py-1.5 text-right font-medium">Other</th>
+                      {anyOtherSex(data.demographics) && (
+                        <th className="py-1.5 text-right font-medium">Other</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -507,7 +520,9 @@ function DashboardContent() {
                           <td className="py-1.5 text-left text-ink">{a.band}</td>
                           <td className="py-1.5 text-right tabular-nums text-ink">{a.male}</td>
                           <td className="py-1.5 text-right tabular-nums text-ink">{a.female}</td>
-                          <td className="py-1.5 text-right tabular-nums text-ink">{a.other}</td>
+                          {anyOtherSex(data.demographics) && (
+                            <td className="py-1.5 text-right tabular-nums text-ink">{a.other}</td>
+                          )}
                         </tr>
                       ))
                     )}
@@ -537,21 +552,21 @@ function DashboardContent() {
 
           {/* --------------------------------------------- sheet: patients */}
           <Section
-            title={`Patient data (${data.patients.length} tubes)`}
-            subtitle="One row per scanned tube — a patient with 6 tubes scanned has 6 rows. Use Export for the full detail."
+            title={`Patientwise data (${data.patients.length} samples)`}
+            subtitle="Note: data is shown as one row per scanned sample. A patient with 6 samples scanned will appear in 6 rows. Please use Export for the full detail."
             onExport={() => requestExport("patients", patientsCsv)}
           >
             <div className="max-h-[28rem] overflow-auto">
               <table className="w-full border-collapse text-sm">
                 <thead className="sticky top-0 bg-surface-soft">
                   <tr className="border-b border-line text-xs text-ink-soft">
-                    <th className="px-3 py-2 text-left font-semibold">QR</th>
-                    <th className="px-3 py-2 text-left font-semibold">Trip</th>
-                    <th className="px-3 py-2 text-left font-semibold">Patient</th>
+                    <th className="px-3 py-2 text-left font-semibold">Sample QR Code</th>
+                    <th className="px-3 py-2 text-left font-semibold">Visit</th>
+                    <th className="px-3 py-2 text-left font-semibold">Participant name</th>
                     <th className="px-3 py-2 text-left font-semibold">City</th>
                     <th className="px-3 py-2 text-left font-semibold">District</th>
                     <th className="px-3 py-2 text-left font-semibold">Age/Sex</th>
-                    <th className="px-3 py-2 text-left font-semibold">Tube</th>
+                    <th className="px-3 py-2 text-left font-semibold">Sample code</th>
                     <th className="px-3 py-2 text-left font-semibold">Specimen</th>
                     <th className="px-3 py-2 text-left font-semibold">Status</th>
                     <th className="px-3 py-2 text-left font-semibold">Collected</th>
@@ -565,7 +580,7 @@ function DashboardContent() {
                     data.patients.map((p) => (
                       <tr key={`${p.qrCode}#${p.trip}#${p.tube ?? p.specimen}`} className="border-b border-line/50 last:border-0">
                         <td className="px-3 py-2 font-mono text-xs text-ink-soft">{p.qrCode}</td>
-                        <td className="px-3 py-2 text-ink-soft">{p.trip} of {p.trips}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-ink-soft">{visitLabel(p.trip)}</td>
                         <td className="px-3 py-2 text-ink">{p.patientName ?? "—"}</td>
                         <td className="px-3 py-2 text-ink-soft">{p.city ?? "—"}</td>
                         <td className="px-3 py-2 text-ink-soft">{p.district ?? "—"}</td>

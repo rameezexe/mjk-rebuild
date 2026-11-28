@@ -232,7 +232,7 @@ function TransportContent() {
       <PageHeader
         title="Sample transport"
         description={
-          data ? `${data.total.toLocaleString()} runs` : "Courier sample runs"
+          data ? `${data.total.toLocaleString()} runs` : "MJK Staff sample runs"
         }
       />
 
@@ -272,7 +272,7 @@ function TransportContent() {
           <EmptyState
             icon="🧪"
             title="No sample runs yet"
-            hint="Runs appear here as couriers scan and move samples."
+            hint="Runs appear here as MJK Staff scan and move samples."
           />
         ) : (
           <ul className="divide-y divide-line">
@@ -379,7 +379,7 @@ function TransportContent() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-ink-faint">Courier</dt>
+                  <dt className="text-xs text-ink-faint">MJK Staff</dt>
                   <dd className="text-ink">{selected.courier?.name ?? "—"}</dd>
                 </div>
                 <div>

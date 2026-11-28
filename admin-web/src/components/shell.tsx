@@ -31,7 +31,7 @@ const icon = (d: string) => (
 const NAV: NavItem[] = [
   { href: "/", label: "Dashboard", viewer: true, icon: icon("M3 12h7V3H3v9Zm11 9h7v-9h-7v9ZM3 21h7v-6H3v6Zm11-12h7V3h-7v6Z") },
   { href: "/facilities", label: "Facilities", icon: icon("M3 21h18M5 21V7l7-4 7 4v14M10 21v-5h4v5") },
-  { href: "/transport", label: "Status of Sample Collected", icon: icon("M3 17h2m14 0h2M5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm10 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM3 17V7a1 1 0 0 1 1-1h9v11M13 9h4l3 4v4"), adminOnly: true, viewer: true },
+  { href: "/transport", label: "Status of samples collected and submitted", icon: icon("M3 17h2m14 0h2M5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm10 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0ZM3 17V7a1 1 0 0 1 1-1h9v11M13 9h4l3 4v4"), adminOnly: true, viewer: true },
   { href: "/transport/labels", label: "QR Labels", icon: icon("M4 5h16v6H4zM4 13h16v6H4zM7 8h1M7 16h1M11 8h6M11 16h6"), adminOnly: true },
   { href: "/users", label: "Users", icon: icon("M17 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM22 20v-2a4 4 0 0 0-3-3.9"), adminOnly: true },
   { href: "/regions", label: "Cities & districts", icon: icon("M12 21s7-6.3 7-11a7 7 0 1 0-14 0c0 4.7 7 11 7 11Zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"), adminOnly: true },
