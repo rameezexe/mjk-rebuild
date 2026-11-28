@@ -100,25 +100,24 @@ function labCsv(r: DashboardReport): Cell[][] {
   return [head, ...body];
 }
 
-const anyOtherSex = (d: DashboardReport["demographics"]) =>
-  d.ageSex.some((a) => a.other > 0);
+/** Age bands with anyone male or female in them; "Other" is not shown. */
+const ageRows = (d: DashboardReport["demographics"]) =>
+  d.ageSex.filter((a) => a.male || a.female);
 
 function demographicsCsv(r: DashboardReport): Cell[][] {
   const d = r.demographics;
   return [
-    // "Other" only when someone is recorded as it, so no real data is hidden.
-    ["Age band", "Male", "Female", ...(anyOtherSex(d) ? ["Other"] : [])],
-    ...d.ageSex.map((a) => [a.band, a.male, a.female, ...(anyOtherSex(d) ? [a.other] : [])]),
+    // No "Other" or "Unknown" rows: the NGO asked for them off the sheet.
+    ["Age band", "Male", "Female"],
+    ...ageRows(d).map((a) => [a.band, a.male, a.female]),
     [],
     ["Patient type", "Count"],
     ["Public", d.patientType.PUBLIC],
     ["Private", d.patientType.PRIVATE],
-    ["Unknown", d.patientType.unknown],
     [],
     ["Test for", "Count"],
     ["Diagnosis", d.testFor.DIAGNOSIS],
     ["Treatment", d.testFor.TREATMENT],
-    ["Unknown", d.testFor.unknown],
   ];
 }
 
@@ -624,23 +623,17 @@ function DashboardContent() {
                       <th className="py-1.5 text-left font-medium">Age band</th>
                       <th className="py-1.5 text-right font-medium">Male</th>
                       <th className="py-1.5 text-right font-medium">Female</th>
-                      {anyOtherSex(data.demographics) && (
-                        <th className="py-1.5 text-right font-medium">Other</th>
-                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {data.demographics.ageSex.length === 0 ? (
-                      <tr><td colSpan={4} className="py-3 text-center text-ink-soft">No data.</td></tr>
+                    {ageRows(data.demographics).length === 0 ? (
+                      <tr><td colSpan={3} className="py-3 text-center text-ink-soft">No data.</td></tr>
                     ) : (
-                      data.demographics.ageSex.map((a) => (
+                      ageRows(data.demographics).map((a) => (
                         <tr key={a.band} className="border-b border-line/50 last:border-0">
                           <td className="py-1.5 text-left text-ink">{a.band}</td>
                           <td className="py-1.5 text-right tabular-nums text-ink">{a.male}</td>
                           <td className="py-1.5 text-right tabular-nums text-ink">{a.female}</td>
-                          {anyOtherSex(data.demographics) && (
-                            <td className="py-1.5 text-right tabular-nums text-ink">{a.other}</td>
-                          )}
                         </tr>
                       ))
                     )}
@@ -653,7 +646,6 @@ function DashboardContent() {
                   <div className="flex gap-4 text-sm text-ink">
                     <span>Public <b className="tabular-nums">{data.demographics.patientType.PUBLIC}</b></span>
                     <span>Private <b className="tabular-nums">{data.demographics.patientType.PRIVATE}</b></span>
-                    <span className="text-ink-soft">Unknown <b className="tabular-nums">{data.demographics.patientType.unknown}</b></span>
                   </div>
                 </div>
                 <div>
@@ -661,7 +653,6 @@ function DashboardContent() {
                   <div className="flex gap-4 text-sm text-ink">
                     <span>Diagnosis <b className="tabular-nums">{data.demographics.testFor.DIAGNOSIS}</b></span>
                     <span>Treatment <b className="tabular-nums">{data.demographics.testFor.TREATMENT}</b></span>
-                    <span className="text-ink-soft">Unknown <b className="tabular-nums">{data.demographics.testFor.unknown}</b></span>
                   </div>
                 </div>
               </div>
