@@ -21,9 +21,9 @@ void main() {
               CollectionSteps(
                 current: 3,
                 labels: collectionStepLabels,
-                title: 'Child details',
+                title: 'Participants details',
                 subtitle:
-                    'Enter the child’s details and programme registration.',
+                    'Enter the participant’s details and programme registration.',
               ),
             ],
           ),
@@ -41,7 +41,7 @@ void main() {
     expect(find.textContaining('STEP'), findsNothing);
 
     final bar = find.byType(Row).first;
-    final title = find.text('Child details');
+    final title = find.text('Participants details');
     expect(t.getTopLeft(bar).dy, lessThan(t.getTopLeft(step).dy));
     expect(t.getTopLeft(step).dy, lessThan(t.getTopLeft(title).dy));
     expect(t.widget<Text>(title).style!.fontSize, 20);
@@ -49,9 +49,11 @@ void main() {
 
   // The test font draws every glyph as a full square, so text wraps more
   // than on a phone: the old header measured 208 px here, this one 142.
+  // The NGO's "Participants details" (Dec 2026) wraps one more line under
+  // the square test font (168 px); on a phone it fits on one line.
   testWidgets('header stays compact', (t) async {
     await pump(t);
-    expect(t.getSize(find.byType(CollectionSteps)).height, lessThan(160));
+    expect(t.getSize(find.byType(CollectionSteps)).height, lessThan(180));
   });
 
   // D4: step 5 opens with the parent contacts, not the sample.

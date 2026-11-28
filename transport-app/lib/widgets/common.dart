@@ -4,29 +4,20 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// The MJK logo on a white tile, in its own (landscape) shape: on the home
-/// bar and on the sign-in screen (C14, D3). [height] is the logo's height;
-/// the tile adds a small margin around it. [outlined] draws a hairline for
-/// light backgrounds, where a white tile would otherwise vanish.
+/// The MJK logo in its own (landscape) shape: on the home bar and on the
+/// sign-in screen (C14, D3). [height] is the logo's height.
+///
+/// A transparent PNG straight on the background (A7). The old file was a JPEG
+/// with a white background baked in, so it sat on a white tile, which the
+/// owner saw as a white patch around the logo.
 class BrandMark extends StatelessWidget {
-  const BrandMark({super.key, this.height = 30, this.outlined = false});
+  const BrandMark({super.key, this.height = 30});
 
   final double height;
-  final bool outlined;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-          horizontal: height * 0.2, vertical: height * 0.1),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(height * 0.27),
-        border: outlined ? Border.all(color: AppColors.line) : null,
-      ),
-      child: Image.asset('assets/images/logo.png', height: height),
-    );
-  }
+  Widget build(BuildContext context) =>
+      Image.asset('assets/images/logo.png', height: height);
 }
 
 /// Small pill used for statuses and counts.
@@ -587,6 +578,37 @@ class SheetBody extends StatelessWidget {
     );
   }
 }
+
+/// Asks whether to photograph a page now or pick one already on the phone.
+/// True for the gallery, false for the camera, null when dismissed.
+///
+/// Only for paperwork -- annexure and consent-form pages -- which may exist
+/// only as a picture sent on WhatsApp after the paper left with the sample.
+/// The box photo stays camera-only: it is evidence of this collection.
+Future<bool?> askPhotoSource(BuildContext context) =>
+    showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take photo'),
+              onTap: () => Navigator.of(ctx).pop(false),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              subtitle: const Text('A page already on the phone'),
+              onTap: () => Navigator.of(ctx).pop(true),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
 
 /// What a save button shows once the save has gone through, while the
 /// confirmation is up, in place of a spinner that kept turning behind it (B4).

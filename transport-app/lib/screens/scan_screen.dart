@@ -109,10 +109,10 @@ class _ScanScreenState extends State<ScanScreen> {
   Sample? get _knownPatient => widget.repeatFor ?? _addTo;
 
   String get _kicker => _adding
-      ? 'ADDING TUBES'
+      ? 'ADDING SAMPLES'
       : widget.isRepeat
       ? 'ANOTHER VISIT'
-      : 'ONE PATIENT · EVERY TUBE';
+      : 'ONE QR FOR ONE SAMPLE';
 
   String get _emptyTitle => switch (_knownPatient) {
     final p? => p.patientName?.isNotEmpty == true ? p.patientName! : p.qrCode,
@@ -122,14 +122,14 @@ class _ScanScreenState extends State<ScanScreen> {
   String get _hint {
     final p = _knownPatient;
     if (p == null) {
-      return 'Scan each tube for this patient. Check the list, then continue.';
+      return 'Scan each sample for this patient. Check the list, then continue.';
     }
     final who = p.patientName?.isNotEmpty == true
         ? '${p.patientName} (${p.qrCode})'
         : p.qrCode;
     return _adding
-        ? 'Scan the tubes to add to $who.'
-        : 'Scan this visit’s tubes for $who.';
+        ? 'Scan the samples to add to $who.'
+        : 'Scan this visit’s samples for $who.';
   }
 
   /// Suppresses the repeat reads `normal` produces while a rider holds the
@@ -241,7 +241,7 @@ class _ScanScreenState extends State<ScanScreen> {
       if (!_isRepeatRead(_multipleLabels)) {
         _refuse(
           'More than one label in the frame. '
-          'Point at one tube at a time.',
+          'Point at one sample at a time.',
         );
       }
       return;
@@ -282,19 +282,19 @@ class _ScanScreenState extends State<ScanScreen> {
 
     if (tube == null) {
       if (!isMjkLabel(code)) {
-        _refuse('That is not a sample label. Scan the label on the tube.');
+        _refuse('That is not a sample label. Scan the QR code on the sample.');
         return;
       }
       // A legacy MJK sticker. It identifies the whole sample on its own, so it
       // cannot be mixed into a set of tubes.
       if (_adding) {
         _refuse(
-          'That is an old MJK sticker, not a tube from this patient\'s sheet.',
+          'That is an old MJK sticker, not a sample from this patient\'s sheet.',
         );
         return;
       }
       if (_scanned.isNotEmpty) {
-        _refuse('That is an old MJK sticker. Finish these tubes first.');
+        _refuse('That is an old MJK sticker. Finish these samples first.');
         return;
       }
       await _openOrCollect(code, const []);
@@ -334,7 +334,7 @@ class _ScanScreenState extends State<ScanScreen> {
     if (pool != null && !pool.knows(tube.serial)) {
       _refuse(
         'That label is not part of the issued series. '
-        'Check you scanned an NGO tube label.',
+        'Check you scanned an NGO sample label.',
       );
       return;
     }
@@ -357,7 +357,7 @@ class _ScanScreenState extends State<ScanScreen> {
       final patient = known;
       if (tube.serial != patient.qrCode) {
         _refuse(
-          'That tube belongs to a different patient (${tube.serial}). '
+          'That sample belongs to a different patient (${tube.serial}). '
           'This is ${patient.qrCode}.',
         );
         return;
@@ -520,7 +520,7 @@ class _ScanScreenState extends State<ScanScreen> {
         title: Text(patient.patientName ?? 'Patient already on file'),
         content: Text(
           'This patient has already given '
-          '${patient.tubes.length == 1 ? 'one tube' : '${patient.tubes.length} tubes'}. '
+          '${patient.tubes.length == 1 ? 'one sample' : '${patient.tubes.length} samples'}. '
           'Are you collecting ${_tubeName(tube)} now?',
           textAlign: TextAlign.center,
         ),
@@ -544,9 +544,9 @@ class _ScanScreenState extends State<ScanScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.help_outline, color: AppColors.accent, size: 30),
-        title: const Text('Only 1 tube scanned'),
+        title: const Text('Only 1 sample scanned'),
         content: Text(
-          'Does this patient have more tubes? Scan all of them before '
+          'Does this patient have more samples? Scan all of them before '
           'continuing.\n\nScanned: ${_tubeName(_scanned.first)}',
           textAlign: TextAlign.center,
         ),
@@ -662,7 +662,7 @@ class _ScanScreenState extends State<ScanScreen> {
     }
     if (pool.isUsed(tube.serial)) {
       _refuse(
-        'This patient is already on file. You need signal to add a tube '
+        'This patient is already on file. You need signal to add a sample '
         'or record a new visit.',
       );
       await _resumeScanning();
@@ -897,7 +897,7 @@ class _ScanScreenState extends State<ScanScreen> {
       context,
       title: 'Leave the scanner?',
       message:
-          'The $n scanned ${n == 1 ? 'tube' : 'tubes'} will be dropped. '
+          'The $n scanned ${n == 1 ? 'sample' : 'samples'} will be dropped. '
           'You can scan ${n == 1 ? 'it' : 'them'} again later.',
       discardLabel: 'Leave',
       keepLabel: 'Keep scanning',
@@ -917,7 +917,7 @@ class _ScanScreenState extends State<ScanScreen> {
   Widget _scaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_adding ? 'Add tubes' : 'Scan tubes'),
+        title: Text(_adding ? 'Add samples' : 'Scan Sample QR code'),
         actions: [
           // Shows whether the torch is on (C5): a lit icon on a white disc
           // when on, a struck-through one when off. Hidden while the camera
@@ -943,8 +943,8 @@ class _ScanScreenState extends State<ScanScreen> {
                   icon: const Icon(Icons.arrow_forward, size: 20),
                   label: Text(
                     _adding
-                        ? 'Add ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}'
-                        : 'Continue with ${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"}',
+                        ? 'Add ${_scanned.length} ${_scanned.length == 1 ? "sample" : "samples"}'
+                        : 'Continue with ${_scanned.length} ${_scanned.length == 1 ? "sample" : "samples"}',
                   ),
                 ),
               ),
@@ -1015,7 +1015,7 @@ class _ScanScreenState extends State<ScanScreen> {
                                 ),
                                 child: Text(
                                   _coolingDown
-                                      ? 'Tube added. Ready for the next one.'
+                                      ? 'Sample added. Ready for the next one.'
                                       : 'Keep the QR label inside the frame',
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
@@ -1070,7 +1070,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     Text(
                       _scanned.isEmpty
                           ? _emptyTitle
-                          : '${_scanned.length} ${_scanned.length == 1 ? "tube" : "tubes"} scanned',
+                          : '${_scanned.length} ${_scanned.length == 1 ? "sample" : "samples"} scanned',
                       style: const TextStyle(
                         fontFamily: 'Manrope',
                         fontSize: 24,

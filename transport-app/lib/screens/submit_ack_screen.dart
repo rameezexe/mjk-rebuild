@@ -160,11 +160,12 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
       // Acknowledge before popping: a snackbar on the home screen was too easy
       // to miss, and riders need to see that the handover actually went through.
       setState(() => _saved = true);
-      final n = _submitted.length;
+      final n = _tubeCount(
+          widget.samples.where((s) => _submitted.contains(s.id)));
       await showThankYouDialog(
         context,
-        '$n ${n == 1 ? 'sample' : 'samples'} handed over',
-        'Handed over to ${d.lab.name}.',
+        '$n ${n == 1 ? 'sample' : 'samples'} submitted',
+        'Submitted to ${d.lab.name}.',
       );
       if (!mounted) return;
       // Back to home so the counter refreshes.
@@ -212,6 +213,11 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
   /// it would flag a quick hand-over that the check-in fix would have passed.
   /// When GPS gives up, the last position is sent anyway: the server still
   /// judges it, and the rider can still record the hand-over.
+  /// Samples in the NGO's sense: tubes on this trip, not patients. A legacy
+  /// MJK sticker has no tubes and counts as one.
+  static int _tubeCount(Iterable<Sample> patients) => patients.fold(
+      0, (n, s) => n + (s.currentSpecimenKinds.isEmpty ? 1 : s.currentSpecimenKinds.length));
+
   Future<Fix> _positionNow(LocationService gps) async {
     final age = DateTime.now().difference(_fix.capturedAt);
     if (age < _reuseFixFor || _gpsGaveUp) return _fix;
@@ -268,7 +274,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
           child: FilledButton(
             onPressed: _saving ? null : _submit,
             child: _saved
-                ? const DoneButtonLabel('Handed over')
+                ? const DoneButtonLabel('Submitted')
                 : _saving
                 ? Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -306,7 +312,7 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
           const CollectionSteps(
             current: 2,
             labels: handOverStepLabels,
-            title: 'Lab sign-off',
+            title: 'Submission to lab',
             subtitle: "Take the lab technician's name and signature.",
           ),
           Card(
@@ -314,8 +320,8 @@ class _SubmitAckScreenState extends State<SubmitAckScreen> {
               leading: const Icon(Icons.science_outlined, color: AppColors.accent),
               title: Text(widget.draft.lab.name),
               subtitle: Text(
-                '${widget.samples.length} sample'
-                '${widget.samples.length == 1 ? '' : 's'} being handed over',
+                'I have submitted ${_tubeCount(widget.samples)} sample'
+                '${_tubeCount(widget.samples) == 1 ? '' : 's'}',
                 style: const TextStyle(fontSize: 13),
               ),
             ),

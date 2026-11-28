@@ -264,9 +264,10 @@ export class SamplesService {
       this.prisma.sample.count({ where: { ...scope, status: 'COMPLETED' } }),
     ]);
 
-    const [pending, today] = await Promise.all([
+    const [pending, today, samples] = await Promise.all([
       this.pendingPile(actor),
       this.todaysRun(actor),
+      this.sampleCounts(actor, scope),
     ]);
 
     return {
@@ -276,7 +277,51 @@ export class SamplesService {
       completed,
       pending,
       today,
+      samples,
     };
+  }
+
+  /**
+   * The home tile "Collected, not at lab" in the NGO's sense of a sample: a
+   * tube, not a patient (A5, Dec 2026). `inBag` is the tubes on the trip in
+   * progress of every sample still COLLECTED; `collectedToday` is tubes
+   * claimed since midnight in India by this rider (every rider, for an admin).
+   *
+   * A sample with no tube rows (legacy MJK sticker, or before rounds) counts
+   * its specimens, or one -- the same fallback the app uses.
+   */
+  private async sampleCounts(actor: Actor, scope: Prisma.SampleWhereInput) {
+    const [inBagRows, collectedToday] = await Promise.all([
+      this.prisma.sample.findMany({
+        where: { ...scope, status: 'COLLECTED' },
+        select: {
+          currentRound: true,
+          specimenKinds: true,
+          labels: { select: { round: true } },
+        },
+      }),
+      this.prisma.sampleLabel.count({
+        where: {
+          claimedAt: { gte: this.istMidnight() },
+          ...(actor.role === 'ADMIN' ? {} : { claimedById: actor.id }),
+        },
+      }),
+    ]);
+    const inBag = inBagRows.reduce((n, s) => {
+      if (s.labels.length === 0) return n + Math.max(1, s.specimenKinds.length);
+      const thisTrip = s.labels.filter(
+        (l) => (l.round ?? 1) === s.currentRound,
+      ).length;
+      return n + (thisTrip || Math.max(1, s.specimenKinds.length));
+    }, 0);
+    return { inBag, collectedToday };
+  }
+
+  /** Midnight today in India. The box runs on UTC, so `setHours(0)` there is
+   *  5:30 am IST and put anything before it on the previous day. */
+  private istMidnight(): Date {
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    return new Date(`${day}T00:00:00.000+05:30`);
   }
 
   /**
@@ -336,8 +381,7 @@ export class SamplesService {
    * shown for their own information and is not billed against anything.
    */
   private async todaysRun(actor: Actor) {
-    const since = new Date();
-    since.setHours(0, 0, 0, 0);
+    const since = this.istMidnight();
 
     const legs = await this.prisma.sampleLeg.findMany({
       where: {

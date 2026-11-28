@@ -16,18 +16,18 @@ class TutorialCard {
 const tutorialCards = [
   TutorialCard(
     'Welcome',
-    'You carry samples from the patient to the lab. Every tube is scanned, '
+    'You carry samples from the patient to the lab. Every sample is scanned, '
         'so nothing is lost on the way.',
     'assets/tutorial/1-welcome.webp',
   ),
   TutorialCard(
-    'Scan the tubes',
-    'Tap Collect Sample. Scan every tube for one patient, keeping each label '
+    'Scan the samples',
+    'Tap Collect Sample. Scan every sample for one patient, keeping each label '
         'inside the white frame, then Continue.',
     'assets/tutorial/2-scan.webp',
   ),
   TutorialCard(
-    'Pickup and box',
+    'Pick up and cold chain',
     'Step 1: say where you collected it, and photograph the sample box.',
     'assets/tutorial/3-pickup.webp',
   ),
@@ -38,8 +38,8 @@ const tutorialCards = [
     'assets/tutorial/4-annexure.webp',
   ),
   TutorialCard(
-    'Child, contacts and lab',
-    "Steps 4 and 5: the child's details, at least one parent's mobile, and "
+    'Participant, contacts and lab',
+    "Steps 4 and 5: the participant's details, at least one parent's mobile, and "
         'the IRL lab.',
     'assets/tutorial/5-child.webp',
   ),
@@ -50,7 +50,7 @@ const tutorialCards = [
     'assets/tutorial/6-sign.webp',
   ),
   TutorialCard(
-    'Hand over at the lab',
+    'Submission to lab',
     'Tap Submit Sample to Lab. Pick the lab, tick the patients, and the lab '
         'technician signs.',
     'assets/tutorial/7-handover.webp',
@@ -59,7 +59,7 @@ const tutorialCards = [
     'Good to know',
     'Finish later keeps your work on this phone. No signal? You can still '
         'scan and fill everything in — tap Save again once you have signal. '
-        '"In my bag" shows what you still carry.',
+        '"Collected, not at lab" shows what you still carry.',
     'assets/tutorial/8-bag.webp',
   ),
 ];

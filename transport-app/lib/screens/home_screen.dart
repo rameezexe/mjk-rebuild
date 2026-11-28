@@ -199,6 +199,14 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didPopNext() => _load();
 
+  String get _bagDetail {
+    final inBag = _counts?.samplesInBag;
+    final today = _counts?.samplesCollectedToday;
+    if (inBag == null || today == null) return 'Samples still with you';
+    return '$inBag ${inBag == 1 ? 'sample' : 'samples'} with you · '
+        '$today collected today';
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
     unawaited(_loadDraft());
@@ -258,8 +266,8 @@ class _HomeScreenState extends State<HomeScreen>
         // Logo, per the NGO: the first thing on the screen should say whose
         // app this is.
         // The logo is wider than tall; squeezed into a square it showed as a
-        // small white square on the teal bar (C14). Its own shape, on a white
-        // tile, with the app's name beside it.
+        // small white square on the teal bar (C14). Its own shape, with the
+        // app's name beside it.
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -413,12 +421,14 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     right: _ActionBox(
                       icon: Icons.inventory_2_outlined,
-                      label: 'In my bag',
-                      detail: 'Collected, not yet at the lab',
-                      count: _counts?.toSubmitToLab,
+                      label: 'Collected, not at lab',
+                      // In samples -- tubes -- as the NGO counts them (A5),
+                      // when the server sends them; patients otherwise.
+                      detail: _bagDetail,
+                      count: _counts?.samplesInBag ?? _counts?.toSubmitToLab,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COLLECTED',
-                        title: 'In my bag',
+                        title: 'Collected, not at lab',
                       )),
                     ),
                   ),
@@ -432,12 +442,12 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     right: _ActionBox(
                       icon: Icons.science_outlined,
-                      label: 'Given to lab',
-                      detail: 'Handed over to the lab — done',
+                      label: 'Submitted to lab',
+                      detail: 'Submitted to the lab — done',
                       count: _counts?.completed,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COMPLETED',
-                        title: 'Given to lab',
+                        title: 'Submitted to lab',
                       )),
                     ),
                   ),

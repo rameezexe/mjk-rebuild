@@ -95,7 +95,7 @@ const collectionStepLabels = [
   'Pickup',
   'Consent',
   'Annexure',
-  'Child',
+  'Participant',
   'Contacts',
   'Review',
 ];
@@ -130,8 +130,8 @@ const finishLaterNote = 'Kept on this phone. Resume it from here.';
 /// Which step on the collection screen Review asked to change (C3).
 enum CollectEdit { pickup, consent }
 
-/// Hand-over to the lab: check-in, choose tubes, sign-off (C2).
-const handOverStepLabels = ['Lab', 'Tubes', 'Sign-off'];
+/// Hand-over to the lab: check-in, choose samples, submission (C2).
+const handOverStepLabels = ['Lab', 'Samples', 'Submit'];
 
 /// A kept-alive section: controllers, dropdown state and signatures survive
 /// moving Back/Continue, without the hidden section participating in layout.

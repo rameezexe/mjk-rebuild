@@ -335,8 +335,11 @@ class _CollectScreenState extends State<CollectScreen>
 
   Future<void> _captureFormPage() async {
     if (_formPages.length >= formPagesMax) return;
+    final fromGallery = await askPhotoSource(context);
+    if (fromGallery == null || !mounted) return;
     final shot = await Photos.capture(
       PhotoSlot.form,
+      fromGallery: fromGallery,
       latitude: _fix?.latitude,
       longitude: _fix?.longitude,
       accuracyM: _fix?.accuracyM,
@@ -364,6 +367,9 @@ class _CollectScreenState extends State<CollectScreen>
       return 'Name the hospital.';
     }
     if (_boxPhoto == null) return 'Photograph the sample box.';
+    final temp = double.tryParse(_temperature.text.trim());
+    if (temp == null) return 'Enter the box temperature.';
+    if (temp < -30 || temp > 60) return 'Check the box temperature.';
     // Consent and the referral form belong to the episode, not the trip, and
     // were taken on the first visit. A repeat collection asks for neither.
     if (!widget.isRepeat && _consentBy == null) {
@@ -433,7 +439,7 @@ class _CollectScreenState extends State<CollectScreen>
       // used to say only "this screen" (A11). Worded as the home screen's
       // discard says it.
       message:
-          '${widget.labelCodes.isEmpty ? 'The scan' : 'The scanned tubes'}, '
+          '${widget.labelCodes.isEmpty ? 'The scan' : 'The scanned samples'}, '
           'photos and everything typed for ${widget.qrCode} will be deleted. '
           'This cannot be undone.',
       discardLabel: 'Discard',
@@ -609,7 +615,7 @@ class _CollectScreenState extends State<CollectScreen>
             CollectionSteps(
               current: _page,
               labels: widget.isRepeat ? repeatStepLabels : collectionStepLabels,
-              title: _page == 0 ? 'Pickup and sample box' : 'Consent',
+              title: _page == 0 ? 'Sample Pick up and cold chain tracking' : 'Consent',
               subtitle: _page == 0
                   ? 'Confirm the pickup and photograph the sample box.'
                   : 'Record who took consent. Add the form pages if available.',
@@ -628,7 +634,7 @@ class _CollectScreenState extends State<CollectScreen>
                   widget.labelCodes.isEmpty
                       ? 'Scanned code'
                       : '${widget.labelCodes.length} '
-                            '${widget.labelCodes.length == 1 ? "tube" : "tubes"} '
+                            '${widget.labelCodes.length == 1 ? "sample" : "samples"} '
                             'scanned',
                   style: const TextStyle(fontSize: 13),
                 ),
@@ -749,7 +755,7 @@ class _CollectScreenState extends State<CollectScreen>
                     signed: true,
                   ),
                   decoration: InputDecoration(
-                    labelText: 'Box temperature (optional)',
+                    labelText: 'Box temperature *',
                     suffixText: '°C',
                     helperText: _readingTemperature
                         ? 'Reading the photo…'
@@ -758,7 +764,9 @@ class _CollectScreenState extends State<CollectScreen>
                   ),
                   validator: (v) {
                     final value = v?.trim() ?? '';
-                    if (value.isEmpty) return null;
+                    // Required (owner, 28 Nov 2026): the cold chain is what
+                    // the NGO tracks. [_blocker] says so on Continue.
+                    if (value.isEmpty) return 'Enter the box temperature';
                     final parsed = double.tryParse(value);
                     if (parsed == null) return 'Numbers only, e.g. 4.2';
                     return parsed < -30 || parsed > 60

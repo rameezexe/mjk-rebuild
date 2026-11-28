@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'api_client.dart';
 import 'models.dart';
 import 'collect_draft.dart';
+import 'location.dart';
 
 /// Pages of the patient's Annexure kept per visit. At least one is required;
 /// the server holds the same ceiling (`ANNEXURE_PAGES_MAX`).
@@ -111,7 +112,12 @@ class SaverProgress {
 /// up from where it left off instead of starting over. The three resumable
 /// fields are the only mutable state here — the screen owns everything else.
 class SampleSaver {
-  SampleSaver({required this.api, required this.draft, this.onProgress});
+  SampleSaver({
+    required this.api,
+    required this.draft,
+    this.onProgress,
+    this.locate,
+  });
 
   /// Picks up a save that was interrupted, rather than starting a new one.
   ///
@@ -126,6 +132,7 @@ class SampleSaver {
     required this.draft,
     required SaverProgress from,
     this.onProgress,
+    this.locate,
   })  : _sampleId = from.sampleId,
         _legDone = from.legDone,
         _roundOpened = from.roundOpened {
@@ -140,6 +147,38 @@ class SampleSaver {
   /// more than one step behind the server. Without it a kill between two steps
   /// resumes from the wrong place.
   final void Function(SaverProgress)? onProgress;
+
+  /// Takes a new GPS reading for the collection leg. Null in tests, and then
+  /// the draft's own reading is sent as before.
+  ///
+  /// The draft's reading is taken when the collect screen opens, and a
+  /// collection takes two hours or more; the server calls anything older than
+  /// two minutes STALE, so nearly every collection showed as Unverified. The
+  /// leg is the moment of hand-over, so it gets a reading from the Save tap.
+  final Future<Fix> Function()? locate;
+
+  /// How long the draft's reading is reused before a new one is asked for --
+  /// the same 90 s the lab hand-over uses, under the server's 120 s rule with
+  /// room for the save to travel.
+  static const _reuseFixFor = Duration(seconds: 90);
+
+  /// The position to record the collection leg with. Falls back to the
+  /// draft's reading when GPS fails: the server still judges it, and the rider
+  /// can still save -- a missing reading must never block a collection.
+  Future<Fix?> _legFix() async {
+    final old = draft.fix;
+    if (old != null &&
+        DateTime.now().difference(old.capturedAt) < _reuseFixFor) {
+      return old;
+    }
+    final get = locate;
+    if (get == null) return old;
+    try {
+      return await get();
+    } catch (_) {
+      return old;
+    }
+  }
 
   String? _sampleId;
   bool _legDone = false;
@@ -200,15 +239,16 @@ class SampleSaver {
 
     if (!_legDone) {
       final d = draft;
+      final fix = await _legFix();
       await _postCollectLeg(sampleId, {
         'stage': 'COLLECT_FROM_POINT',
         if (d.temperatureC != null) 'temperatureC': d.temperatureC,
-        if (d.fix != null) ...{
-          'latitude': d.fix!.latitude,
-          'longitude': d.fix!.longitude,
-          'accuracyM': d.fix!.accuracyM,
-          'capturedAt': d.fix!.capturedAt.toUtc().toIso8601String(),
-          'isMocked': d.fix!.isMocked,
+        if (fix != null) ...{
+          'latitude': fix.latitude,
+          'longitude': fix.longitude,
+          'accuracyM': fix.accuracyM,
+          'capturedAt': fix.capturedAt.toUtc().toIso8601String(),
+          'isMocked': fix.isMocked,
         },
         'ackName': ackName,
         'ackDesignation': ackRelation,
@@ -252,15 +292,16 @@ class SampleSaver {
 
     if (!_legDone) {
       final d = draft;
+      final fix = await _legFix();
       await _postCollectLeg(sampleId, {
         'stage': 'COLLECT_FROM_POINT',
         if (d.temperatureC != null) 'temperatureC': d.temperatureC,
-        if (d.fix != null) ...{
-          'latitude': d.fix!.latitude,
-          'longitude': d.fix!.longitude,
-          'accuracyM': d.fix!.accuracyM,
-          'capturedAt': d.fix!.capturedAt.toUtc().toIso8601String(),
-          'isMocked': d.fix!.isMocked,
+        if (fix != null) ...{
+          'latitude': fix.latitude,
+          'longitude': fix.longitude,
+          'accuracyM': fix.accuracyM,
+          'capturedAt': fix.capturedAt.toUtc().toIso8601String(),
+          'isMocked': fix.isMocked,
         },
         'ackName': data.ackName,
         'ackDesignation': data.ackRelation,

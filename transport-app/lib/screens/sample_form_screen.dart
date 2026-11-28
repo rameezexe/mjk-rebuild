@@ -9,6 +9,7 @@ import 'package:signature/signature.dart';
 import '../core/api_client.dart';
 import '../core/collect_draft.dart';
 import '../core/draft_store.dart';
+import '../core/location.dart';
 import '../core/models.dart';
 import '../core/name_rules.dart';
 import '../core/photos.dart';
@@ -101,6 +102,14 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   final _nikshayId = TextEditingController();
   final _projectId = TextEditingController();
 
+  /// The Project ID is the serial without the year: `0002-ETBIC-MUM` for
+  /// `0002-ETBIC-MUM/2026`. Filled in for the rider (A4) because 8 of the
+  /// first 39 were typed wrong -- zeros dropped, "/TS1" left on. Still
+  /// editable (owner, 28 Nov 2026). Empty for a legacy MJK sticker.
+  String get _suggestedProjectId => isEtbicSerial(widget.draft.qrCode)
+      ? widget.draft.qrCode.split('/').first
+      : '';
+
   List<ProgrammeCity> _cities = [];
   ProgrammeCity? _city;
   ProgrammeTbDistrict? _district;
@@ -134,6 +143,21 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   );
 
   bool _saving = false;
+
+  /// Shows "Getting location…" on the Save button while [SampleSaver] takes
+  /// the collection leg's reading. 15 s at most: it falls back to the reading
+  /// from step one rather than keep the rider waiting.
+  bool _locating = false;
+
+  Future<Fix> _freshFix() async {
+    final gps = context.read<LocationService>();
+    setState(() => _locating = true);
+    try {
+      return await gps.currentFix(timeout: const Duration(seconds: 15));
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
 
   /// The save went through; the button says so while the confirmation is up.
   bool _saved = false;
@@ -186,7 +210,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       api: context.read<ApiClient>(),
       draft: widget.draft,
       onProgress: _onSaverProgress,
+      locate: _freshFix,
     );
+    _projectId.text = _suggestedProjectId;
     _restore();
     _loadGeography();
     for (final c in _fields) {
@@ -237,6 +263,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
         draft: widget.draft,
         from: snap.progress,
         onProgress: _onSaverProgress,
+        locate: _freshFix,
       );
       if (f == null) return;
       _annexure
@@ -247,7 +274,8 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       _ageYears.text = f.ageYears ?? '';
       _ageMonths.text = f.ageMonths ?? '';
       _nikshayId.text = f.nikshayId ?? '';
-      _projectId.text = f.projectId ?? '';
+      _projectId.text =
+          (f.projectId?.isNotEmpty ?? false) ? f.projectId! : _suggestedProjectId;
       if (f.city != null) {
         // Both this and `_loadGeography` write the city list, and either can
         // land first. So: prefer the fetched list when it is already here, and
@@ -407,8 +435,11 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   Future<void> _captureAnnexure() async {
     if (_annexure.length >= annexurePagesMax) return;
     final d = widget.draft;
+    final fromGallery = await askPhotoSource(context);
+    if (fromGallery == null || !mounted) return;
     final shot = await Photos.capture(
       PhotoSlot.annexure,
+      fromGallery: fromGallery,
       latitude: d.fix?.latitude,
       longitude: d.fix?.longitude,
       accuracyM: d.fix?.accuracyM,
@@ -481,9 +512,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
   String? get _blocker {
     if (_annexure.isEmpty) return 'Photograph the annexure.';
-    if (_sex == null) return "Choose the child's sex.";
+    if (_sex == null) return "Choose the participant's sex.";
     if (_ageYears.text.trim().isEmpty && _ageMonths.text.trim().isEmpty) {
-      return "Enter the child's age.";
+      return "Enter the participant's age.";
     }
     if (_city == null) return 'Choose the city.';
     if (_district == null) return 'Choose the TB district.';
@@ -505,9 +536,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   String? _pageBlocker(int page) {
     if (page == 0 && _annexure.isEmpty) return 'Photograph the annexure.';
     if (page == 1) {
-      if (_sex == null) return "Choose the child's sex.";
+      if (_sex == null) return "Choose the participant's sex.";
       if (_ageYears.text.trim().isEmpty && _ageMonths.text.trim().isEmpty) {
-        return "Enter the child's age.";
+        return "Enter the participant's age.";
       }
       if (_city == null) return 'Choose the city.';
       if (_district == null) return 'Choose the TB district.';
@@ -742,13 +773,13 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
     const titles = [
       'Annexure pages',
-      'Child details',
+      'Participants details',
       'Contacts, specimens and lab',
       'Check and sign',
     ];
     const hints = [
       'Photograph every annexure page. Start with the QR sticker page.',
-      'Enter the child’s details and programme registration.',
+      'Enter the participant’s details and programme registration.',
       'Add at least one family contact, then confirm the specimens and lab.',
       'Review the collection and take the acknowledgement before saving.',
     ];
@@ -783,10 +814,10 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                   child: _saved
                       ? const DoneButtonLabel('Saved')
                       : _saving
-                      ? const Row(
+                      ? Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            SizedBox(
+                            const SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
@@ -794,8 +825,8 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                                 color: Colors.white,
                               ),
                             ),
-                            SizedBox(width: 10),
-                            Text('Saving…'),
+                            const SizedBox(width: 10),
+                            Text(_locating ? 'Getting location…' : 'Saving…'),
                           ],
                         )
                       : Text(
@@ -844,7 +875,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                     widget.draft.labelCodes.isEmpty
                         ? 'Scanned code'
                         : '${widget.draft.labelCodes.length} '
-                              '${widget.draft.labelCodes.length == 1 ? "tube" : "tubes"} '
+                              '${widget.draft.labelCodes.length == 1 ? "sample" : "samples"} '
                               'scanned',
                     style: const TextStyle(fontSize: 13),
                   ),
@@ -888,13 +919,13 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                         formKey: _pageForms[1],
                         checked: _checkedPages.contains(1),
                         children: [
-                          const SectionHeader('Child'),
+                          const SectionHeader('Participant'),
                           TextFormField(
                             controller: _name,
                             textCapitalization: TextCapitalization.words,
                             scrollPadding: fieldScrollPadding,
                             decoration: const InputDecoration(
-                              labelText: 'Name *',
+                              labelText: 'Participant Name *',
                             ),
                             validator: (v) => (v?.trim().isEmpty ?? true)
                                 ? 'Required'
@@ -1004,15 +1035,20 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                             textCapitalization: TextCapitalization.characters,
                             textInputAction: TextInputAction.done,
                             scrollPadding: fieldScrollPadding,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Project ID *',
+                              helperText: _suggestedProjectId.isEmpty
+                                  ? null
+                                  : 'Filled in from the scanned QR code. '
+                                        'Change it only if the form differs.',
+                              helperMaxLines: 2,
                             ),
                             validator: (v) =>
                                 (v?.trim().isEmpty ?? true) ? 'Required' : null,
                           ),
 
                           const SizedBox(height: 22),
-                          const SectionHeader('Where the child is registered'),
+                          const SectionHeader('Where the participant is registered'),
                           AppDropdown<ProgrammeCity>(
                             initialValue: _city,
                             decoration: const InputDecoration(
@@ -1163,7 +1199,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
                           const SizedBox(height: 18),
                           _ChoiceRow(
-                            label: 'Type of patient *',
+                            label: 'Referred From *',
                             value: _patientType,
                             options: const {
                               'PUBLIC': 'Public',
@@ -1266,7 +1302,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     final labName =
         labs.where((l) => l.id == _irlLabId).firstOrNull?.name ?? '—';
     final values = <String, String>{
-      'Child': _name.text,
+      'Participant Name': _name.text,
       'Age':
           '${_ageYears.text.isEmpty ? "0" : _ageYears.text} years · ${_ageMonths.text.isEmpty ? "0" : _ageMonths.text} months',
       'Sex':
@@ -1279,7 +1315,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
         _district?.name,
         _treatmentUnit,
       ].whereType<String>().join(' · '),
-      'Patient type': _patientType == 'PUBLIC' ? 'Public' : 'Private',
+      'Referred From': _patientType == 'PUBLIC' ? 'Public' : 'Private',
       'Lab': labName,
       'Specimens': (_fromLabels ? _labelSpecimens : _specimens)
           .map(specimenName)
@@ -1339,11 +1375,11 @@ class _SampleFormScreenState extends State<SampleFormScreen>
               // Pickup and consent sit on the screen underneath, which keeps
               // its state only through the draft -- so only when there is one.
               if (_draftable) ...[
-                _editRow('Pickup and sample box', -2),
+                _editRow('Sample Pick up and cold chain tracking', -2),
                 _editRow('Consent', -1),
               ],
               _editRow('Annexure pages', 0),
-              _editRow('Child details', 1),
+              _editRow('Participants details', 1),
               _editRow('Contacts, specimens and lab', 2),
             ],
           ),
@@ -1483,8 +1519,8 @@ class _ScannedSpecimens extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           names.length == 1
-              ? 'From the tube you scanned.'
-              : 'From the ${names.length} tubes you scanned.',
+              ? 'From the sample you scanned.'
+              : 'From the ${names.length} samples you scanned.',
           style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
         ),
       ],
