@@ -145,7 +145,9 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
   /// page goes to the most recent collection, and is added to its pages rather
   /// than replacing them.
   Future<void> _attach(PhotoSlot slot) async {
-    final file = await Photos.capture(slot);
+    final fromGallery = await askPhotoSource(context);
+    if (fromGallery == null || !mounted) return;
+    final file = await Photos.capture(slot, fromGallery: fromGallery);
     if (file == null || !mounted) return;
 
     final api = context.read<ApiClient>();

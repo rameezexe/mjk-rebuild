@@ -335,8 +335,11 @@ class _CollectScreenState extends State<CollectScreen>
 
   Future<void> _captureFormPage() async {
     if (_formPages.length >= formPagesMax) return;
+    final fromGallery = await askPhotoSource(context);
+    if (fromGallery == null || !mounted) return;
     final shot = await Photos.capture(
       PhotoSlot.form,
+      fromGallery: fromGallery,
       latitude: _fix?.latitude,
       longitude: _fix?.longitude,
       accuracyM: _fix?.accuracyM,

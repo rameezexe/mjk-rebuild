@@ -87,13 +87,18 @@ class Photos {
     double? accuracyM,
     String? place,
     Future<Uint8List?> Function(Uint8List bytes)? edit,
+    bool fromGallery = false,
   }) async {
     if (!kIsWeb) await _store.write(key: _pendingKey, value: slot.wire);
     try {
       final picked = await ImagePicker().pickImage(
         // A browser has no camera intent and falls back to a file chooser,
         // which is what the desktop demo wants anyway.
-        source: kIsWeb ? ImageSource.gallery : ImageSource.camera,
+        // From the gallery when the page exists only as a picture -- sent on
+        // WhatsApp after the paper left with the sample (A6).
+        source: kIsWeb || fromGallery
+            ? ImageSource.gallery
+            : ImageSource.camera,
         imageQuality: 82,
         // Evidence, not photography: 1600px reads a number plate or a barcode
         // and keeps the upload small enough for a courier on mobile data.
@@ -118,13 +123,16 @@ class Photos {
 
       // Stamped before it is ever uploaded, so what the server stores and what
       // an auditor sees are the same pixels the courier captured.
+      //
+      // A gallery picture was not taken here or now, so it carries no position
+      // and says where it came from: the time is when it was added.
       final stamped = PhotoStamp.apply(
         raw,
         at: DateTime.now(),
-        latitude: latitude,
-        longitude: longitude,
-        accuracyM: accuracyM,
-        place: place,
+        latitude: fromGallery ? null : latitude,
+        longitude: fromGallery ? null : longitude,
+        accuracyM: fromGallery ? null : accuracyM,
+        place: fromGallery ? 'Added from gallery' : place,
       );
       return Captured(
         file: UploadFile('${slot.wire}.jpg', stamped),

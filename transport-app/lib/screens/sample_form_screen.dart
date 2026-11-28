@@ -425,8 +425,11 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   Future<void> _captureAnnexure() async {
     if (_annexure.length >= annexurePagesMax) return;
     final d = widget.draft;
+    final fromGallery = await askPhotoSource(context);
+    if (fromGallery == null || !mounted) return;
     final shot = await Photos.capture(
       PhotoSlot.annexure,
+      fromGallery: fromGallery,
       latitude: d.fix?.latitude,
       longitude: d.fix?.longitude,
       accuracyM: d.fix?.accuracyM,

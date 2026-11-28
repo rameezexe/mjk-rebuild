@@ -588,6 +588,37 @@ class SheetBody extends StatelessWidget {
   }
 }
 
+/// Asks whether to photograph a page now or pick one already on the phone.
+/// True for the gallery, false for the camera, null when dismissed.
+///
+/// Only for paperwork -- annexure and consent-form pages -- which may exist
+/// only as a picture sent on WhatsApp after the paper left with the sample.
+/// The box photo stays camera-only: it is evidence of this collection.
+Future<bool?> askPhotoSource(BuildContext context) =>
+    showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take photo'),
+              onTap: () => Navigator.of(ctx).pop(false),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              subtitle: const Text('A page already on the phone'),
+              onTap: () => Navigator.of(ctx).pop(true),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+
 /// What a save button shows once the save has gone through, while the
 /// confirmation is up, in place of a spinner that kept turning behind it (B4).
 class DoneButtonLabel extends StatelessWidget {
