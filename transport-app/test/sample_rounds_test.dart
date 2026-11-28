@@ -412,4 +412,31 @@ void main() {
       expect(s.earlierAnnexures, isEmpty);
     });
   });
+
+  group('location badge', () {
+    SampleLeg leg(Map<String, dynamic> extra) => SampleLeg.fromJson(
+        {..._leg('COLLECT_FROM_POINT'), 'geofenceOverridden': true, ...extra});
+
+    test('a verified house pickup reads Location captured, not Unverified', () {
+      // 9001-ETBIC-TST, 28 Nov 2026: admin said "Location captured", the app
+      // said "Unverified" because every collection carries the override.
+      expect(leg({'locationCheck': 'VERIFIED'}).locationLabel,
+          'Location captured');
+    });
+
+    test('verified at a known site reads Verified', () {
+      expect(
+          leg({
+            'locationCheck': 'VERIFIED',
+            'distanceM': 40,
+            'geofenceOverridden': false,
+          }).locationLabel,
+          'Verified');
+    });
+
+    test('a stale or missing reading reads Unverified', () {
+      expect(leg({'locationCheck': 'STALE'}).locationLabel, 'Unverified');
+      expect(leg({}).locationLabel, 'Unverified');
+    });
+  });
 }

@@ -163,6 +163,16 @@ class SampleLeg {
 
   bool get verified => locationCheck == 'VERIFIED';
 
+  /// The location badge, read from the server's verdict the way the admin
+  /// panel reads it. Not from [geofenceOverridden]: every collection sends
+  /// that, because a house has no site to measure against, so keying on it
+  /// showed every collection as Unverified however good its reading.
+  String get locationLabel => !verified
+      ? 'Unverified'
+      : distanceM == null
+          ? 'Location captured'
+          : 'Verified';
+
   /// Evidence this stage required but the server does not have: `box` and/or
   /// `signature`, as the upload endpoint names them.
   ///

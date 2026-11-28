@@ -534,7 +534,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                                     fontSize: 13,
                                                     color: AppColors.inkFaint)),
                                           // What "Unverified" means (C11).
-                                          if (leg.geofenceOverridden)
+                                          if (!leg.verified)
                                             const Text(
                                                 'Unverified: the phone could '
                                                 'not confirm the place, so the '
@@ -558,12 +558,10 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                     ),
                               trailing: leg != null
                                   ? StatusPill(
-                                      leg.geofenceOverridden
-                                          ? 'Unverified'
-                                          : 'Verified',
-                                      tone: leg.geofenceOverridden
-                                          ? ChipTone.warn
-                                          : ChipTone.ok,
+                                      leg.locationLabel,
+                                      tone: leg.verified
+                                          ? ChipTone.ok
+                                          : ChipTone.warn,
                                     )
                                   : recoverable
                                       ? const Row(
