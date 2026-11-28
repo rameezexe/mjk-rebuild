@@ -15,6 +15,28 @@ The work splits into two releases that ship separately:
 Do **W first**, as the owner asked. Every item needs the owner's approval before
 any code changes (AGENTS.md).
 
+## Status (updated 2026-11-28, evening)
+
+**Part W is live** (PRs #23 and #24, deployed by the owner from `main` on
+2026-11-28; smoke test passed; no migrations). Shipped: W1–W7, plus
+owner rulings made while building it:
+
+- D1/D2 settled as recommended. D3: Collected = trips; trip 1 is the
+  "First visit", trips 2+ are "Follow up N" (dashboard and export only).
+- D4: Demographics drop **Other and Unknown entirely** (owner), not "show if > 0".
+- The NGO's long tagline and note stay in the dashboard header: they asked for it.
+- Charts: city bars split new participants / follow ups; specimen bars show
+  counts; daily trend is bars. Transport status filter: Collected / Completed only.
+- Collection → lab time leaves out gaps below zero or over a week, and says how many.
+
+**Moved:** W8 (Project ID data fix) now ships **with the app batch**, next to A4.
+**Open:** W9 logo (needs a transparent PNG).
+
+**Still open for Part A** (ask before starting): D5 "Referred From" label or new
+field; D6 box temperature required or not; D7 Project ID locked (recommended) or
+editable; D8 "In my bag" wording; D9 home-screen number (where, total or today);
+D10 transparent logo PNG; D11 meaning of "Concent" / "Annexures".
+
 ---
 
 ## Decisions needed before starting
