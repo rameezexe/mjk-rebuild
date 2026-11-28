@@ -30,12 +30,12 @@ owner rulings made while building it:
 - Collection → lab time leaves out gaps below zero or over a week, and says how many.
 
 **Moved:** W8 (Project ID data fix) now ships **with the app batch**, next to A4.
-**Open:** W9 logo (needs a transparent PNG).
+**Moved:** W9 logo is an app change: now A7 (PNG supplied).
 
 **Still open for Part A** (ask before starting): D5 "Referred From" label or new
 field; D6 box temperature required or not; D7 Project ID locked (recommended) or
 editable; D8 "In my bag" wording; D9 home-screen number (where, total or today);
-D10 transparent logo PNG; D11 meaning of "Concent" / "Annexures".
+D11 meaning of "Concent" / "Annexures".
 
 ---
 
@@ -194,6 +194,16 @@ first, audit-log entry) and the "Other: Swab" workaround was cleared. Likely, no
 confirmed: the TS3 tube was never scanned, and once a trip is at the lab the
 app cannot add a tube to it (`addTubes` refuses), so "Other: Swab" was the only
 way left to record it. Worth asking the courier.
+
+**A7 (was W9). Logo white patch** — the patch is in the app, not the admin
+(the admin header has no logo image). `assets/images/logo.png` is really a
+296×216 JPEG with a baked-in white background, and `widgets/common.dart:22`
+puts it on a white tile on purpose. Owner supplied a real transparent PNG on
+28 Nov: `~/Documents/logo_original_colors_transparent.png` (1536×1121 RGBA,
+corners alpha 0, letters opaque; checked). Swap it in (scale down to ~600 px
+wide to keep the APK small; keep the `logo.png` name or update `pubspec.yaml`
+and `common.dart`) and drop the white tile, then check it on the dark and light
+headers.
 
 **A5. Home dashboard number** (D9) and **logo white patch** (D10).
 
