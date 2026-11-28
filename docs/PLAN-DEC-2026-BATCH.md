@@ -179,6 +179,18 @@ Check for translated copies (Tamil guide) too.
 `sample_form_screen.dart` (`_projectId`, ~line 102/1003). The server should also
 set or validate it, so old APKs can't keep typing it wrong.
 
+**A6. Annexure from the gallery.** The app only takes a new camera photo
+(`core/photos.dart:96`, `ImageSource.camera`), so a page that exists only as a
+picture (sent on WhatsApp after the paper form left with the sample) cannot be
+attached. That is why 0002-ETBIC-MUM's trip-2 page was missing (28 Nov 2026):
+no upload ever reached the server. Offer "Take photo" / "Choose from gallery"
+for annexure pages (and consider the referral form). Fixed by hand on 28 Nov:
+the owner uploaded it as admin; trip 2 went from 7 to 8 pages.
+
+**Ask the NGO:** that form's sticker is SWAB 3 ("Tongue swab No-3"), but trip 2
+claimed TS4 and TS3 was never scanned. Wrong tube scanned, or stickers swapped?
+Nothing changed in the data.
+
 **A5. Home dashboard number** (D9) and **logo white patch** (D10).
 
 Release: bump `pubspec.yaml`, build from `transport-app/`, rsync, check sha256,
