@@ -15,7 +15,21 @@ The work splits into two releases that ship separately:
 Do **W first**, as the owner asked. Every item needs the owner's approval before
 any code changes (AGENTS.md).
 
-## Status (updated 2026-11-28, evening)
+## Status (updated 2026-11-28, night)
+
+**Part A is released: courier app 1.0.14+19, FORCED** (`min` 1.0.14), 28 Nov
+2026 ~23:30 IST. PRs #26 (A1–A7 + the A5 API change, API deployed first by the
+owner) and #27 (location badge fix found in preview). APK sha256
+`1d9df7c8c69c38477539968c822dfe59b72a571f16d5a262a9f79953b44daa9d`, 109,319,500
+bytes, signer `4816e429…bbdb`. Rollback: `version-1.0.13.json` and
+`MJK-Transport-1.0.13.apk` on the box. Owner rulings for Part A: no Tamil text;
+D5 "Referred From" is a label only; D6 box temperature required at pickup, optional
+at the lab; D7 Project ID pre-filled, editable; D8 "Collected, not at lab"; D9 the
+"Collected, not at lab" tile counts samples (tubes): with you, and collected today.
+Also fixed: the app showed every collection as "Unverified" (it read the override
+flag every collection sends, not the server's verdict); the home "today" started at
+05:30 IST (server-local midnight on a UTC box). **Left:** W8 (Project ID data fix),
+TST clean-up of 9001-ETBIC-TST (scripts ready, run by the owner), D11.
 
 **Part W is live** (PRs #23 and #24, deployed by the owner from `main` on
 2026-11-28; smoke test passed; no migrations). Shipped: W1–W7, plus
