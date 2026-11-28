@@ -42,17 +42,22 @@ export function CityBar({ rows }: { rows: CityRow[] }) {
         <div key={r.city} className="flex items-center gap-2 text-xs">
           <span className="w-20 shrink-0 truncate text-ink-soft">{r.city}</span>
           <div
-            className="flex h-4 flex-1 overflow-hidden rounded bg-muted"
+            className="flex h-6 flex-1 overflow-hidden rounded bg-muted text-[10px] font-semibold tabular-nums"
             title={`${r.city}: ${r.newParticipants} new participants + ${r.followUps} follow ups`}
           >
             <div
-              className="h-full bg-accent"
+              className="flex h-full items-center justify-center overflow-hidden bg-accent text-on-accent"
               style={{ width: `${(r.newParticipants / max) * 100}%` }}
-            />
+            >
+              {/* Too thin a sliver to fit a number: the tooltip has it. */}
+              {r.newParticipants / max >= 0.03 && r.newParticipants}
+            </div>
             <div
-              className="h-full bg-accent/45"
+              className="flex h-full items-center justify-center overflow-hidden bg-accent/45 text-ink"
               style={{ width: `${(r.followUps / max) * 100}%` }}
-            />
+            >
+              {r.followUps / max >= 0.03 && r.followUps}
+            </div>
           </div>
           <span className="w-8 text-right tabular-nums text-ink">
             {r.collected}
