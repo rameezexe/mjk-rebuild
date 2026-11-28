@@ -70,8 +70,15 @@ export interface DashboardSpecimen {
 /** A city row: totals plus specimen-wise counts. */
 export interface CityRow {
   city: string;
+  /** Trips collected in range: new participants plus follow-ups. */
   collected: number;
+  /** Trips that were the patient's first visit. */
+  newParticipants: number;
+  /** Trips 2+ for a patient. */
+  followUps: number;
+  /** Trips that reached the lab. */
   submitted: number;
+  /** Tubes per specimen, across the trips in range. */
   specimens: Record<string, number>;
 }
 
@@ -85,6 +92,8 @@ export interface LabRow {
   lab: string;
   city: string;
   collected: number;
+  newParticipants: number;
+  followUps: number;
   submitted: number;
 }
 

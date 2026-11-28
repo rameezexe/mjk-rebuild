@@ -37,6 +37,12 @@ const STATUS_LABELS: Record<string, string> = {
   COMPLETED: "Completed",
 };
 
+/** A trip is either with the rider or handed in at the lab (which sets
+ *  COMPLETED directly). AT_LAB and REPORT_COLLECTED are legacy stages no trip
+ *  reaches any more, so they stay out of the filter; their labels above only
+ *  keep an old row readable. */
+const FILTER_STATUSES = ["COLLECTED", "COMPLETED"] as const;
+
 /** How each verification verdict should read to an admin. */
 const CHECK: Record<
   LocationCheck,
@@ -246,9 +252,9 @@ function TransportContent() {
             className="sm:w-52"
           >
             <option value="">Any status</option>
-            {Object.entries(STATUS_LABELS).map(([k, v]) => (
+            {FILTER_STATUSES.map((k) => (
               <option key={k} value={k}>
-                {v}
+                {STATUS_LABELS[k]}
               </option>
             ))}
           </Select>
