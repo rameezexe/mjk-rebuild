@@ -199,6 +199,14 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didPopNext() => _load();
 
+  String get _bagDetail {
+    final inBag = _counts?.samplesInBag;
+    final today = _counts?.samplesCollectedToday;
+    if (inBag == null || today == null) return 'Samples still with you';
+    return '$inBag ${inBag == 1 ? 'sample' : 'samples'} with you · '
+        '$today collected today';
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
     unawaited(_loadDraft());
@@ -414,8 +422,10 @@ class _HomeScreenState extends State<HomeScreen>
                     right: _ActionBox(
                       icon: Icons.inventory_2_outlined,
                       label: 'Collected, not at lab',
-                      detail: 'Samples still with you',
-                      count: _counts?.toSubmitToLab,
+                      // In samples -- tubes -- as the NGO counts them (A5),
+                      // when the server sends them; patients otherwise.
+                      detail: _bagDetail,
+                      count: _counts?.samplesInBag ?? _counts?.toSubmitToLab,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COLLECTED',
                         title: 'Collected, not at lab',

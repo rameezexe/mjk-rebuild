@@ -459,9 +459,17 @@ class QueueCounts {
     required this.completed,
     this.pending = const [],
     this.today,
+    this.samplesInBag,
+    this.samplesCollectedToday,
   });
 
   final int toSubmitToLab;
+
+  /// Tubes -- the NGO's "samples" -- still not at the lab, and tubes this rider
+  /// collected today (Indian date). Null on a server from before Dec 2026,
+  /// which counts only patients.
+  final int? samplesInBag;
+  final int? samplesCollectedToday;
   final int awaitingReport;
   final int reportsToDeliver;
   final int completed;
@@ -483,6 +491,9 @@ class QueueCounts {
         today: json['today'] == null
             ? null
             : TodaysRun.fromJson(json['today'] as Map<String, dynamic>),
+        samplesInBag: (json['samples'] as Map?)?['inBag'] as int?,
+        samplesCollectedToday:
+            (json['samples'] as Map?)?['collectedToday'] as int?,
       );
 }
 
