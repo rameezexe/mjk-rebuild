@@ -243,8 +243,8 @@ void main() {
       expect(find.text('Annexure pages'), findsOneWidget);
       await t.runAsync(() => t.tap(find.text('Continue')));
       await settle(t);
-      expect(input('Name *'), findsOneWidget);
-      await t.enterText(input('Name *'), 'Edited Child');
+      expect(input('Participant Name *'), findsOneWidget);
+      await t.enterText(input('Participant Name *'), 'Edited Child');
       expect(t.widget<TextField>(input('Months')).controller!.text, '4');
       expect(
         t.widget<TextField>(input('Nikshay ID (optional)')).controller!.text,
@@ -272,7 +272,7 @@ void main() {
       await t.runAsync(() => t.tap(find.text('Back')));
       await settle(t);
       expect(
-        t.widget<TextField>(input('Name *')).controller!.text,
+        t.widget<TextField>(input('Participant Name *')).controller!.text,
         'Edited Child',
       );
       // Save a render for visual inspection of the phone-size native form.
@@ -365,7 +365,7 @@ void main() {
     );
     await t.tap(find.text('open'));
     await settle(t);
-    expect(find.text('Pickup and sample box'), findsOneWidget);
+    expect(find.text('Sample Pick up and cold chain tracking'), findsOneWidget);
     // Android back: PopScope blocks it and asks first.
     await t.runAsync(() => t.binding.handlePopRoute());
     await settle(t);
@@ -694,10 +694,10 @@ void main() {
         await settle(t);
         expect(find.text('Check and sign'), findsOneWidget);
         for (final row in [
-          'Pickup and sample box',
+          'Sample Pick up and cold chain tracking',
           'Consent',
           'Annexure pages',
-          'Child details',
+          'Participants details',
           'Contacts, specimens and lab',
         ]) {
           expect(
@@ -716,8 +716,8 @@ void main() {
         expect(find.text('Save sample'), findsOneWidget);
 
         // An ordinary Continue again once back at Review.
-        await tapRow(t, 'Child details');
-        await t.enterText(input('Name *'), 'Edited Child');
+        await tapRow(t, 'Participants details');
+        await t.enterText(input('Participant Name *'), 'Edited Child');
         await t.runAsync(() => t.tap(find.text('Back to review')));
         await settle(t);
         expect(find.text('Check and sign'), findsOneWidget);
@@ -746,7 +746,7 @@ void main() {
       await settle(t);
       expect(find.text('Check and sign'), findsOneWidget);
 
-      await tapRow(t, 'Pickup and sample box');
+      await tapRow(t, 'Sample Pick up and cold chain tracking');
       expect(find.text('Step 1 of 6'), findsOneWidget);
       expect(find.byType(SampleFormScreen), findsNothing);
       await t.runAsync(() => t.tap(find.text('Back to review')));
@@ -999,13 +999,13 @@ void main() {
     await settle(t);
     expect(find.text('COLLECTED FROM *'), findsOneWidget);
     expect(find.text('Photo of the sample box *'), findsOneWidget);
-    expect(find.text('Box temperature (optional)'), findsOneWidget);
+    expect(find.text('Box temperature *'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
     await settle(t);
   });
 
   // D6: steps 4 and 5 opened with an empty band at the top of their card.
-  for (final (page, header) in [(1, 'CHILD'), (2, 'PARENT OR GUARDIAN')]) {
+  for (final (page, header) in [(1, 'PARTICIPANT'), (2, 'PARENT OR GUARDIAN')]) {
     testWidgets('D6: step ${page + 3} starts at the top of its card', (
       t,
     ) async {
@@ -1060,13 +1060,13 @@ void main() {
     await t.runAsync(() => seed(page: 1));
     await t.runAsync(() => t.pumpWidget(host(SampleFormScreen(draft: draft))));
     await settle(t);
-    await t.enterText(input('Name *'), 'Child9');
+    await t.enterText(input('Participant Name *'), 'Child9');
     await t.runAsync(() => t.tap(find.text('Continue')));
     await settle(t);
     await t.runAsync(() => t.tap(find.text('OK')));
     await settle(t);
     expect(find.text('A name cannot contain numbers'), findsOneWidget);
-    await t.enterText(input('Name *'), 'Child');
+    await t.enterText(input('Participant Name *'), 'Child');
     await t.pump();
     expect(find.text('A name cannot contain numbers'), findsNothing);
     await t.pumpWidget(const SizedBox.shrink());

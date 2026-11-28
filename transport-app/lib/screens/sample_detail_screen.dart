@@ -331,7 +331,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                       // CHG-5 dropped "trip" from everything a reader sees.
                       if (s.tubes.isNotEmpty) ...[
                         const SizedBox(height: 22),
-                        const SectionHeader('Tubes collected'),
+                        const SectionHeader('Samples collected'),
                         Card(
                           child: Padding(
                             padding: const EdgeInsets.all(14),
@@ -364,7 +364,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                       if (s.canAddTubeToCurrentTrip) ...[
                         const SizedBox(height: 14),
                         _AnotherTubeCard(
-                          title: 'Add a tube to this collection',
+                          title: 'Add a sample to this collection',
                           remaining: s.remainingSpecimenKinds
                               .map((k) => specimenName(k))
                               .toList(),
@@ -508,7 +508,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                   ? (isNext && !recoverable
                                       ? const Text(
                                           'Next step. Done at the lab, with '
-                                          'the other samples you hand over.',
+                                          'the other samples you submit.',
                                           style: TextStyle(
                                               fontSize: 13,
                                               color: AppColors.inkSoft),
@@ -538,7 +538,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                                             const Text(
                                                 'Unverified: the phone could '
                                                 'not confirm the place, so the '
-                                                'rider confirmed it.',
+                                                'MJK Staff confirmed it.',
                                                 style: TextStyle(
                                                     fontSize: 13,
                                                     color: AppColors.warn)),
@@ -639,7 +639,7 @@ class _AnotherTubeCard extends StatelessWidget {
   const _AnotherTubeCard({
     required this.remaining,
     required this.onTap,
-    this.title = 'Collect another tube',
+    this.title = 'Collect another sample',
   });
 
   final List<String> remaining;

@@ -413,12 +413,12 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     right: _ActionBox(
                       icon: Icons.inventory_2_outlined,
-                      label: 'In my bag',
-                      detail: 'Collected, not yet at the lab',
+                      label: 'Collected, not at lab',
+                      detail: 'Samples still with you',
                       count: _counts?.toSubmitToLab,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COLLECTED',
-                        title: 'In my bag',
+                        title: 'Collected, not at lab',
                       )),
                     ),
                   ),
@@ -432,12 +432,12 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                     right: _ActionBox(
                       icon: Icons.science_outlined,
-                      label: 'Given to lab',
-                      detail: 'Handed over to the lab — done',
+                      label: 'Submitted to lab',
+                      detail: 'Submitted to the lab — done',
                       count: _counts?.completed,
                       onTap: () => _open(const SamplesScreen(
                         status: 'COMPLETED',
-                        title: 'Given to lab',
+                        title: 'Submitted to lab',
                       )),
                     ),
                   ),

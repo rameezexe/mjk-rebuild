@@ -202,7 +202,7 @@ class _SampleCard extends StatelessWidget {
                           ),
                         if (tubes > 0)
                           StatusPill(
-                            '$tubes ${tubes == 1 ? 'tube' : 'tubes'}',
+                            '$tubes ${tubes == 1 ? 'sample' : 'samples'}',
                             tone: ChipTone.accent,
                           ),
                       ],

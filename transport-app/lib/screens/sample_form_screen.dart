@@ -502,9 +502,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
   String? get _blocker {
     if (_annexure.isEmpty) return 'Photograph the annexure.';
-    if (_sex == null) return "Choose the child's sex.";
+    if (_sex == null) return "Choose the participant's sex.";
     if (_ageYears.text.trim().isEmpty && _ageMonths.text.trim().isEmpty) {
-      return "Enter the child's age.";
+      return "Enter the participant's age.";
     }
     if (_city == null) return 'Choose the city.';
     if (_district == null) return 'Choose the TB district.';
@@ -526,9 +526,9 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   String? _pageBlocker(int page) {
     if (page == 0 && _annexure.isEmpty) return 'Photograph the annexure.';
     if (page == 1) {
-      if (_sex == null) return "Choose the child's sex.";
+      if (_sex == null) return "Choose the participant's sex.";
       if (_ageYears.text.trim().isEmpty && _ageMonths.text.trim().isEmpty) {
-        return "Enter the child's age.";
+        return "Enter the participant's age.";
       }
       if (_city == null) return 'Choose the city.';
       if (_district == null) return 'Choose the TB district.';
@@ -763,13 +763,13 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
     const titles = [
       'Annexure pages',
-      'Child details',
+      'Participants details',
       'Contacts, specimens and lab',
       'Check and sign',
     ];
     const hints = [
       'Photograph every annexure page. Start with the QR sticker page.',
-      'Enter the child’s details and programme registration.',
+      'Enter the participant’s details and programme registration.',
       'Add at least one family contact, then confirm the specimens and lab.',
       'Review the collection and take the acknowledgement before saving.',
     ];
@@ -865,7 +865,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                     widget.draft.labelCodes.isEmpty
                         ? 'Scanned code'
                         : '${widget.draft.labelCodes.length} '
-                              '${widget.draft.labelCodes.length == 1 ? "tube" : "tubes"} '
+                              '${widget.draft.labelCodes.length == 1 ? "sample" : "samples"} '
                               'scanned',
                     style: const TextStyle(fontSize: 13),
                   ),
@@ -909,13 +909,13 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                         formKey: _pageForms[1],
                         checked: _checkedPages.contains(1),
                         children: [
-                          const SectionHeader('Child'),
+                          const SectionHeader('Participant'),
                           TextFormField(
                             controller: _name,
                             textCapitalization: TextCapitalization.words,
                             scrollPadding: fieldScrollPadding,
                             decoration: const InputDecoration(
-                              labelText: 'Name *',
+                              labelText: 'Participant Name *',
                             ),
                             validator: (v) => (v?.trim().isEmpty ?? true)
                                 ? 'Required'
@@ -1033,7 +1033,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                           ),
 
                           const SizedBox(height: 22),
-                          const SectionHeader('Where the child is registered'),
+                          const SectionHeader('Where the participant is registered'),
                           AppDropdown<ProgrammeCity>(
                             initialValue: _city,
                             decoration: const InputDecoration(
@@ -1184,7 +1184,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
                           const SizedBox(height: 18),
                           _ChoiceRow(
-                            label: 'Type of patient *',
+                            label: 'Referred From *',
                             value: _patientType,
                             options: const {
                               'PUBLIC': 'Public',
@@ -1287,7 +1287,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
     final labName =
         labs.where((l) => l.id == _irlLabId).firstOrNull?.name ?? '—';
     final values = <String, String>{
-      'Child': _name.text,
+      'Participant Name': _name.text,
       'Age':
           '${_ageYears.text.isEmpty ? "0" : _ageYears.text} years · ${_ageMonths.text.isEmpty ? "0" : _ageMonths.text} months',
       'Sex':
@@ -1360,11 +1360,11 @@ class _SampleFormScreenState extends State<SampleFormScreen>
               // Pickup and consent sit on the screen underneath, which keeps
               // its state only through the draft -- so only when there is one.
               if (_draftable) ...[
-                _editRow('Pickup and sample box', -2),
+                _editRow('Sample Pick up and cold chain tracking', -2),
                 _editRow('Consent', -1),
               ],
               _editRow('Annexure pages', 0),
-              _editRow('Child details', 1),
+              _editRow('Participants details', 1),
               _editRow('Contacts, specimens and lab', 2),
             ],
           ),
@@ -1504,8 +1504,8 @@ class _ScannedSpecimens extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           names.length == 1
-              ? 'From the tube you scanned.'
-              : 'From the ${names.length} tubes you scanned.',
+              ? 'From the sample you scanned.'
+              : 'From the ${names.length} samples you scanned.',
           style: const TextStyle(fontSize: 13, color: AppColors.inkSoft),
         ),
       ],

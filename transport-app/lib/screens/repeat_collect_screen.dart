@@ -295,7 +295,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
     final d = widget.draft;
     final n = _annexure.length;
     final rows = <String, String>{
-      'Tubes': widget.tubeNames.isEmpty ? '—' : widget.tubeNames.join(', '),
+      'Samples': widget.tubeNames.isEmpty ? '—' : widget.tubeNames.join(', '),
       'Pickup': d.pickupKind == 'HOUSE'
           ? 'Patient’s house'
           : d.pickupName ?? 'Hospital',
@@ -412,7 +412,7 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
             title: _page == 0 ? 'Annexure pages' : 'Check and sign',
             subtitle: _page == 0
                 ? 'Add this visit’s annexure pages, starting with the QR sticker.'
-                : 'Check this visit, then take the signature of whoever handed over the tubes.',
+                : 'Check this visit, then take the signature of whoever handed over the samples.',
           ),
           Card(
             child: Padding(

@@ -132,9 +132,9 @@ void main() {
       final api = ApiClient(client: MockClient((r) async => http.Response(s3, 200)));
       await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
       await t.pumpAndSettle();
-      await t.scrollUntilVisible(find.text('Add a tube to this collection'), 200);
-      expect(find.text('Add a tube to this collection'), findsOneWidget);
-      expect(find.text('Collect another tube'), findsNothing);
+      await t.scrollUntilVisible(find.text('Add a sample to this collection'), 200);
+      expect(find.text('Add a sample to this collection'), findsOneWidget);
+      expect(find.text('Collect another sample'), findsNothing);
     });
 
     testWidgets('re-signing uploads to the collect stage, then the warning clears', (t) async {
@@ -338,10 +338,10 @@ void main() {
       expect(bodies.length, 2);
       expect(bodies[0]['geofenceOverridden'], false);
       expect(bodies[1]['geofenceOverridden'], true);
-      expect(find.text('1 sample handed over'), findsOneWidget);
-      expect(find.text('Handed over to Bandra IRL.'), findsOneWidget);
+      expect(find.text('2 samples submitted'), findsOneWidget);
+      expect(find.text('Submitted to Bandra IRL.'), findsOneWidget);
       // B4: behind the popup the button says it is done, not still spinning.
-      expect(find.text('Handed over'), findsOneWidget);
+      expect(find.text('Submitted'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
@@ -373,7 +373,7 @@ void main() {
       expect(requests, contains('POST /api/transport/samples/other-sample/legs'));
       // Its signature still goes on, so the hand-over is not left half-evidenced.
       expect(requests, contains('POST /api/transport/samples/${first.id}/photos/signature'));
-      expect(find.text('2 samples handed over'), findsOneWidget);
+      expect(find.text('4 samples submitted'), findsOneWidget);
     });
   });
 
@@ -402,7 +402,7 @@ void main() {
       expect(find.text('Handing over 2 of 2…'), findsOneWidget);
       gate.complete();
       await settleTicking(t);
-      expect(find.text('2 samples handed over'), findsOneWidget);
+      expect(find.text('4 samples submitted'), findsOneWidget);
     });
 
     testWidgets('a failure on the second says the first went through', (t) async {
@@ -427,7 +427,7 @@ void main() {
       failB = false;
       await t.tap(find.text('Submit the remaining 1 sample'));
       await settleTicking(t);
-      expect(find.text('2 samples handed over'), findsOneWidget);
+      expect(find.text('4 samples submitted'), findsOneWidget);
     });
   });
 
@@ -534,7 +534,7 @@ void main() {
       final leg = (await signOff(t, gps: NoFixLocation.new)).single;
       expect(leg['latitude'], 19.0);
       expect(leg['accuracyM'], 30);
-      expect(find.text('Handed over to Bandra IRL.'), findsOneWidget);
+      expect(find.text('Submitted to Bandra IRL.'), findsOneWidget);
     });
 
     testWidgets('a young check-in fix is sent as it is, without asking GPS', (t) async {
@@ -565,7 +565,7 @@ void main() {
       final legs = await signOff(t, samples: 3, gps: (api) => gps = NoFixLocation(api));
       expect(gps.asked, 1);
       expect(legs.map((l) => l['latitude']), everyElement(19.0));
-      expect(find.text('3 samples handed over'), findsOneWidget);
+      expect(find.text('6 samples submitted'), findsOneWidget);
     });
   });
 
@@ -598,8 +598,8 @@ void main() {
       await t.pump();
       await t.tap(find.text('Continue to sign-off'));
       await t.pumpAndSettle();
-      expect(find.text('Tick every tube'), findsOneWidget);
-      expect(find.textContaining('Not every tube is ticked for: Test Child'), findsOneWidget);
+      expect(find.text('Tick every sample'), findsOneWidget);
+      expect(find.textContaining('Not every sample is ticked for: Test Child'), findsOneWidget);
       expect(find.byType(SubmitAckScreen), findsNothing);
 
       // Every tube ticked: through to the sign-off.
@@ -685,7 +685,7 @@ void main() {
           fix: Fix(latitude: 19.07, longitude: 72.87, accuracyM: 10, capturedAt: DateTime.now(), isMocked: false)))));
       await t.pumpAndSettle();
       expect(find.text('Step 2 of 3'), findsOneWidget);
-      expect(find.text('Tubes to hand over'), findsOneWidget);
+      expect(find.text('Sample selection'), findsOneWidget);
       expect(find.text('Stool 1'), findsOneWidget);
     });
 
@@ -703,7 +703,7 @@ void main() {
       await t.pumpWidget(host(api, SubmitAckScreen(draft: draft, samples: [sample], ticked: {sample.id: {'STOOL_1'}})));
       await t.pump(const Duration(milliseconds: 500));
       expect(find.text('Step 3 of 3'), findsOneWidget);
-      expect(find.text('Lab sign-off'), findsOneWidget);
+      expect(find.text('Submission to lab'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, 'Lab Tech');
       await sign(t);
       await t.tap(find.textContaining('Submit 1 sample'));
@@ -826,7 +826,7 @@ void main() {
     expect(find.text('Consent form — 1 page'), findsOneWidget);
 
     await t.scrollUntilVisible(find.textContaining('Unverified:'), 200);
-    expect(find.textContaining('rider confirmed it'), findsOneWidget);
+    expect(find.textContaining('MJK Staff confirmed it'), findsOneWidget);
     // The next stage is not bold: tapping it does nothing.
     final submit = t.widget<Text>(find.text('Submit to lab'));
     expect(submit.style!.fontWeight, isNot(FontWeight.w700));
@@ -840,7 +840,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.widgetWithText(Card, 'Test Child'), findsOneWidget);
     expect(find.text('0003-ETBIC-MUM/2026'), findsOneWidget);
-    expect(find.text('2 tubes'), findsOneWidget);
+    expect(find.text('2 samples'), findsOneWidget);
     final leg = (jsonDecode(s3)['legs'] as List).first['occurredAt'] as String;
     expect(find.text(dayAndTime(DateTime.parse(leg).toLocal())), findsOneWidget);
   });

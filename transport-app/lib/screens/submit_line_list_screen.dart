@@ -144,11 +144,11 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.checklist, color: AppColors.warn, size: 30),
-        title: const Text('Tick every tube'),
+        title: const Text('Tick every sample'),
         content: Text(
-          'Not every tube is ticked for: ${partial.map(nameOf).join(', ')}.\n\n'
-          'A patient is handed over with all of their tubes. Tick the rest, '
-          'or untick all of this patient\'s tubes to hand them over later.',
+          'Not every sample is ticked for: ${partial.map(nameOf).join(', ')}.\n\n'
+          'A patient is submitted with all of their samples. Tick the rest, '
+          'or untick all of this patient\'s samples to submit them later.',
           textAlign: TextAlign.center,
         ),
         actionsAlignment: MainAxisAlignment.center,
@@ -222,9 +222,9 @@ class _SubmitLineListScreenState extends State<SubmitLineListScreen> {
                             return const CollectionSteps(
                               current: 1,
                               labels: handOverStepLabels,
-                              title: 'Tubes to hand over',
+                              title: 'Sample selection',
                               subtitle: 'Tap a patient to tick all their '
-                                  'tubes for this hand-over.',
+                                  'samples for this submission.',
                             );
                           }
                           i -= 1;

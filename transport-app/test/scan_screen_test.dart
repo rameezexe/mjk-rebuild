@@ -63,8 +63,8 @@ void main() {
 
   testWidgets('"Collect it" brings the tube it asked about (A8)', (t) async {
     await open(t, ScanScreen(repeatFor: patient, firstTube: tube));
-    expect(find.text('1 tube scanned'), findsOneWidget);
-    expect(find.text('Continue with 1 tube'), findsOneWidget);
+    expect(find.text('1 sample scanned'), findsOneWidget);
+    expect(find.text('Continue with 1 sample'), findsOneWidget);
   });
 
   testWidgets('a swab tube is "Swab 1", as on the sample record (D4)', (
@@ -84,11 +84,11 @@ void main() {
     expect(find.text('Test Child'), findsOneWidget);
     expect(
       find.text(
-        'Scan this visit’s tubes for Test Child (0001-ETBIC-TST/2026).',
+        'Scan this visit’s samples for Test Child (0001-ETBIC-TST/2026).',
       ),
       findsOneWidget,
     );
-    expect(find.text('ONE PATIENT · EVERY TUBE'), findsNothing);
+    expect(find.text('ONE QR FOR ONE SAMPLE'), findsNothing);
     expect(find.text('Let’s start with the labels.'), findsNothing);
   });
 
@@ -96,9 +96,9 @@ void main() {
     t,
   ) async {
     await open(t, ScanScreen(addTo: patient));
-    expect(find.text('ADDING TUBES'), findsOneWidget);
+    expect(find.text('ADDING SAMPLES'), findsOneWidget);
     expect(find.text('Test Child'), findsOneWidget);
-    expect(find.text('ONE PATIENT · EVERY TUBE'), findsNothing);
+    expect(find.text('ONE QR FOR ONE SAMPLE'), findsNothing);
     expect(find.text('Let’s start with the labels.'), findsNothing);
   });
 
@@ -106,7 +106,7 @@ void main() {
     t,
   ) async {
     await open(t, ScanScreen(repeatFor: patient, firstTube: tube));
-    final cont = find.text('Continue with 1 tube');
+    final cont = find.text('Continue with 1 sample');
     expect(cont, findsOneWidget);
     expect(
       find.ancestor(of: cont, matching: find.byType(SingleChildScrollView)),
@@ -137,12 +137,12 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     expect(find.text('Leave the scanner?'), findsOneWidget);
-    expect(find.textContaining('The 1 scanned tube will be dropped'), findsOne);
+    expect(find.textContaining('The 1 scanned sample will be dropped'), findsOne);
     expect(find.textContaining('scan it again'), findsOne);
 
     await t.tap(find.text('Keep scanning'));
     await t.pumpAndSettle();
-    expect(find.text('1 tube scanned'), findsOneWidget);
+    expect(find.text('1 sample scanned'), findsOneWidget);
 
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
@@ -191,8 +191,8 @@ void main() {
     expect(find.textContaining('belongs to a different patient'), findsOne);
     expect(haptics, isNotEmpty);
     expect(find.byType(SnackBar), findsNothing);
-    expect(find.text('1 tube scanned'), findsOneWidget);
-    final cont = find.text('Continue with 1 tube');
+    expect(find.text('1 sample scanned'), findsOneWidget);
+    final cont = find.text('Continue with 1 sample');
     await t.ensureVisible(cont);
     await t.pump();
     expect(cont.hitTestable(), findsOneWidget);
