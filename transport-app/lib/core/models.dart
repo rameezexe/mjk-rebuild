@@ -287,13 +287,30 @@ class Sample {
   /// The annexure pages of the most recent collection — the leg a new page is
   /// added to, chosen the way the server chooses it. Empty when no collection
   /// has been recorded yet.
-  List<String> get latestAnnexureKeys {
+  List<String> get latestAnnexureKeys =>
+      _latestCollection?.annexurePhotoKeys ?? const [];
+
+  SampleLeg? get _latestCollection {
     SampleLeg? latest;
     for (final l in legs) {
       if (l.stage != Stage.collectFromPoint) continue;
       if (latest == null || l.round > latest.round) latest = l;
     }
-    return latest?.annexurePhotoKeys ?? const [];
+    return latest;
+  }
+
+  /// The annexure pages of every collection before the latest one, oldest
+  /// first, leaving out visits that have none. Read-only history: new pages
+  /// always go to the latest collection (see [latestAnnexureKeys]).
+  List<SampleLeg> get earlierAnnexures {
+    final latest = _latestCollection;
+    return [
+      for (final l in legs)
+        if (l.stage == Stage.collectFromPoint &&
+            !identical(l, latest) &&
+            l.annexurePhotoKeys.isNotEmpty)
+          l,
+    ]..sort((a, b) => a.round.compareTo(b.round));
   }
 
   /// The next stage this sample is waiting for, or null when this trip is done.

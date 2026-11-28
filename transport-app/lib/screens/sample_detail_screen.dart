@@ -375,6 +375,7 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                       _AnnexureCard(
                         pages: s.latestAnnexureKeys,
                         legacyKey: s.annexurePhotoKey,
+                        earlier: s.earlierAnnexures,
                         // The server files a page on the latest collection;
                         // with none recorded there is nowhere for it to go.
                         canAdd: s.legs
@@ -727,11 +728,13 @@ class _DocumentTile extends StatelessWidget {
 
 /// The patient's Annexure for the most recent collection, page by page, with a
 /// way to add a page signed after the rider left. A sample from before Nov 2026
-/// shows its single annexure instead.
+/// shows its single annexure instead. Earlier visits' pages are listed below,
+/// read-only, by visit date.
 class _AnnexureCard extends StatelessWidget {
   const _AnnexureCard({
     required this.pages,
     required this.legacyKey,
+    required this.earlier,
     required this.canAdd,
     required this.busy,
     required this.onAdd,
@@ -740,6 +743,7 @@ class _AnnexureCard extends StatelessWidget {
 
   final List<String> pages;
   final String? legacyKey;
+  final List<SampleLeg> earlier;
   final bool canAdd;
   final bool busy;
   final VoidCallback onAdd;
@@ -747,7 +751,12 @@ class _AnnexureCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final attached = pages.isNotEmpty || legacyKey != null;
+    // "Attached" for the tick means the patient has an annexure on record at
+    // all: an earlier visit's pages count, so a repeat visit is not shown as
+    // "Not attached" before its own pages are added.
+    final attached =
+        pages.isNotEmpty || legacyKey != null || earlier.isNotEmpty;
+    final thisVisitEmpty = pages.isEmpty && legacyKey == null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -776,6 +785,15 @@ class _AnnexureCard extends StatelessWidget {
             if (!attached) ...[
               const SizedBox(height: 4),
               const Text('Not attached',
+                  style: TextStyle(fontSize: 13, color: AppColors.inkFaint)),
+            ] else if (thisVisitEmpty) ...[
+              const SizedBox(height: 4),
+              const Text('None yet for the latest collection',
+                  style: TextStyle(fontSize: 13, color: AppColors.inkFaint)),
+            ] else if (earlier.isNotEmpty) ...[
+              // With history below, say which visit these pages belong to.
+              const SizedBox(height: 4),
+              const Text('Latest collection',
                   style: TextStyle(fontSize: 13, color: AppColors.inkFaint)),
             ],
             if (pages.isNotEmpty || legacyKey != null || canAdd) ...[
@@ -806,6 +824,33 @@ class _AnnexureCard extends StatelessWidget {
                           ),
                 ],
               ),
+            ],
+            if (earlier.isNotEmpty) ...[
+              const Divider(height: 24),
+              const Text('Earlier collections',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.inkSoft)),
+              for (final leg in earlier) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Visit ${leg.round} · ${dayAndTime(leg.occurredAt)}',
+                  style:
+                      const TextStyle(fontSize: 13, color: AppColors.inkFaint),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 0; i < leg.annexurePhotoKeys.length; i++)
+                      _PagePill(
+                          page: i + 1,
+                          onTap: () => onView(leg.annexurePhotoKeys[i])),
+                  ],
+                ),
+              ],
             ],
           ],
         ),

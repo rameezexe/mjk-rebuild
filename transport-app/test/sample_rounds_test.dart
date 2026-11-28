@@ -373,4 +373,43 @@ void main() {
       expect(s.signerOptions, isEmpty);
     });
   });
+
+  group('annexures across visits', () {
+    Map<String, dynamic> collect(int round, List<String> keys) =>
+        {..._leg('COLLECT_FROM_POINT', round: round), 'annexurePhotoKeys': keys};
+
+    test('earlier visits are listed oldest first, the latest is not', () {
+      final s = Sample.fromJson(_sample(currentRound: 3, legs: [
+        collect(3, ['c1']),
+        collect(1, ['a1', 'a2']),
+        _leg('SUBMIT_TO_LAB'),
+        collect(2, ['b1']),
+      ]));
+      expect(s.latestAnnexureKeys, ['c1']);
+      expect(s.earlierAnnexures.map((l) => l.round), [1, 2]);
+      expect(s.earlierAnnexures.first.annexurePhotoKeys, ['a1', 'a2']);
+    });
+
+    test('a visit with no pages is left out', () {
+      final s = Sample.fromJson(_sample(currentRound: 2, legs: [
+        collect(1, []),
+        collect(2, ['b1']),
+      ]));
+      expect(s.earlierAnnexures, isEmpty);
+    });
+
+    test('earlier pages still show while the latest visit has none', () {
+      final s = Sample.fromJson(_sample(currentRound: 2, legs: [
+        collect(1, ['a1']),
+        collect(2, []),
+      ]));
+      expect(s.latestAnnexureKeys, isEmpty);
+      expect(s.earlierAnnexures.single.round, 1);
+    });
+
+    test('a first visit has no history', () {
+      final s = Sample.fromJson(_sample(legs: [collect(1, ['a1'])]));
+      expect(s.earlierAnnexures, isEmpty);
+    });
+  });
 }
