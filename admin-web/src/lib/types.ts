@@ -135,6 +135,9 @@ export interface PatientRow {
    */
   collectLatitude: number | null;
   collectLongitude: number | null;
+  /** Box temperature logged at pickup and at the lab, if the rider gave one. */
+  collectTempC: number | null;
+  labTempC: number | null;
 }
 
 export interface Demographics {
@@ -158,6 +161,31 @@ export interface DashboardReport {
   patients: PatientRow[];
   demographics: Demographics;
   trend: TrendPoint[];
+  /** Today (Indian time), whatever the date filter: tubes per city. */
+  today: {
+    date: string;
+    rows: { city: string; collected: number; submitted: number }[];
+  };
+  transport: {
+    overall: TransportStats;
+    cities: (TransportStats & { city: string })[];
+    sites: (TransitHours & { city: string; site: string })[];
+    /** Trips whose lab time was before collection or over a week after it. */
+    excluded: number;
+  };
+}
+
+/** Collection -> lab hours over the trips that have both legs. */
+export interface TransitHours {
+  trips: number;
+  avgHours: number | null;
+  medianHours: number | null;
+}
+
+export interface TransportStats extends TransitHours {
+  /** Box temperature readings across pickup and lab legs. */
+  readings: number;
+  avgTempC: number | null;
 }
 
 export interface IrlLab {

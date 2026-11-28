@@ -25,10 +25,11 @@ const base = {
   irlLab: { name: 'IRL Mumbai' },
   collectionPoint: null,
 };
-const leg = (stage: string, round: number, at: string) => ({
+const leg = (stage: string, round: number, at: string, temp?: number) => ({
   stage,
   round,
   occurredAt: ist(at),
+  temperatureC: temp ?? null,
   latitude: null,
   longitude: null,
   courier: { name: 'Rider' },
@@ -54,8 +55,8 @@ const repeatPatient = {
   createdAt: ist('2026-11-12 09:00'),
   currentRound: 2,
   legs: [
-    leg('COLLECT_FROM_POINT', 1, '2026-11-12 09:00'),
-    leg('SUBMIT_TO_LAB', 1, '2026-11-12 14:00'),
+    leg('COLLECT_FROM_POINT', 1, '2026-11-12 09:00', 6.5),
+    leg('SUBMIT_TO_LAB', 1, '2026-11-12 14:00', 8.5),
     leg('COLLECT_FROM_POINT', 2, '2026-11-13 10:00'),
     leg('SUBMIT_TO_LAB', 2, '2026-11-14 09:00'),
   ],
@@ -86,7 +87,7 @@ const mjkCoded = {
   labels: [],
 };
 
-function report(from?: string, to?: string) {
+function report(from?: string, to?: string, extra: object[] = []) {
   const prisma = {
     programmeCity: {
       findMany: jest
@@ -98,7 +99,9 @@ function report(from?: string, to?: string) {
         ]),
     },
     sample: {
-      findMany: jest.fn().mockResolvedValue([repeatPatient, mjkCoded]),
+      findMany: jest
+        .fn()
+        .mockResolvedValue([repeatPatient, mjkCoded, ...extra]),
     },
   };
   const service = new SamplesService(prisma as never, {} as never, {} as never);
@@ -181,5 +184,80 @@ describe('dashboardReport counts trips', () => {
       { date: '2026-11-13', collected: 2, submitted: 0 },
       { date: '2026-11-14', collected: 0, submitted: 1 },
     ]);
+  });
+});
+
+describe('dashboardReport transport and today', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('collection to lab hours per city and site, with temperatures', async () => {
+    const r = await report();
+    const mum = r.transport.cities.find((c) => c.city === 'MUMBAI')!;
+    // 5 h on 12 Nov, 23 h on the 13th -> 14th follow up.
+    expect(mum).toMatchObject({
+      trips: 2,
+      avgHours: 14,
+      medianHours: 14,
+      readings: 2,
+      avgTempC: 7.5,
+    });
+    expect(r.transport.sites).toEqual([
+      {
+        city: 'MUMBAI',
+        site: "Patient's house",
+        trips: 2,
+        avgHours: 14,
+        medianHours: 14,
+      },
+    ]);
+    // Still with the rider: no time yet.
+    expect(r.transport.cities.find((c) => c.city === 'DELHI')).toMatchObject({
+      trips: 0,
+      avgHours: null,
+    });
+    const firstVisit = r.patients.find((p) => p.tube?.endsWith('SW1'))!;
+    expect(firstVisit).toMatchObject({ collectTempC: 6.5, labTempC: 8.5 });
+  });
+
+  it('a lab time before the collect time is left out and counted', async () => {
+    const slip = {
+      ...base,
+      qrCode: '0009-ETBIC-CHN/2026',
+      city: 'CHENNAI',
+      status: 'COMPLETED',
+      specimenKinds: ['SWAB_1'],
+      createdAt: ist('2026-11-13 12:00'),
+      currentRound: 1,
+      legs: [
+        leg('COLLECT_FROM_POINT', 1, '2026-11-13 12:00'),
+        leg('SUBMIT_TO_LAB', 1, '2026-11-13 01:00'),
+      ],
+      labels: [],
+    };
+    const r = await report(undefined, undefined, [slip]);
+    expect(r.transport.excluded).toBe(1);
+    expect(r.transport.cities.find((c) => c.city === 'CHENNAI')).toMatchObject({
+      trips: 0,
+      avgHours: null,
+    });
+  });
+
+  it("today's tiles count tubes collected and submitted today, in IST", async () => {
+    jest.useFakeTimers({
+      now: ist('2026-11-13 23:30'),
+      doNotFake: ['nextTick'],
+    });
+    const r = await report('2026-11-01', '2026-11-05');
+    expect(r.today.date).toBe('2026-11-13');
+    expect(r.today.rows.find((c) => c.city === 'MUMBAI')).toEqual({
+      city: 'MUMBAI',
+      collected: 6,
+      submitted: 0,
+    });
+    expect(r.today.rows.find((c) => c.city === 'DELHI')).toEqual({
+      city: 'DELHI',
+      collected: 2,
+      submitted: 0,
+    });
   });
 });

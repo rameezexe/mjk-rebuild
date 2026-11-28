@@ -122,6 +122,24 @@ function demographicsCsv(r: DashboardReport): Cell[][] {
   ];
 }
 
+const hoursCell = (h: number | null): Cell => h ?? "";
+
+function transportCsv(r: DashboardReport): Cell[][] {
+  const t = r.transport;
+  return [
+    ["City", "Trips timed", "Avg hours", "Median hours", "Temp readings", "Avg temp (°C)"],
+    ...t.cities.map((c) => [c.city, c.trips, hoursCell(c.avgHours), hoursCell(c.medianHours), c.readings, c.avgTempC ?? ""]),
+    ["All cities", t.overall.trips, hoursCell(t.overall.avgHours), hoursCell(t.overall.medianHours), t.overall.readings, t.overall.avgTempC ?? ""],
+    [],
+    ["City", "Pickup site", "Trips timed", "Avg hours", "Median hours"],
+    ...t.sites.map((s) => [s.city, s.site, s.trips, hoursCell(s.avgHours), hoursCell(s.medianHours)]),
+  ];
+}
+
+/** "4.5 h", or a dash when nothing was timed. */
+const hours = (h: number | null) => (h == null ? "—" : `${h} h`);
+const celsius = (c: number | null) => (c == null ? "—" : `${c} °C`);
+
 function ageLabel(y: number | null, m: number | null): string {
   const parts: string[] = [];
   if (y != null && y > 0) parts.push(`${y}y`);
@@ -184,6 +202,8 @@ function patientsCsv(r: DashboardReport): Cell[][] {
     "MJK Staff",
     "IRL lab",
     "Pickup",
+    "Collection temp (°C)",
+    "Lab temp (°C)",
     "All the documents",
   ];
   const body = r.patients.map((p, i) => {
@@ -211,6 +231,8 @@ function patientsCsv(r: DashboardReport): Cell[][] {
       p.courier ?? "",
       p.lab ?? "",
       pickupLabel(p),
+      p.collectTempC ?? "",
+      p.labTempC ?? "",
       `${origin}/transport?q=${encodeURIComponent(p.qrCode)}`,
     ];
   });
@@ -347,6 +369,31 @@ function DashboardContent() {
         </div>
       ) : (
         <div className="space-y-4">
+          {/* -------------------------------------------- today's status */}
+          <Card className="p-4">
+            <h2 className="font-medium text-ink">Today&apos;s status: samples collected and submitted</h2>
+            <p className="mb-3 text-xs text-ink-soft">
+              Status of samples collected and submitted today ({data.today.date}) is presented below. Not affected by the date range.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {data.today.rows.map((c) => (
+                <div key={c.city} className="rounded-lg border border-line bg-surface-soft p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">{c.city}</p>
+                  <div className="mt-2 flex gap-6">
+                    <div>
+                      <p className="text-2xl font-semibold tabular-nums text-ink">{c.collected}</p>
+                      <p className="text-xs text-ink-soft">Collected</p>
+                    </div>
+                    <div>
+                      <p className="text-2xl font-semibold tabular-nums text-ink">{c.submitted}</p>
+                      <p className="text-xs text-ink-soft">Submitted</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
           {/* ---------------------------------------------------- charts */}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card className="p-4">
@@ -483,6 +530,77 @@ function DashboardContent() {
                         <td className={`${TD} text-ink-soft`}>{r.newParticipants}</td>
                         <td className={`${TD} text-ink-soft`}>{r.followUps}</td>
                         <td className={TD}>{r.submitted}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+
+          {/* ------------------------------------------- sheet: transport */}
+          <Section
+            title="Collection to lab: time and temperature"
+            subtitle={`Hours from collection to lab submission, for trips with both recorded, and the average box temperature logged at pickup and at the lab.${
+              data.transport.excluded
+                ? ` ${data.transport.excluded} trip(s) left out: lab time before collection or more than a week after.`
+                : ""
+            }`}
+            onExport={() => requestExport("collection-to-lab", transportCsv)}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-line bg-surface-soft">
+                    <th className={`${TH} text-left`}>City</th>
+                    <th className={TH}>Trips timed</th>
+                    <th className={TH}>Avg time</th>
+                    <th className={TH}>Median time</th>
+                    <th className={TH}>Avg temp</th>
+                    <th className={TH}>Readings</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...data.transport.cities, { city: "All cities", ...data.transport.overall }].map((c) => (
+                    <tr key={c.city} className="border-b border-line/60 last:border-0">
+                      <th className="px-4 py-2.5 text-left font-medium text-ink">{c.city}</th>
+                      <td className={`${TD} text-ink-soft`}>{c.trips}</td>
+                      <td className={TD}>{hours(c.avgHours)}</td>
+                      <td className={`${TD} text-ink-soft`}>{hours(c.medianHours)}</td>
+                      <td className={TD}>{celsius(c.avgTempC)}</td>
+                      <td className={`${TD} text-ink-soft`}>{c.readings}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="overflow-x-auto border-t border-line">
+              <p className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-ink-soft">Site-wise</p>
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-line">
+                    <th className={`${TH} text-left`}>City</th>
+                    <th className={`${TH} text-left`}>Pickup site</th>
+                    <th className={TH}>Trips timed</th>
+                    <th className={TH}>Avg time</th>
+                    <th className={TH}>Median time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.transport.sites.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-6 text-center text-ink-soft">
+                        No trips in range have reached the lab yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.transport.sites.map((s) => (
+                      <tr key={`${s.city}/${s.site}`} className="border-b border-line/60 last:border-0">
+                        <td className="px-4 py-2.5 text-left text-ink-soft">{s.city}</td>
+                        <td className="px-4 py-2.5 text-left font-medium text-ink">{s.site}</td>
+                        <td className={`${TD} text-ink-soft`}>{s.trips}</td>
+                        <td className={TD}>{hours(s.avgHours)}</td>
+                        <td className={`${TD} text-ink-soft`}>{hours(s.medianHours)}</td>
                       </tr>
                     ))
                   )}
