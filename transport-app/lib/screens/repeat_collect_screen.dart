@@ -7,6 +7,7 @@ import 'package:signature/signature.dart';
 import '../core/api_client.dart';
 import '../core/collect_draft.dart';
 import '../core/draft_store.dart';
+import '../core/location.dart';
 import '../core/models.dart';
 import '../core/photos.dart';
 import '../core/sample_saver.dart';
@@ -92,6 +93,21 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
 
   bool _saving = false;
 
+  /// Shows "Getting location…" on the Save button while [SampleSaver] takes
+  /// the collection leg's reading. 15 s at most: it falls back to the reading
+  /// from step one rather than keep the rider waiting.
+  bool _locating = false;
+
+  Future<Fix> _freshFix() async {
+    final gps = context.read<LocationService>();
+    setState(() => _locating = true);
+    try {
+      return await gps.currentFix(timeout: const Duration(seconds: 15));
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
   /// The save went through; the button says so while the confirmation is up.
   bool _saved = false;
   int _page = 0;
@@ -101,7 +117,11 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
   @override
   void initState() {
     super.initState();
-    _saver = SampleSaver(api: context.read<ApiClient>(), draft: widget.draft);
+    _saver = SampleSaver(
+      api: context.read<ApiClient>(),
+      draft: widget.draft,
+      locate: _freshFix,
+    );
     _signature.points = List.of(_work.signaturePoints);
     _loadSigners();
   }
@@ -355,13 +375,22 @@ class _RepeatCollectScreenState extends State<RepeatCollectScreen> {
                   child: _saved
                       ? const DoneButtonLabel('Saved')
                       : _saving
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            ),
+                            if (_locating) ...[
+                              const SizedBox(width: 10),
+                              const Text('Getting location…'),
+                            ],
+                          ],
                         )
                       : Text(_page == 1 ? 'Save sample' : 'Continue'),
                 ),

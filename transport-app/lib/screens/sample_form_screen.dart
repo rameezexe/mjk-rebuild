@@ -9,6 +9,7 @@ import 'package:signature/signature.dart';
 import '../core/api_client.dart';
 import '../core/collect_draft.dart';
 import '../core/draft_store.dart';
+import '../core/location.dart';
 import '../core/models.dart';
 import '../core/name_rules.dart';
 import '../core/photos.dart';
@@ -135,6 +136,21 @@ class _SampleFormScreenState extends State<SampleFormScreen>
 
   bool _saving = false;
 
+  /// Shows "Getting location…" on the Save button while [SampleSaver] takes
+  /// the collection leg's reading. 15 s at most: it falls back to the reading
+  /// from step one rather than keep the rider waiting.
+  bool _locating = false;
+
+  Future<Fix> _freshFix() async {
+    final gps = context.read<LocationService>();
+    setState(() => _locating = true);
+    try {
+      return await gps.currentFix(timeout: const Duration(seconds: 15));
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
   /// The save went through; the button says so while the confirmation is up.
   bool _saved = false;
 
@@ -186,6 +202,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       api: context.read<ApiClient>(),
       draft: widget.draft,
       onProgress: _onSaverProgress,
+      locate: _freshFix,
     );
     _restore();
     _loadGeography();
@@ -237,6 +254,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
         draft: widget.draft,
         from: snap.progress,
         onProgress: _onSaverProgress,
+        locate: _freshFix,
       );
       if (f == null) return;
       _annexure
@@ -783,10 +801,10 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                   child: _saved
                       ? const DoneButtonLabel('Saved')
                       : _saving
-                      ? const Row(
+                      ? Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            SizedBox(
+                            const SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
@@ -794,8 +812,8 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                                 color: Colors.white,
                               ),
                             ),
-                            SizedBox(width: 10),
-                            Text('Saving…'),
+                            const SizedBox(width: 10),
+                            Text(_locating ? 'Getting location…' : 'Saving…'),
                           ],
                         )
                       : Text(
