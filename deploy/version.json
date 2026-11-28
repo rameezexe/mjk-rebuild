@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.13",
+  "latest": "1.0.14",
   "url": "/app/MJK-Transport.apk",
-  "notes": "A new look: each collection is now 6 short steps, and \"How it works\" in the menu shows the whole run. The scanner reads only the label inside the frame and asks before you leave with tubes scanned. Your work is kept when you move between steps or tap Finish later. Clearer messages when there is no signal, and the lists show the time and the tubes. This update is required.",
-  "min": "1.0.13"
+  "notes": "New words to match the NGO: tubes are now samples, and the child is the participant. Project ID fills itself in from the QR code. Box temperature is now required at pickup. Annexure and consent pages can be added from the gallery, and the sample screen shows annexures from earlier visits. Your location is taken again when you tap Save, so collections no longer show Unverified by mistake. The home screen shows how many samples are with you and how many you collected today. This update is required.",
+  "min": "1.0.14"
 }
