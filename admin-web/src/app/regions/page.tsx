@@ -185,7 +185,7 @@ function CitiesContent() {
     <>
       <PageHeader
         title="Cities & districts"
-        description="The geography couriers pick from in the app. Add a district to a city and it appears in the app's dropdowns straight away."
+        description="The geography MJK Staff pick from in the app. Add a district to a city and it appears in the app's dropdowns straight away."
       />
 
       {error && <ErrorNote message={error} />}

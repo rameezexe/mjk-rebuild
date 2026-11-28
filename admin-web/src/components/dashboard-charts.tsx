@@ -20,7 +20,7 @@ export const PALETTE = [
   "#a3e635",
 ];
 
-/** Horizontal bars of samples collected per city. */
+/** Horizontal bars of trips collected per city: first visits, then follow ups. */
 export function CityBar({ rows }: { rows: CityRow[] }) {
   if (rows.every((r) => r.collected === 0)) {
     return <p className="text-xs text-ink-faint">No samples in range.</p>;
@@ -28,13 +28,30 @@ export function CityBar({ rows }: { rows: CityRow[] }) {
   const max = Math.max(1, ...rows.map((r) => r.collected));
   return (
     <div className="space-y-2">
+      <div className="flex gap-4 text-xs text-ink-soft">
+        <span className="flex items-center gap-1">
+          <span className="size-3 rounded-sm bg-accent" />
+          New participants
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="size-3 rounded-sm bg-accent/45" />
+          Follow ups
+        </span>
+      </div>
       {rows.map((r) => (
         <div key={r.city} className="flex items-center gap-2 text-xs">
           <span className="w-20 shrink-0 truncate text-ink-soft">{r.city}</span>
-          <div className="h-4 flex-1 overflow-hidden rounded bg-muted">
+          <div
+            className="flex h-4 flex-1 overflow-hidden rounded bg-muted"
+            title={`${r.city}: ${r.newParticipants} new participants + ${r.followUps} follow ups`}
+          >
             <div
-              className="h-full rounded bg-accent"
-              style={{ width: `${(r.collected / max) * 100}%` }}
+              className="h-full bg-accent"
+              style={{ width: `${(r.newParticipants / max) * 100}%` }}
+            />
+            <div
+              className="h-full bg-accent/45"
+              style={{ width: `${(r.followUps / max) * 100}%` }}
             />
           </div>
           <span className="w-8 text-right tabular-nums text-ink">
@@ -44,6 +61,15 @@ export function CityBar({ rows }: { rows: CityRow[] }) {
       ))}
     </div>
   );
+}
+
+/** Dark or light text, whichever reads on a given palette colour. */
+function inkOn(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  const lum =
+    (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) /
+    255;
+  return lum > 0.6 ? "#0f172a" : "#ffffff";
 }
 
 /** Stacked bar per city showing the specimen breakdown. */
@@ -81,19 +107,26 @@ export function SpecimenStacked({
             <div className="flex justify-between text-xs text-ink-soft">
               <span className="truncate">{r.city}</span>
             </div>
-            <div className="flex h-4 w-full overflow-hidden rounded bg-muted">
+            <div className="flex h-6 w-full overflow-hidden rounded bg-muted">
               {specimens.map((s, i) => {
                 const v = r.specimens[s.key] ?? 0;
                 if (!v) return null;
+                const colour = PALETTE[i % PALETTE.length];
+                const share = v / total;
                 return (
                   <div
                     key={s.key}
-                    title={`${s.label}: ${v}`}
+                    title={`${s.label}: ${v} (${Math.round(share * 100)}%)`}
+                    className="flex items-center justify-center overflow-hidden text-[10px] font-semibold tabular-nums"
                     style={{
-                      width: `${(v / total) * 100}%`,
-                      background: PALETTE[i % PALETTE.length],
+                      width: `${share * 100}%`,
+                      background: colour,
+                      color: inkOn(colour),
                     }}
-                  />
+                  >
+                    {/* Too thin a sliver to fit a number: the tooltip has it. */}
+                    {share >= 0.03 && v}
+                  </div>
                 );
               })}
             </div>
@@ -104,55 +137,86 @@ export function SpecimenStacked({
   );
 }
 
-/** Collected vs submitted over time — two lines across the selected range. */
-export function TrendLine({ points }: { points: TrendPoint[] }) {
+/** "2026-11-13" -> "13 Nov". */
+function shortDay(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+/**
+ * Trips collected and submitted per day, as paired bars. A trip is collected
+ * on its collect day and submitted on the day it reached the lab.
+ */
+export function TrendBars({ points }: { points: TrendPoint[] }) {
   if (points.length === 0) {
     return <p className="text-xs text-ink-faint">No samples in range.</p>;
   }
   const w = 640;
-  const h = 180;
-  const pad = 28;
-  const max = Math.max(1, ...points.map((p) => p.collected));
-  const x = (i: number) =>
-    points.length === 1 ? w / 2 : pad + (i * (w - 2 * pad)) / (points.length - 1);
-  const y = (v: number) => h - pad - (v / max) * (h - 2 * pad);
-  const path = (key: "collected" | "submitted") =>
-    points.map((p, i) => `${i ? "L" : "M"}${x(i)},${y(p[key])}`).join(" ");
+  const h = 200;
+  const padX = 28;
+  const top = 16;
+  const bottom = 24;
+  const max = Math.max(1, ...points.map((p) => Math.max(p.collected, p.submitted)));
+  const slot = (w - 2 * padX) / points.length;
+  const bar = Math.min(14, slot * 0.36);
+  const y = (v: number) => h - bottom - (v / max) * (h - top - bottom);
+  // Numbers over the bars only while they have room; the tooltip always has them.
+  const showValues = slot >= 18;
+  // Enough date labels to read the axis without them colliding.
+  const every = Math.max(1, Math.ceil(points.length / 10));
+  const series = [
+    { key: "collected" as const, label: "Collected", colour: PALETTE[0] },
+    { key: "submitted" as const, label: "Submitted", colour: PALETTE[1] },
+  ];
 
   return (
     <div>
       <div className="mb-2 flex gap-4 text-xs text-ink-soft">
-        <span className="flex items-center gap-1">
-          <span className="h-0.5 w-4" style={{ background: PALETTE[0] }} />
-          Collected
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="h-0.5 w-4" style={{ background: PALETTE[1] }} />
-          Submitted
-        </span>
-      </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img">
-        {/* baseline + top gridline */}
-        <line x1={pad} y1={y(0)} x2={w - pad} y2={y(0)} stroke="currentColor" className="text-line" />
-        <line x1={pad} y1={y(max)} x2={w - pad} y2={y(max)} stroke="currentColor" className="text-line/50" strokeDasharray="4 4" />
-        <text x={pad - 6} y={y(max) + 4} textAnchor="end" className="fill-ink-faint text-[10px]">{max}</text>
-        <text x={pad - 6} y={y(0) + 4} textAnchor="end" className="fill-ink-faint text-[10px]">0</text>
-        <path d={path("collected")} fill="none" stroke={PALETTE[0]} strokeWidth={2} />
-        <path d={path("submitted")} fill="none" stroke={PALETTE[1]} strokeWidth={2} />
-        {points.map((p, i) => (
-          <g key={p.date}>
-            <circle cx={x(i)} cy={y(p.collected)} r={2.5} fill={PALETTE[0]} />
-            <circle cx={x(i)} cy={y(p.submitted)} r={2.5} fill={PALETTE[1]} />
-          </g>
+        {series.map((s) => (
+          <span key={s.key} className="flex items-center gap-1">
+            <span className="size-3 rounded-sm" style={{ background: s.colour }} />
+            {s.label}
+          </span>
         ))}
-        <text x={pad} y={h - 8} textAnchor="start" className="fill-ink-faint text-[10px]">
-          {points[0].date}
-        </text>
-        {points.length > 1 && (
-          <text x={w - pad} y={h - 8} textAnchor="end" className="fill-ink-faint text-[10px]">
-            {points[points.length - 1].date}
-          </text>
-        )}
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label="Daily collected and submitted trips">
+        <line x1={padX} y1={y(0)} x2={w - padX} y2={y(0)} stroke="currentColor" className="text-line" />
+        <line x1={padX} y1={y(max)} x2={w - padX} y2={y(max)} stroke="currentColor" className="text-line/50" strokeDasharray="4 4" />
+        <text x={padX - 6} y={y(max) + 4} textAnchor="end" className="fill-ink-faint text-[10px]">{max}</text>
+        <text x={padX - 6} y={y(0) + 4} textAnchor="end" className="fill-ink-faint text-[10px]">0</text>
+        {points.map((p, i) => {
+          const mid = padX + slot * (i + 0.5);
+          return (
+            <g key={p.date}>
+              <title>{`${shortDay(p.date)}: ${p.collected} collected, ${p.submitted} submitted`}</title>
+              {series.map((s, j) => {
+                const v = p[s.key];
+                const x = mid + (j === 0 ? -bar - 1 : 1);
+                return (
+                  <g key={s.key}>
+                    {v > 0 && (
+                      <rect x={x} y={y(v)} width={bar} height={y(0) - y(v)} rx={1.5} fill={s.colour} />
+                    )}
+                    {showValues && v > 0 && (
+                      <text x={x + bar / 2} y={y(v) - 3} textAnchor="middle" className="fill-ink-soft text-[9px]">
+                        {v}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+              {(i % every === 0 || i === points.length - 1) && (
+                <text x={mid} y={h - 8} textAnchor="middle" className="fill-ink-faint text-[10px]">
+                  {shortDay(p.date)}
+                </text>
+              )}
+            </g>
+          );
+        })}
       </svg>
     </div>
   );

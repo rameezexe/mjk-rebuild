@@ -301,7 +301,7 @@ function FacilityForm({
 
         <p className="text-xs text-ink-faint">
           Location coordinates are not set here — they are captured
-          automatically the first time a courier confirms arrival on site.
+          automatically the first time MJK Staff confirm arrival on site.
         </p>
 
         {error && <ErrorNote message={error} />}
@@ -537,7 +537,7 @@ function FacilitiesContent() {
                       <span className="truncate font-medium text-ink">
                         {f.name}
                       </span>
-                      {f.addedByRider && <Badge tone="accent">Rider ★</Badge>}
+                      {f.addedByRider && <Badge tone="accent">MJK Staff ★</Badge>}
                     </div>
                     <p className="mt-0.5 truncate text-xs text-ink-soft">
                       {[f.state, f.district, f.tbUnitName]

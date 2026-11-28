@@ -267,7 +267,7 @@ export function SampleReport({
                 value={route(sample)}
               />
             </div>
-            <Row label="Courier" value={sample.courier?.name} />
+            <Row label="MJK Staff" value={sample.courier?.name} />
             <Row label="Nikshay ID" value={sample.nikshayId} />
             <Row
               label="Patient type"

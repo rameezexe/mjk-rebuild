@@ -3,7 +3,7 @@ export type Role = "ADMIN" | "STAFF" | "COURIER" | "DEVELOPER" | "VIEWER";
 export const ROLE_LABEL: Record<Role, string> = {
   ADMIN: "Administrator",
   STAFF: "Field staff",
-  COURIER: "Courier",
+  COURIER: "MJK Staff",
   DEVELOPER: "Developer",
   VIEWER: "View only",
 };
@@ -70,8 +70,15 @@ export interface DashboardSpecimen {
 /** A city row: totals plus specimen-wise counts. */
 export interface CityRow {
   city: string;
+  /** Trips collected in range: new participants plus follow-ups. */
   collected: number;
+  /** Trips that were the patient's first visit. */
+  newParticipants: number;
+  /** Trips 2+ for a patient. */
+  followUps: number;
+  /** Trips that reached the lab. */
   submitted: number;
+  /** Tubes per specimen, across the trips in range. */
   specimens: Record<string, number>;
 }
 
@@ -85,6 +92,8 @@ export interface LabRow {
   lab: string;
   city: string;
   collected: number;
+  newParticipants: number;
+  followUps: number;
   submitted: number;
 }
 
@@ -126,6 +135,9 @@ export interface PatientRow {
    */
   collectLatitude: number | null;
   collectLongitude: number | null;
+  /** Box temperature logged at pickup and at the lab, if the rider gave one. */
+  collectTempC: number | null;
+  labTempC: number | null;
 }
 
 export interface Demographics {
@@ -149,6 +161,31 @@ export interface DashboardReport {
   patients: PatientRow[];
   demographics: Demographics;
   trend: TrendPoint[];
+  /** Today (Indian time), whatever the date filter: tubes per city. */
+  today: {
+    date: string;
+    rows: { city: string; collected: number; submitted: number }[];
+  };
+  transport: {
+    overall: TransportStats;
+    cities: (TransportStats & { city: string })[];
+    sites: (TransitHours & { city: string; site: string })[];
+    /** Trips whose lab time was before collection or over a week after it. */
+    excluded: number;
+  };
+}
+
+/** Collection -> lab hours over the trips that have both legs. */
+export interface TransitHours {
+  trips: number;
+  avgHours: number | null;
+  medianHours: number | null;
+}
+
+export interface TransportStats extends TransitHours {
+  /** Box temperature readings across pickup and lab legs. */
+  readings: number;
+  avgTempC: number | null;
 }
 
 export interface IrlLab {

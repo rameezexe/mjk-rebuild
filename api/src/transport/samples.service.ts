@@ -526,16 +526,17 @@ export class SamplesService {
    * range: per-city and per-district breakdowns, an IRL-lab breakdown, a
    * demographics summary, a trip-level list, and a per-day trend.
    *
-   * The summary sheets count patients (samples) by first collection. The
-   * trip list has one row per collection trip, so a patient whose stool was
-   * collected on the 1st and swab on the 5th shows twice -- and each trip is
-   * kept or dropped by its own date, so a second trip inside the range shows
-   * even when the first visit was before it.
+   * Every sheet counts collection trips, each kept or dropped by its own
+   * collect date: a patient whose stool was collected on the 1st and swab on
+   * the 5th is two trips -- a new participant and a follow-up -- and a
+   * follow-up inside the range counts even when the first visit was before
+   * it. Submitted means that trip reached the lab. Specimen columns count
+   * tubes. Demographics count each patient with a trip in range once.
    *
    * `from`/`to` are plain `YYYY-MM-DD` days in Indian time (the programme's
    * day, whatever zone the server runs in); the whole of the `to` day counts.
-   * A sample can carry more than one specimen, so specimen counts overlap and
-   * do not sum to the collected total.
+   * A trip can carry more than one tube, so specimen counts do not sum to
+   * the collected total.
    */
   async dashboardReport(from?: string, to?: string) {
     const range: { gte?: Date; lte?: Date } = {};
@@ -544,26 +545,84 @@ export class SamplesService {
     const filtered = Boolean(range.gte || range.lte);
     const inRange = (d: Date) =>
       (!range.gte || d >= range.gte) && (!range.lte || d <= range.lte);
-    // Any patient with *some* collection in range: first visit, a later trip's
-    // collect leg, or a later trip's tube claim (a trip whose leg never landed).
-    const where = filtered
-      ? {
-          OR: [
-            { createdAt: range },
-            {
-              legs: {
-                some: {
-                  stage: 'COLLECT_FROM_POINT' as const,
-                  occurredAt: range,
-                },
-              },
-            },
-            { labels: { some: { claimedAt: range } } },
-          ],
-        }
-      : {};
+    // Any patient with *some* activity in a range: first visit, a later trip's
+    // collect leg or tube claim (a trip whose leg never landed), or a lab
+    // handover (the trend's Submitted line, and today's submitted tiles).
+    const touching = (r: { gte?: Date; lte?: Date }) => ({
+      OR: [
+        { createdAt: r },
+        {
+          legs: {
+            some: { stage: 'COLLECT_FROM_POINT' as const, occurredAt: r },
+          },
+        },
+        { labels: { some: { claimedAt: r } } },
+        { legs: { some: { stage: 'SUBMIT_TO_LAB' as const, occurredAt: r } } },
+      ],
+    });
+    const where = filtered ? touching(range) : {};
+    // Today in Indian time, for the Today's status tiles -- whatever the filter.
+    const todayIst = new Date(Date.now() + 330 * 60_000)
+      .toISOString()
+      .slice(0, 10);
+    const today = {
+      gte: new Date(`${todayIst}T00:00:00.000+05:30`),
+      lte: new Date(`${todayIst}T23:59:59.999+05:30`),
+    };
 
-    const [cities, allSamples] = await Promise.all([
+    const select = {
+      qrCode: true,
+      patientName: true,
+      nikshayId: true,
+      projectId: true,
+      city: true,
+      district: true,
+      tbDistrict: true,
+      status: true,
+      specimenKinds: true,
+      specimenOther: true,
+      sex: true,
+      ageYears: true,
+      ageMonths: true,
+      patientType: true,
+      testFor: true,
+      pickupKind: true,
+      pickupName: true,
+      createdAt: true,
+      courier: { select: { name: true } },
+      irlLab: { select: { name: true } },
+      collectionPoint: { select: { name: true } },
+      // The patient sheet reports when the sample reached the lab, and
+      // where a house pickup happened. Both live on the legs: there is no
+      // submitted-at column on the sample, and a patient's house has no
+      // address anywhere — only the coordinates the rider collected at.
+      currentRound: true,
+      legs: {
+        select: {
+          stage: true,
+          round: true,
+          occurredAt: true,
+          temperatureC: true,
+          latitude: true,
+          longitude: true,
+          courier: { select: { name: true } },
+        },
+        orderBy: { occurredAt: 'asc' },
+      },
+      // Which tubes each trip claimed; the sample's flat specimenKinds is
+      // the union across every trip and cannot tell them apart.
+      labels: {
+        select: {
+          code: true,
+          specimenKind: true,
+          round: true,
+          claimedAt: true,
+          claimedBy: { select: { name: true } },
+        },
+      },
+    } satisfies Prisma.SampleSelect;
+
+    const [cities, allSamples, todaySamples] = await Promise.all([
       this.prisma.programmeCity.findMany({
         orderBy: { name: 'asc' },
         select: { name: true },
@@ -571,153 +630,28 @@ export class SamplesService {
       this.prisma.sample.findMany({
         where,
         orderBy: { createdAt: 'desc' },
-        select: {
-          qrCode: true,
-          patientName: true,
-          nikshayId: true,
-          projectId: true,
-          city: true,
-          district: true,
-          tbDistrict: true,
-          status: true,
-          specimenKinds: true,
-          specimenOther: true,
-          sex: true,
-          ageYears: true,
-          ageMonths: true,
-          patientType: true,
-          testFor: true,
-          pickupKind: true,
-          pickupName: true,
-          createdAt: true,
-          courier: { select: { name: true } },
-          irlLab: { select: { name: true } },
-          collectionPoint: { select: { name: true } },
-          // The patient sheet reports when the sample reached the lab, and
-          // where a house pickup happened. Both live on the legs: there is no
-          // submitted-at column on the sample, and a patient's house has no
-          // address anywhere — only the coordinates the rider collected at.
-          currentRound: true,
-          legs: {
-            select: {
-              stage: true,
-              round: true,
-              occurredAt: true,
-              latitude: true,
-              longitude: true,
-              courier: { select: { name: true } },
-            },
-            orderBy: { occurredAt: 'asc' },
-          },
-          // Which tubes each trip claimed; the sample's flat specimenKinds is
-          // the union across every trip and cannot tell them apart.
-          labels: {
-            select: {
-              code: true,
-              specimenKind: true,
-              round: true,
-              claimedAt: true,
-              claimedBy: { select: { name: true } },
-            },
-          },
-        },
+        select,
       }),
+      this.prisma.sample.findMany({ where: touching(today), select }),
     ]);
 
-    // The summary sheets count patients first collected in range, as before.
-    // `allSamples` also carries patients who only had a later trip in range;
-    // they feed the trip list alone.
-    const samples = filtered
-      ? allSamples.filter((s) => inRange(s.createdAt))
-      : allSamples;
-
+    // Every sheet counts collection *trips*, each kept or dropped by its own
+    // collect date, so a patient's follow-up visit inside the range counts
+    // even when the first visit was before it. Trip 1 is the patient's first
+    // visit; trips 2+ are follow-ups.
     const specimens = SamplesService.SPECIMEN_COLUMNS;
-    const isSubmitted = (s: { status: string }) => s.status !== 'COLLECTED';
-    const specimenCounts = (subset: { specimenKinds: string[] }[]) => {
-      const counts: Record<string, number> = {};
-      for (const col of specimens) {
-        counts[col.key] = subset.filter((s) =>
-          s.specimenKinds.map(normaliseSpecimenKind).includes(col.key),
-        ).length;
-      }
-      return counts;
-    };
-    const districtOf = (s: {
-      tbDistrict: string | null;
-      district: string | null;
-    }) => s.tbDistrict?.trim() || s.district?.trim() || '—';
-
-    // Programme cities always show; any stray city typed on a sample is added.
-    const names = cities.map((c) => c.name);
-    for (const s of samples) {
-      const c = s.city?.trim();
-      if (c && !names.includes(c)) names.push(c);
-    }
-
-    // Sheet 1 — city-wise.
-    const cityRows = names.map((city) => {
-      const mine = samples.filter((s) => (s.city?.trim() ?? '') === city);
-      return {
-        city,
-        collected: mine.length,
-        submitted: mine.filter(isSubmitted).length,
-        specimens: specimenCounts(mine),
-      };
-    });
-
-    // Sheet 2 — city + district.
-    const districtRows: {
-      city: string;
-      district: string;
-      collected: number;
-      submitted: number;
-      specimens: Record<string, number>;
-    }[] = [];
-    for (const city of names) {
-      const mine = samples.filter((s) => (s.city?.trim() ?? '') === city);
-      if (mine.length === 0) continue;
-      const districts = Array.from(new Set(mine.map(districtOf))).sort();
-      for (const district of districts) {
-        const dd = mine.filter((s) => districtOf(s) === district);
-        districtRows.push({
-          city,
-          district,
-          collected: dd.length,
-          submitted: dd.filter(isSubmitted).length,
-          specimens: specimenCounts(dd),
-        });
-      }
-    }
-
-    // Sheet — IRL lab-wise.
-    const labNames = Array.from(
-      new Set(samples.filter((s) => s.irlLab).map((s) => s.irlLab!.name)),
-    ).sort();
-    const labRows = labNames.map((lab) => {
-      const ll = samples.filter((s) => s.irlLab?.name === lab);
-      return {
-        lab,
-        city: ll[0]?.city ?? '—',
-        collected: ll.length,
-        submitted: ll.filter(isSubmitted).length,
-      };
-    });
-
-    // Sheet — tube-level list: one row per scanned tube, newest trip first.
-    // A patient with 6 of 9 tubes scanned has 6 rows. Each row carries its
-    // trip's times and rider, worked out per trip below and then fanned out.
     const specimenOrder = (k: string) => {
       const i = specimens.findIndex((c) => c.key === k);
       return i < 0 ? specimens.length : i;
     };
-    const patients = allSamples
-      .flatMap((s) => {
-        const trips = Math.max(
+    const buildTrips = (list: typeof allSamples) =>
+      list.flatMap((s) => {
+        const count = Math.max(
           s.currentRound,
           ...s.legs.map((l) => l.round),
           ...s.labels.map((l) => l.round ?? 1),
         );
-        return Array.from({ length: trips }, (_, i) => i + 1).map((round) => {
+        return Array.from({ length: count }, (_, i) => i + 1).map((round) => {
           const legs = s.legs.filter((l) => l.round === round);
           const collectLeg = legs.find((l) => l.stage === 'COLLECT_FROM_POINT');
           const submitLeg = legs.find((l) => l.stage === 'SUBMIT_TO_LAB');
@@ -732,8 +666,9 @@ export class SamplesService {
           const collectedOn =
             collectLeg?.occurredAt ??
             (round === 1 ? s.createdAt : (claimed ?? s.createdAt));
-          // MJK-minted codes carry no tube labels; their single trip has one
-          // row per specimen the sample recorded, with no tube code.
+          // One entry per tube this trip collected. MJK-minted codes carry no
+          // tube labels; their single trip has one entry per specimen the
+          // sample recorded, with no tube code.
           const rows: { tube: string | null; specimen: string }[] = tubes.length
             ? tubes.map((l) => ({
                 tube: l.code,
@@ -744,52 +679,145 @@ export class SamplesService {
                   (k) => ({ tube: null, specimen: k }),
                 )
               : [];
-          const trip = {
-            qrCode: s.qrCode,
-            trip: round,
-            trips,
-            patientName: s.patientName,
-            nikshayId: s.nikshayId,
-            projectId: s.projectId,
-            city: s.city,
-            district: s.tbDistrict ?? s.district,
-            sex: s.sex,
-            ageYears: s.ageYears,
-            ageMonths: s.ageMonths,
-            patientType: s.patientType,
-            testFor: s.testFor,
-            specimenOther: s.specimenOther,
-            /// This trip's own state: at the lab once its handover is recorded.
-            status: submitLeg ? 'AT_LAB' : 'COLLECTED',
+          return {
+            s,
+            round,
+            count,
+            collectLeg,
+            submitLeg,
+            tubes,
             collectedOn,
-            /// Null until this trip reaches the lab; the sheet leaves it blank.
-            submittedOn: submitLeg?.occurredAt ?? null,
-            /// Whoever ran this trip -- not always the first visit's rider.
-            courier:
-              collectLeg?.courier.name ??
-              tubes.find((l) => l.claimedBy)?.claimedBy?.name ??
-              (round === 1 ? (s.courier?.name ?? null) : null),
-            lab: s.irlLab?.name ?? null,
-            pickup: s.pickupName ?? s.collectionPoint?.name ?? null,
-            pickupKind: s.pickupKind,
-            /// Where the rider stood to collect on this trip. Only meaningful
-            /// for house pickups, which have no address on file — the sheet
-            /// turns these into a map link.
-            collectLatitude: collectLeg?.latitude ?? null,
-            collectLongitude: collectLeg?.longitude ?? null,
+            rows,
           };
-          return rows
-            .sort(
-              (a, b) =>
-                specimenOrder(a.specimen) - specimenOrder(b.specimen) ||
-                (a.tube ?? '').localeCompare(b.tube ?? ''),
-            )
-            .map((r) => ({ ...trip, ...r }));
         });
+      });
+    const allTrips = buildTrips(allSamples);
+    type Trip = (typeof allTrips)[number];
+    const trips = filtered
+      ? allTrips.filter((t) => inRange(t.collectedOn))
+      : allTrips;
+
+    /** Collected / first visits / follow-ups / submitted / specimen tubes. */
+    const tally = (subset: Trip[]) => {
+      const counts: Record<string, number> = {};
+      for (const col of specimens) counts[col.key] = 0;
+      for (const t of subset) {
+        for (const r of t.rows) {
+          if (r.specimen in counts) counts[r.specimen] += 1;
+        }
+      }
+      const newParticipants = subset.filter((t) => t.round === 1).length;
+      return {
+        collected: subset.length,
+        newParticipants,
+        followUps: subset.length - newParticipants,
+        submitted: subset.filter((t) => t.submitLeg).length,
+        specimens: counts,
+      };
+    };
+    const cityOf = (t: Trip) => t.s.city?.trim() ?? '';
+    const celsius = (v: unknown) => (v == null ? null : Number(v));
+    const districtOf = (t: Trip) =>
+      t.s.tbDistrict?.trim() || t.s.district?.trim() || '—';
+
+    // Programme cities always show; any stray city typed on a sample is added.
+    const names = cities.map((c) => c.name);
+    for (const t of trips) {
+      const c = cityOf(t);
+      if (c && !names.includes(c)) names.push(c);
+    }
+
+    // Sheet 1 — city-wise.
+    const cityRows = names.map((city) => ({
+      city,
+      ...tally(trips.filter((t) => cityOf(t) === city)),
+    }));
+
+    // Sheet 2 — city + district.
+    const districtRows: ({ city: string; district: string } & ReturnType<
+      typeof tally
+    >)[] = [];
+    for (const city of names) {
+      const mine = trips.filter((t) => cityOf(t) === city);
+      if (mine.length === 0) continue;
+      const districts = Array.from(new Set(mine.map(districtOf))).sort();
+      for (const district of districts) {
+        districtRows.push({
+          city,
+          district,
+          ...tally(mine.filter((t) => districtOf(t) === district)),
+        });
+      }
+    }
+
+    // Sheet — IRL lab-wise.
+    const labNames = Array.from(
+      new Set(trips.filter((t) => t.s.irlLab).map((t) => t.s.irlLab!.name)),
+    ).sort();
+    const labRows = labNames.map((lab) => {
+      const ll = trips.filter((t) => t.s.irlLab?.name === lab);
+      const { collected, newParticipants, followUps, submitted } = tally(ll);
+      return {
+        lab,
+        city: ll[0]?.s.city ?? '—',
+        collected,
+        newParticipants,
+        followUps,
+        submitted,
+      };
+    });
+
+    // Sheet — tube-level list: one row per scanned tube, newest trip first.
+    // A patient with 6 of 9 tubes scanned has 6 rows. Each row carries its
+    // trip's times and rider.
+    const patients = trips
+      .flatMap((t) => {
+        const { s, round, collectLeg, submitLeg, tubes } = t;
+        const trip = {
+          qrCode: s.qrCode,
+          trip: round,
+          trips: t.count,
+          patientName: s.patientName,
+          nikshayId: s.nikshayId,
+          projectId: s.projectId,
+          city: s.city,
+          district: s.tbDistrict ?? s.district,
+          sex: s.sex,
+          ageYears: s.ageYears,
+          ageMonths: s.ageMonths,
+          patientType: s.patientType,
+          testFor: s.testFor,
+          specimenOther: s.specimenOther,
+          /// This trip's own state: at the lab once its handover is recorded.
+          status: submitLeg ? 'AT_LAB' : 'COLLECTED',
+          collectedOn: t.collectedOn,
+          /// Null until this trip reaches the lab; the sheet leaves it blank.
+          submittedOn: submitLeg?.occurredAt ?? null,
+          /// Whoever ran this trip -- not always the first visit's rider.
+          courier:
+            collectLeg?.courier.name ??
+            tubes.find((l) => l.claimedBy)?.claimedBy?.name ??
+            (round === 1 ? (s.courier?.name ?? null) : null),
+          lab: s.irlLab?.name ?? null,
+          pickup: s.pickupName ?? s.collectionPoint?.name ?? null,
+          pickupKind: s.pickupKind,
+          /// Where the rider stood to collect on this trip. Only meaningful
+          /// for house pickups, which have no address on file — the sheet
+          /// turns these into a map link.
+          collectLatitude: collectLeg?.latitude ?? null,
+          collectLongitude: collectLeg?.longitude ?? null,
+          /// Box temperature the rider logged at pickup and at the lab.
+          collectTempC: celsius(collectLeg?.temperatureC),
+          labTempC: celsius(submitLeg?.temperatureC),
+        };
+        return [...t.rows]
+          .sort(
+            (a, b) =>
+              specimenOrder(a.specimen) - specimenOrder(b.specimen) ||
+              (a.tube ?? '').localeCompare(b.tube ?? ''),
+          )
+          .map((r) => ({ ...trip, ...r }));
       })
-      .flat()
-      // A tube is in range when the trip that collected it is.
-      .filter((t) => !filtered || inRange(t.collectedOn))
       // Newest trip first; a trip's tubes stay together, in specimen order.
       .sort(
         (a, b) =>
@@ -797,7 +825,9 @@ export class SamplesService {
           a.qrCode.localeCompare(b.qrCode),
       );
 
-    // Sheet — demographics.
+    // Sheet — demographics: each patient once, if any of their trips is in
+    // range.
+    const samples = [...new Map(trips.map((t) => [t.s.qrCode, t.s])).values()];
     const ageSex = SamplesService.AGE_BANDS.map((band) => {
       const bb = samples.filter(
         (s) => SamplesService.ageBand(s.ageYears) === band,
@@ -823,24 +853,133 @@ export class SamplesService {
       },
     };
 
-    // Per-day trend for the line chart.
+    // Per-day trend. A trip counts as collected on its collect day and as
+    // submitted on the day it reached the lab, each only when that day is in
+    // range. Indian day, so a 2 am collection is not filed under yesterday.
+    const istDay = (d: Date) =>
+      new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
     const trendMap = new Map<
       string,
       { collected: number; submitted: number }
     >();
-    for (const s of samples) {
-      // Indian day, so a 2 am collection is not filed under yesterday.
-      const day = new Date(s.createdAt.getTime() + 330 * 60_000)
-        .toISOString()
-        .slice(0, 10);
+    const bump = (day: string, key: 'collected' | 'submitted') => {
       const e = trendMap.get(day) ?? { collected: 0, submitted: 0 };
-      e.collected += 1;
-      if (isSubmitted(s)) e.submitted += 1;
+      e[key] += 1;
       trendMap.set(day, e);
+    };
+    for (const t of trips) bump(istDay(t.collectedOn), 'collected');
+    for (const t of allTrips) {
+      const at = t.submitLeg?.occurredAt;
+      if (at && (!filtered || inRange(at))) bump(istDay(at), 'submitted');
     }
     const trend = Array.from(trendMap.entries())
       .sort((a, b) => (a[0] < b[0] ? -1 : 1))
       .map(([date, v]) => ({ date, ...v }));
+
+    // Today's status: tubes collected and submitted today, per city.
+    const inToday = (d?: Date | null) =>
+      d != null && d >= today.gte && d <= today.lte;
+    const todayTrips = buildTrips(todaySamples);
+    const tubesOf = (subset: Trip[]) =>
+      subset.reduce((n, t) => n + t.rows.length, 0);
+    const todayNames = [...names];
+    for (const t of todayTrips) {
+      const c = cityOf(t);
+      if (c && !todayNames.includes(c)) todayNames.push(c);
+    }
+    const todayStatus = {
+      date: todayIst,
+      rows: todayNames.map((city) => {
+        const mine = todayTrips.filter((t) => cityOf(t) === city);
+        return {
+          city,
+          collected: tubesOf(mine.filter((t) => inToday(t.collectedOn))),
+          submitted: tubesOf(
+            mine.filter((t) => inToday(t.submitLeg?.occurredAt)),
+          ),
+        };
+      }),
+    };
+
+    // Transport: hours from the collect leg to the lab leg, for trips in range
+    // that have both, and the box temperatures logged on their legs. A
+    // negative or over-a-week gap can only be a clock or data slip; those are
+    // left out and counted.
+    const MAX_TRANSIT_HOURS = 24 * 7;
+    const timed = trips.flatMap((t) => {
+      const a = t.collectLeg?.occurredAt;
+      const b = t.submitLeg?.occurredAt;
+      return a && b
+        ? [{ t, hours: (b.getTime() - a.getTime()) / 3_600_000 }]
+        : [];
+    });
+    const valid = timed.filter(
+      (x) => x.hours >= 0 && x.hours <= MAX_TRANSIT_HOURS,
+    );
+    const oneDp = (n: number) => Math.round(n * 10) / 10;
+    const hourStats = (hs: number[]) => {
+      if (hs.length === 0) {
+        return { trips: 0, avgHours: null, medianHours: null };
+      }
+      const sorted = [...hs].sort((a, b) => a - b);
+      const mid = sorted.length >> 1;
+      const median =
+        sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      return {
+        trips: hs.length,
+        avgHours: oneDp(hs.reduce((n, h) => n + h, 0) / hs.length),
+        medianHours: oneDp(median),
+      };
+    };
+    const tempStats = (subset: Trip[]) => {
+      const readings = subset
+        .flatMap((t) => [t.collectLeg?.temperatureC, t.submitLeg?.temperatureC])
+        .map(celsius)
+        .filter((v): v is number => v != null);
+      return {
+        readings: readings.length,
+        avgTempC: readings.length
+          ? oneDp(readings.reduce((n, v) => n + v, 0) / readings.length)
+          : null,
+      };
+    };
+    const siteOf = (t: Trip) =>
+      t.s.pickupKind === 'HOUSE'
+        ? "Patient's house"
+        : t.s.pickupName?.trim() || t.s.collectionPoint?.name || '—';
+    const transportFor = (subset: Trip[]) => ({
+      ...hourStats(
+        valid.filter((x) => subset.includes(x.t)).map((x) => x.hours),
+      ),
+      ...tempStats(subset),
+    });
+    const transportSites: ({ city: string; site: string } & ReturnType<
+      typeof hourStats
+    >)[] = [];
+    for (const city of names) {
+      const mine = valid.filter((x) => cityOf(x.t) === city);
+      for (const site of Array.from(
+        new Set(mine.map((x) => siteOf(x.t))),
+      ).sort()) {
+        transportSites.push({
+          city,
+          site,
+          ...hourStats(
+            mine.filter((x) => siteOf(x.t) === site).map((x) => x.hours),
+          ),
+        });
+      }
+    }
+    const transport = {
+      overall: transportFor(trips),
+      cities: names.map((city) => ({
+        city,
+        ...transportFor(trips.filter((t) => cityOf(t) === city)),
+      })),
+      sites: transportSites,
+      /// Trips with both legs whose gap was negative or over a week.
+      excluded: timed.length - valid.length,
+    };
 
     return {
       specimens,
@@ -850,6 +989,8 @@ export class SamplesService {
       patients,
       demographics,
       trend,
+      today: todayStatus,
+      transport,
     };
   }
 

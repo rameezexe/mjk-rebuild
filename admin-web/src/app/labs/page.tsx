@@ -239,7 +239,7 @@ function CityLabs({
 
       {city.labs.length === 0 ? (
         <p className="text-xs text-ink-faint">
-          No labs yet — add one so couriers in {city.name} can drop samples here.
+          No labs yet — add one so MJK Staff in {city.name} can drop samples here.
         </p>
       ) : (
         <ul className="space-y-1.5">
@@ -375,7 +375,7 @@ function LabsContent() {
     <>
       <PageHeader
         title="IRL labs"
-        description="The drop-off labs for each city. A courier only sees the labs of the city they are collecting in, and the app routes them to the nearest one. Every lab needs a location — labs without one are hidden from the app."
+        description="The drop-off labs for each city. MJK Staff only see the labs of the city they are collecting in, and the app routes them to the nearest one. Every lab needs a location — labs without one are hidden from the app."
         actions={
           <div className="flex items-center gap-2">
             <input

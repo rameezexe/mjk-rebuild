@@ -37,6 +37,12 @@ const STATUS_LABELS: Record<string, string> = {
   COMPLETED: "Completed",
 };
 
+/** A trip is either with the rider or handed in at the lab (which sets
+ *  COMPLETED directly). AT_LAB and REPORT_COLLECTED are legacy stages no trip
+ *  reaches any more, so they stay out of the filter; their labels above only
+ *  keep an old row readable. */
+const FILTER_STATUSES = ["COLLECTED", "COMPLETED"] as const;
+
 /** How each verification verdict should read to an admin. */
 const CHECK: Record<
   LocationCheck,
@@ -226,7 +232,7 @@ function TransportContent() {
       <PageHeader
         title="Sample transport"
         description={
-          data ? `${data.total.toLocaleString()} runs` : "Courier sample runs"
+          data ? `${data.total.toLocaleString()} runs` : "MJK Staff sample runs"
         }
       />
 
@@ -246,9 +252,9 @@ function TransportContent() {
             className="sm:w-52"
           >
             <option value="">Any status</option>
-            {Object.entries(STATUS_LABELS).map(([k, v]) => (
+            {FILTER_STATUSES.map((k) => (
               <option key={k} value={k}>
-                {v}
+                {STATUS_LABELS[k]}
               </option>
             ))}
           </Select>
@@ -266,7 +272,7 @@ function TransportContent() {
           <EmptyState
             icon="🧪"
             title="No sample runs yet"
-            hint="Runs appear here as couriers scan and move samples."
+            hint="Runs appear here as MJK Staff scan and move samples."
           />
         ) : (
           <ul className="divide-y divide-line">
@@ -373,7 +379,7 @@ function TransportContent() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-ink-faint">Courier</dt>
+                  <dt className="text-xs text-ink-faint">MJK Staff</dt>
                   <dd className="text-ink">{selected.courier?.name ?? "—"}</dd>
                 </div>
                 <div>
