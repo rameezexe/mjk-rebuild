@@ -102,6 +102,14 @@ class _SampleFormScreenState extends State<SampleFormScreen>
   final _nikshayId = TextEditingController();
   final _projectId = TextEditingController();
 
+  /// The Project ID is the serial without the year: `0002-ETBIC-MUM` for
+  /// `0002-ETBIC-MUM/2026`. Filled in for the rider (A4) because 8 of the
+  /// first 39 were typed wrong -- zeros dropped, "/TS1" left on. Still
+  /// editable (owner, 28 Nov 2026). Empty for a legacy MJK sticker.
+  String get _suggestedProjectId => isEtbicSerial(widget.draft.qrCode)
+      ? widget.draft.qrCode.split('/').first
+      : '';
+
   List<ProgrammeCity> _cities = [];
   ProgrammeCity? _city;
   ProgrammeTbDistrict? _district;
@@ -204,6 +212,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       onProgress: _onSaverProgress,
       locate: _freshFix,
     );
+    _projectId.text = _suggestedProjectId;
     _restore();
     _loadGeography();
     for (final c in _fields) {
@@ -265,7 +274,8 @@ class _SampleFormScreenState extends State<SampleFormScreen>
       _ageYears.text = f.ageYears ?? '';
       _ageMonths.text = f.ageMonths ?? '';
       _nikshayId.text = f.nikshayId ?? '';
-      _projectId.text = f.projectId ?? '';
+      _projectId.text =
+          (f.projectId?.isNotEmpty ?? false) ? f.projectId! : _suggestedProjectId;
       if (f.city != null) {
         // Both this and `_loadGeography` write the city list, and either can
         // land first. So: prefer the fetched list when it is already here, and
@@ -1025,8 +1035,13 @@ class _SampleFormScreenState extends State<SampleFormScreen>
                             textCapitalization: TextCapitalization.characters,
                             textInputAction: TextInputAction.done,
                             scrollPadding: fieldScrollPadding,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Project ID *',
+                              helperText: _suggestedProjectId.isEmpty
+                                  ? null
+                                  : 'Filled in from the scanned QR code. '
+                                        'Change it only if the form differs.',
+                              helperMaxLines: 2,
                             ),
                             validator: (v) =>
                                 (v?.trim().isEmpty ?? true) ? 'Required' : null,
@@ -1300,7 +1315,7 @@ class _SampleFormScreenState extends State<SampleFormScreen>
         _district?.name,
         _treatmentUnit,
       ].whereType<String>().join(' · '),
-      'Patient type': _patientType == 'PUBLIC' ? 'Public' : 'Private',
+      'Referred From': _patientType == 'PUBLIC' ? 'Public' : 'Private',
       'Lab': labName,
       'Specimens': (_fromLabels ? _labelSpecimens : _specimens)
           .map(specimenName)

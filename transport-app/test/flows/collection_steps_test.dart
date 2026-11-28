@@ -142,6 +142,7 @@ void main() {
   Future<void> seed({
     int page = 0,
     SaverProgress progress = const SaverProgress(),
+    String? projectId = 'TST-5',
   }) async {
     final city = ProgrammeCity.fromJson(geography.single);
     await DraftStore.instance.save(
@@ -158,7 +159,7 @@ void main() {
           ageYears: '1',
           ageMonths: '4',
           nikshayId: '12345678',
-          projectId: 'TST-5',
+          projectId: projectId,
           city: city,
           tbDistrict: city.districts.single,
           treatmentUnit: 'TU-1',
@@ -223,6 +224,23 @@ void main() {
       expect((await CollectionDraftSnapshot.fromJson(oldJson)).uiPage, 0);
     },
   );
+
+  // A4: 8 of the first 39 Project IDs were typed wrong. The form fills it in
+  // from the scanned serial; a value the rider typed is kept.
+  testWidgets('Project ID is filled in from the scanned serial', (t) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.runAsync(() => seed(page: 1, projectId: null));
+    await t.runAsync(
+      () => t.pumpWidget(host(SampleFormScreen(draft: draft))),
+    );
+    await settle(t);
+    final field = t.widget<TextField>(input('Project ID *'));
+    expect(field.controller!.text, '9005-ETBIC-TST');
+    expect(field.readOnly, isFalse);
+  });
 
   testWidgets(
     'all original values survive step navigation and reach the save payload',
