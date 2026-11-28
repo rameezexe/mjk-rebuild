@@ -809,6 +809,9 @@ void main() {
     final j = jsonDecode(s3) as Map<String, dynamic>;
     j['specimenKinds'] = ['SWAB_2', 'STOOL_2', 'STOOL_1', 'SWAB_1'];
     j['formPhotoKeys'] = ['f1'];
+    // A reading the server could not use, so the explanation shows. A verified
+    // one with the override reads "Location captured" instead.
+    ((j['legs'] as List).first as Map<String, dynamic>)['locationCheck'] = 'STALE';
     final api = ApiClient(client: MockClient((r) async => http.Response(jsonEncode(j), 200)));
     await t.pumpWidget(host(api, SampleDetailScreen(sampleId: id)));
     await t.pumpAndSettle();
