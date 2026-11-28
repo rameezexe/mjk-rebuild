@@ -214,7 +214,7 @@ class _SignInScreenState extends State<SignInScreen> {
                   children: [
                     // The real logo, as on home — not a placeholder "M" (D3).
                     const Center(
-                      child: BrandMark(height: 56, outlined: true),
+                      child: BrandMark(height: 56),
                     ),
                     const SizedBox(height: 20),
                     const Text(

@@ -258,8 +258,8 @@ class _HomeScreenState extends State<HomeScreen>
         // Logo, per the NGO: the first thing on the screen should say whose
         // app this is.
         // The logo is wider than tall; squeezed into a square it showed as a
-        // small white square on the teal bar (C14). Its own shape, on a white
-        // tile, with the app's name beside it.
+        // small white square on the teal bar (C14). Its own shape, with the
+        // app's name beside it.
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
