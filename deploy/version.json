@@ -1,6 +1,6 @@
 {
-  "latest": "1.0.14",
+  "latest": "1.0.15",
   "url": "/app/MJK-Transport.apk",
-  "notes": "New words to match the NGO: tubes are now samples, and the child is the participant. Project ID fills itself in from the QR code. Box temperature is now required at pickup. Annexure and consent pages can be added from the gallery, and the sample screen shows annexures from earlier visits. Your location is taken again when you tap Save, so collections no longer show Unverified by mistake. The home screen shows how many samples are with you and how many you collected today. This update is required.",
-  "min": "1.0.14"
+  "notes": "Repeat collection: when the office asks for a sample to be collected again, it shows on your home screen under “Repeat needed”. Open the patient and tap the card — there is no sticker to scan; record the visit as usual and take it to the lab. This update is required.",
+  "min": "1.0.15"
 }
