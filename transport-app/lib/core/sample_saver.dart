@@ -220,11 +220,18 @@ class SampleSaver {
     final sampleId = draft.sampleId!;
 
     // No tubes means there is no round to open -- see the doc comment above.
-    if (!_roundOpened && draft.labelCodes.isNotEmpty) {
+    // A repeat counts as a tube here: it is collected on a new trip too, just
+    // with no sticker scanned for it.
+    final opensRound =
+        draft.labelCodes.isNotEmpty || draft.repeatIds.isNotEmpty;
+    if (!_roundOpened && opensRound) {
       try {
         await api.post(
           '/transport/samples/$sampleId/rounds',
-          body: {'labelCodes': draft.labelCodes},
+          body: {
+            if (draft.labelCodes.isNotEmpty) 'labelCodes': draft.labelCodes,
+            if (draft.repeatIds.isNotEmpty) 'repeatIds': draft.repeatIds,
+          },
         );
       } on ApiException catch (e) {
         // 409 on a retry means this rider's own earlier attempt already claimed
@@ -374,8 +381,13 @@ class SampleSaver {
           .where((t) => (t.round ?? 1) == sample.currentRound)
           .map((t) => t.code)
           .toSet();
+      final repeatsThisTrip = sample.repeats
+          .where((r) => r.round == sample.currentRound)
+          .map((r) => r.id)
+          .toSet();
       final ours = sample.hasStage(Stage.collectFromPoint) &&
-          draft.labelCodes.every(thisTrip.contains);
+          draft.labelCodes.every(thisTrip.contains) &&
+          draft.repeatIds.every(repeatsThisTrip.contains);
       if (!ours) rethrow;
     }
   }

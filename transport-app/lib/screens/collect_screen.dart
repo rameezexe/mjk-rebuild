@@ -39,6 +39,7 @@ class CollectScreen extends StatefulWidget {
     super.key,
     required this.qrCode,
     this.labelCodes = const [],
+    this.repeatIds = const [],
     this.existingSampleId,
     this.patientName,
     this.tubeNames = const [],
@@ -50,6 +51,10 @@ class CollectScreen extends StatefulWidget {
 
   /// The NGO tubes scanned for this patient. Empty for a legacy collection.
   final List<String> labelCodes;
+
+  /// Tubes collected again on this trip at an admin's request. No sticker is
+  /// scanned for them, so a repeat-only trip has no [labelCodes].
+  final List<String> repeatIds;
 
   /// Set when this is a later trip for a patient already on file.
   final String? existingSampleId;
@@ -388,6 +393,7 @@ class _CollectScreenState extends State<CollectScreen>
   /// choice the rider made rather than a default sitting there.
   bool get _hasWork =>
       widget.labelCodes.isNotEmpty ||
+      widget.repeatIds.isNotEmpty ||
       _boxPhoto != null ||
       _formPages.isNotEmpty ||
       _pickupKind != null ||
@@ -406,6 +412,7 @@ class _CollectScreenState extends State<CollectScreen>
     qrCode: widget.qrCode,
     sampleId: widget.existingSampleId,
     labelCodes: widget.labelCodes,
+    repeatIds: widget.repeatIds,
     pickupKind: _pickupKind ?? 'HOUSE',
     pickupName: _pickupKind == 'HOSPITAL' ? _pickupName.text.trim() : null,
     pickupLocationId: _pickupLocationId,
@@ -631,7 +638,9 @@ class _CollectScreenState extends State<CollectScreen>
                   ),
                 ),
                 subtitle: Text(
-                  widget.labelCodes.isEmpty
+                  widget.repeatIds.isNotEmpty && widget.labelCodes.isEmpty
+                      ? 'Repeat collection'
+                      : widget.labelCodes.isEmpty
                       ? 'Scanned code'
                       : '${widget.labelCodes.length} '
                             '${widget.labelCodes.length == 1 ? "sample" : "samples"} '

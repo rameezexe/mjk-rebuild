@@ -206,10 +206,13 @@ function patientsCsv(r: DashboardReport): Cell[][] {
     "All the documents",
   ];
   const body = r.patients.map((p, i) => {
-    const spec =
+    let spec =
       p.specimen === "OTHER" && p.specimenOther
         ? `Other (${p.specimenOther})`
         : (specLabel.get(p.specimen) ?? p.specimen);
+    // A repeat is marked here rather than in a new column, so the NGO's
+    // sheet keeps its layout.
+    if (p.repeat) spec += " (repeat)";
     return [
       i + 1,
       p.qrCode,

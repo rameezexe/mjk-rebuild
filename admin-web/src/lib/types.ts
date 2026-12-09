@@ -120,6 +120,9 @@ export interface PatientRow {
   tube: string | null;
   /** This tube's specimen key, e.g. SWAB_1. */
   specimen: string;
+  /** A tube collected again on this trip (admin asked; no new sticker).
+   *  Optional so an API that predates repeats still parses. */
+  repeat?: boolean;
   specimenOther: string | null;
   status: string;
   collectedOn: string;
@@ -327,6 +330,23 @@ export interface TransportSample {
   legs: SampleLeg[];
   /** The tubes of this patient's sheet collected so far, and on which trip. */
   labels: SampleTube[];
+  /** Tubes an admin asked to be collected again. Optional only so an API
+   *  that predates repeats still renders. */
+  repeats?: TubeRepeat[];
+}
+
+/** A tube collected again: asked for by an admin, collected on a later trip
+ *  with no new sticker. `round` null means still waiting for a rider. */
+export interface TubeRepeat {
+  id: string;
+  labelCode: string;
+  label: { specimenKind: string };
+  note: string | null;
+  requestedAt: string;
+  requestedBy: { id: string; name: string } | null;
+  round: number | null;
+  collectedAt: string | null;
+  collectedBy: { id: string; name: string } | null;
 }
 
 export interface SampleTube {

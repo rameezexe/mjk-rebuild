@@ -305,6 +305,19 @@ export function SampleReport({
                     <td className="py-1">{when(t.claimedAt)}</td>
                   </tr>
                 ))}
+                {/* Collected again on a later trip; no new sticker. */}
+                {(sample.repeats ?? [])
+                  .filter((r) => r.round != null)
+                  .map((r) => (
+                    <tr key={r.id} className="border-b border-gray-200">
+                      <td className="py-1 pr-2 font-mono">{r.labelCode}</td>
+                      <td className="py-1 pr-2">
+                        {r.label.specimenKind} (repeat, trip {r.round})
+                      </td>
+                      <td className="py-1 pr-2">{r.collectedBy?.name ?? "—"}</td>
+                      <td className="py-1">{when(r.collectedAt)}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </section>

@@ -125,6 +125,48 @@ class SampleTube {
       );
 }
 
+/// A tube of this patient collected **again** -- the lab rejected it, it
+/// leaked. An admin asks for it; a rider collects it on a new trip with no new
+/// sticker, by picking it from the patient's record.
+class TubeRepeat {
+  TubeRepeat({
+    required this.id,
+    required this.labelCode,
+    required this.specimenKind,
+    this.note,
+    this.round,
+    this.collectedByName,
+  });
+
+  final String id;
+
+  /// The tube being collected again -- one this patient already gave.
+  final String labelCode;
+  final String specimenKind;
+
+  /// Optional note from the admin.
+  final String? note;
+
+  /// The trip that collected it again; null while still to collect.
+  final int? round;
+  final String? collectedByName;
+
+  bool get pending => round == null;
+
+  factory TubeRepeat.fromJson(Map<String, dynamic> json) => TubeRepeat(
+        id: json['id'] as String,
+        labelCode: json['labelCode'] as String,
+        specimenKind: (json['label'] as Map<String, dynamic>?)?['specimenKind']
+                as String? ??
+            json['specimenKind'] as String? ??
+            '',
+        note: json['note'] as String?,
+        round: json['round'] as int?,
+        collectedByName:
+            (json['collectedBy'] as Map<String, dynamic>?)?['name'] as String?,
+      );
+}
+
 class SampleLeg {
   SampleLeg({
     required this.id,
@@ -232,6 +274,7 @@ class Sample {
     this.specimenOther,
     this.currentRound = 1,
     this.tubes = const [],
+    this.repeats = const [],
     this.fatherName,
     this.motherName,
     this.guardianName,
@@ -267,6 +310,18 @@ class Sample {
 
   /// The NGO tubes already collected, across every trip.
   final List<SampleTube> tubes;
+
+  /// Tubes asked to be collected again, pending and collected.
+  final List<TubeRepeat> repeats;
+
+  /// Repeats still waiting for a rider.
+  List<TubeRepeat> get pendingRepeats =>
+      repeats.where((r) => r.pending).toList();
+
+  /// A repeat is a new trip, so like [canCollectAnotherTube] it waits for the
+  /// trip in progress to reach the lab.
+  bool get canCollectRepeat =>
+      isEtbicSerial(qrCode) && roundComplete && pendingRepeats.isNotEmpty;
 
   /// The family contacts recorded on the first visit. Carried here so a repeat
   /// collection can offer the same signers without asking the rider to type a
@@ -367,10 +422,15 @@ class Sample {
   /// tube rows — legacy MJK collections, and anything recorded before rounds.
   List<String> get currentSpecimenKinds {
     if (tubes.isEmpty) return specimenKinds;
-    final thisTrip = tubes
-        .where((t) => (t.round ?? 1) == currentRound)
-        .map((t) => t.specimenKind)
-        .toList();
+    final thisTrip = [
+      ...tubes
+          .where((t) => (t.round ?? 1) == currentRound)
+          .map((t) => t.specimenKind),
+      // A repeat collected on this trip is in the bag too, with no new label.
+      ...repeats
+          .where((r) => r.round == currentRound)
+          .map((r) => r.specimenKind),
+    ];
     return thisTrip.isEmpty ? specimenKinds : thisTrip;
   }
 
@@ -407,6 +467,22 @@ class Sample {
     }
     return rounds.every((r) => legs.any(
         (l) => l.stage == Stage.collectFromPoint && l.round == r));
+  }
+
+  /// The repeat-visit counterpart of [hasRecordedCollectionOf]: these repeats
+  /// are collected, and the trip that collected them has its collection leg.
+  bool hasRecordedRepeatsOf(Iterable<String> repeatIds) {
+    if (repeatIds.isEmpty) return false;
+    for (final id in repeatIds) {
+      final r = repeats.where((r) => r.id == id).firstOrNull;
+      final round = r?.round;
+      if (round == null) return false;
+      if (!legs.any(
+          (l) => l.stage == Stage.collectFromPoint && l.round == round)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   bool get canAddTubeToCurrentTrip =>
@@ -447,6 +523,9 @@ class Sample {
         tubes: ((json['labels'] as List?) ?? [])
             .map((t) => SampleTube.fromJson(t as Map<String, dynamic>))
             .toList(),
+        repeats: ((json['repeats'] as List?) ?? [])
+            .map((r) => TubeRepeat.fromJson(r as Map<String, dynamic>))
+            .toList(),
         collectionPoint: json['collectionPoint'] == null
             ? null
             : Site.fromJson(json['collectionPoint'] as Map<String, dynamic>),
@@ -459,6 +538,42 @@ class Sample {
             .map((l) => SampleLeg.fromJson(l as Map<String, dynamic>))
             .toList(),
       );
+}
+
+/// One patient with repeats waiting, for the home screen's list. Grouped from
+/// `GET /transport/repeats`, which sends one row per repeat.
+class PatientRepeats {
+  PatientRepeats({
+    required this.sampleId,
+    required this.qrCode,
+    required this.specimenKinds,
+    this.patientName,
+    this.city,
+  });
+
+  final String sampleId;
+  final String qrCode;
+  final String? patientName;
+  final String? city;
+  final List<String> specimenKinds;
+
+  /// Oldest request first, as the server sends them.
+  static List<PatientRepeats> fromRows(List<dynamic> rows) {
+    final byId = <String, PatientRepeats>{};
+    for (final r in rows.cast<Map<String, dynamic>>()) {
+      final id = r['sampleId'] as String;
+      (byId[id] ??= PatientRepeats(
+        sampleId: id,
+        qrCode: r['qrCode'] as String,
+        patientName: r['patientName'] as String?,
+        city: r['city'] as String?,
+        specimenKinds: [],
+      ))
+          .specimenKinds
+          .add(r['specimenKind'] as String);
+    }
+    return byId.values.toList();
+  }
 }
 
 class QueueCounts {
