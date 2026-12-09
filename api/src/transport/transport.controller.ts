@@ -4,6 +4,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpException,
+  HttpStatus,
   Param,
   ParseEnumPipe,
   Post,
@@ -129,24 +131,48 @@ export class TransportController {
   }
 
   /**
-   * One month as a single ZIP: the patient sheet (CSV) and every photo of the
-   * trips collected that month, a folder per patient. Streamed, so the box
-   * never holds the whole file. Admin only: it is every patient's documents.
+   * One month, or a run of up to twelve, as a single ZIP: the patient sheet
+   * (CSV) and every photo of the trips collected, a folder per patient.
+   * Streamed, so the box never holds the whole file. Admin only: it is every
+   * patient's documents. `month=2026-11`, or `from=2026-09&to=2026-11`.
    */
   @Get('export/month')
   @Roles('ADMIN')
-  async exportMonth(@Query('month') month: string, @Res() res: Response) {
+  async exportMonth(
+    @Query('month') month: string | undefined,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+    @Res() res: Response,
+  ) {
+    const first = from ?? month ?? '';
+    const last = to ?? month ?? first;
     // Planned before any header is set, so a bad month is an ordinary JSON
     // error rather than a "download" of one.
-    const plan = await this.monthExport.plan(month);
+    const parts = await this.monthExport.planRange(first, last);
+    if (this.monthExport.inProgress) {
+      throw new HttpException(
+        'Another download is being prepared — try again in a few minutes',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const label = first === last ? first : `${first}-to-${last}`;
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="MJK-samples-${month}.zip"`,
+      `attachment; filename="MJK-samples-${label}.zip"`,
     );
     res.setHeader('Cache-Control', 'no-store');
+    // nginx otherwise spools a response the browser reads slower than S3
+    // sends it into temp files on the box's disk, up to 1 GB a download.
+    res.setHeader('X-Accel-Buffering', 'no');
+
+    // The admin cancelled or closed the tab: stop reading photos for nobody.
+    const stop = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) stop.abort();
+    });
     try {
-      await this.monthExport.write(month, plan, res);
+      await this.monthExport.write(label, parts, res, stop.signal);
     } catch {
       // Headers are gone; all that is left is to cut the download short so
       // the browser reports it failed instead of saving a broken file.

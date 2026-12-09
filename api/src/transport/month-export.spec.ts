@@ -54,6 +54,7 @@ function service(rows: object[], samples: object[], broken: string[] = []) {
     }),
   };
   return {
+    storage,
     svc: new MonthExportService(
       prisma as never,
       storage as never,
@@ -88,12 +89,12 @@ const sample = {
   ],
 };
 
-async function unzip(svc: MonthExportService, month: string) {
+async function unzip(svc: MonthExportService, from: string, to = from) {
   const out = new PassThrough();
   const chunks: Buffer[] = [];
   out.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise((r) => out.on('end', r));
-  await svc.write(month, await svc.plan(month), out);
+  await svc.write(`${from}..${to}`, await svc.planRange(from, to), out);
   await done;
   return JSZip.loadAsync(Buffer.concat(chunks));
 }
@@ -148,6 +149,57 @@ describe('month export', () => {
     ).toBeNull();
     const missing = await zip.file('MISSING.txt')!.async('string');
     expect(missing).toContain('trip-1/collection-box.jpg');
+  });
+
+  it('a range lists every month, across a new year, up to twelve', () => {
+    expect(MonthExportService.months('2025-11', '2026-02')).toEqual([
+      '2025-11',
+      '2025-12',
+      '2026-01',
+      '2026-02',
+    ]);
+    expect(MonthExportService.months('2026-01', '2026-12')).toHaveLength(12);
+    expect(() => MonthExportService.months('2026-01', '2027-01')).toThrow(
+      'at most 12',
+    );
+    expect(() => MonthExportService.months('2026-11', '2026-10')).toThrow(
+      'must not be after',
+    );
+  });
+
+  it('several months: a folder and a CSV each', async () => {
+    const { svc, samplesSvc } = service([row({})], [sample]);
+    const zip = await unzip(svc, '2026-10', '2026-11');
+    expect(samplesSvc.dashboardReport).toHaveBeenCalledTimes(2);
+    expect(zip.file('2026-10/MJK-samples-2026-10.csv')).not.toBeNull();
+    expect(zip.file('2026-11/MJK-samples-2026-11.csv')).not.toBeNull();
+    expect(
+      zip.file('2026-11/0001-ETBIC-MUM-2026/trip-1/collection-box.jpg'),
+    ).not.toBeNull();
+  });
+
+  it('one download at a time', async () => {
+    const { svc } = service([row({})], [sample]);
+    const parts = await svc.planRange('2026-11', '2026-11');
+    const first = svc.write('a', parts, new PassThrough().resume());
+    await expect(
+      svc.write('b', parts, new PassThrough().resume()),
+    ).rejects.toThrow('Another download');
+    await first;
+    // Free again once the first has finished.
+    await expect(
+      svc.write('c', parts, new PassThrough().resume()),
+    ).resolves.toBeUndefined();
+  });
+
+  it('a cancelled download stops reading photos', async () => {
+    const { svc, storage } = service([row({})], [sample]);
+    const parts = await svc.planRange('2026-11', '2026-11');
+    const stop = new AbortController();
+    stop.abort();
+    await svc.write('x', parts, new PassThrough().resume(), stop.signal);
+    expect(storage.getStream).not.toHaveBeenCalled();
+    expect(svc.inProgress).toBe(false);
   });
 
   it('an empty month is just the header row', async () => {
