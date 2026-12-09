@@ -1,6 +1,12 @@
 import { once } from 'node:events';
 import type { Writable } from 'node:stream';
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 // archiver ships with exceljs already; typed locally in ../types/archiver.d.ts.
 import archiver from 'archiver';
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,6 +15,12 @@ import { SamplesService } from './samples.service';
 
 /** One file to put in the ZIP: where it goes, and the stored object behind it. */
 export type ZipPhoto = { name: string; key: string };
+
+/** One month's share of a ZIP. */
+export type MonthPart = { month: string; csv: string; photos: ZipPhoto[] };
+
+/** The most months one download may span: about a year of photos. */
+export const MAX_MONTHS = 12;
 
 type Row = Awaited<
   ReturnType<SamplesService['dashboardReport']>
@@ -28,6 +40,13 @@ type Row = Awaited<
 export class MonthExportService {
   private readonly log = new Logger(MonthExportService.name);
 
+  /**
+   * One ZIP at a time per API process. Each is light on memory and CPU, but
+   * two at once would double the box's outgoing traffic while riders are
+   * saving collections. With pm2 running two workers, at most two can run.
+   */
+  private busy = false;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -45,6 +64,40 @@ export class MonthExportService {
       from: `${month}-01`,
       to: `${month}-${String(last).padStart(2, '0')}`,
     };
+  }
+
+  /** Every month from `from` to `to`, inclusive: "2026-09".."2026-11". */
+  static months(from: string, to: string): string[] {
+    MonthExportService.range(from);
+    MonthExportService.range(to);
+    if (from > to) {
+      throw new BadRequestException(
+        'The first month must not be after the last',
+      );
+    }
+    const out: string[] = [];
+    let [y, m] = from.split('-').map(Number);
+    for (;;) {
+      const month = `${y}-${String(m).padStart(2, '0')}`;
+      out.push(month);
+      if (month === to) return out;
+      if (out.length >= MAX_MONTHS) {
+        throw new BadRequestException(
+          `Choose at most ${MAX_MONTHS} months at a time`,
+        );
+      }
+      m += 1;
+      if (m > 12) [y, m] = [y + 1, 1];
+    }
+  }
+
+  /** Plans each month of a range; see [plan]. */
+  async planRange(from: string, to: string): Promise<MonthPart[]> {
+    const parts: MonthPart[] = [];
+    for (const month of MonthExportService.months(from, to)) {
+      parts.push({ month, ...(await this.plan(month)) });
+    }
+    return parts;
   }
 
   /** "0001-ETBIC-MUM/2026" → "0001-ETBIC-MUM-2026": safe as a folder name. */
@@ -122,30 +175,76 @@ export class MonthExportService {
   }
 
   /**
-   * Writes the ZIP for a [plan] to `out`. A photo that cannot be read is listed in
-   * MISSING.txt rather than failing the whole month: by then the download has
-   * started, and a broken ZIP would lose every other file with it.
+   * Writes the ZIP to `out`. One month sits at the top of the ZIP; several
+   * months each get a folder of their own ("2026-10/...") with their own CSV.
+   * Trips are dated by their collection, so no photo is in two months.
+   *
+   * A photo that cannot be read is listed in MISSING.txt rather than failing
+   * the whole download: by then it has started, and a broken ZIP would lose
+   * every other file with it. If `signal` fires -- the admin cancelled, or
+   * closed the tab -- work stops at the next photo instead of reading the rest
+   * of the month from storage for nobody.
    */
   async write(
-    month: string,
-    { csv, photos }: { csv: string; photos: ZipPhoto[] },
+    label: string,
+    parts: MonthPart[],
     out: Writable,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (this.busy) {
+      throw new HttpException(
+        'Another download is being prepared — try again in a few minutes',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    this.busy = true;
+    try {
+      await this.writeZip(label, parts, out, signal);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** True while a ZIP is being written by this process. */
+  get inProgress(): boolean {
+    return this.busy;
+  }
+
+  private async writeZip(
+    label: string,
+    parts: MonthPart[],
+    out: Writable,
+    signal?: AbortSignal,
   ): Promise<void> {
     const zip = archiver('zip', { store: true });
-    zip.on('warning', (e) => this.log.warn(`month zip ${month}: ${e.message}`));
+    zip.on('warning', (e) => this.log.warn(`zip ${label}: ${e.message}`));
     zip.pipe(out);
 
-    zip.append(csv, { name: `MJK-samples-${month}.csv` });
     const missing: string[] = [];
-    for (const p of photos) {
-      try {
-        const body = await this.storage.getStream(p.key);
-        zip.append(body, { name: p.name });
-        // One at a time: wait until this photo is in the ZIP before opening
-        // the next, so at most one storage stream is ever open.
-        await once(zip, 'entry');
-      } catch (e) {
-        missing.push(`${p.name}\t${e instanceof Error ? e.message : 'error'}`);
+    const nested = parts.length > 1;
+    for (const { month, csv, photos } of parts) {
+      const dir = nested ? `${month}/` : '';
+      zip.append(csv, { name: `${dir}MJK-samples-${month}.csv` });
+      for (const p of photos) {
+        if (signal?.aborted) {
+          zip.abort();
+          return;
+        }
+        try {
+          const body = await this.storage.getStream(p.key);
+          zip.append(body, { name: `${dir}${p.name}` });
+          // One at a time: wait until this photo is in the ZIP before opening
+          // the next, so at most one storage stream is ever open.
+          await once(zip, 'entry', { signal });
+        } catch (e) {
+          if (signal?.aborted) {
+            zip.abort();
+            return;
+          }
+          missing.push(
+            `${dir}${p.name}\t${e instanceof Error ? e.message : 'error'}`,
+          );
+        }
       }
     }
     if (missing.length) {
