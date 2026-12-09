@@ -24,6 +24,7 @@ const base = {
   courier: { name: 'Rider' },
   irlLab: { name: 'IRL Mumbai' },
   collectionPoint: null,
+  repeats: [] as unknown[],
 };
 const leg = (stage: string, round: number, at: string, temp?: number) => ({
   stage,
@@ -184,6 +185,66 @@ describe('dashboardReport counts trips', () => {
       { date: '2026-11-13', collected: 2, submitted: 0 },
       { date: '2026-11-14', collected: 0, submitted: 1 },
     ]);
+  });
+});
+
+describe('dashboardReport repeats', () => {
+  /** Stool 1 rejected by the lab after trip 1, collected again on trip 2. */
+  const redo = {
+    ...base,
+    qrCode: '0003-ETBIC-CHN/2026',
+    city: 'CHENNAI',
+    tbDistrict: 'Chennai',
+    status: 'COMPLETED',
+    specimenKinds: ['STOOL_1', 'SWAB_1'],
+    createdAt: ist('2026-11-20 09:00'),
+    currentRound: 2,
+    legs: [
+      leg('COLLECT_FROM_POINT', 1, '2026-11-20 09:00'),
+      leg('SUBMIT_TO_LAB', 1, '2026-11-20 13:00'),
+      leg('COLLECT_FROM_POINT', 2, '2026-11-22 10:00'),
+    ],
+    labels: [
+      tube('0003-ETBIC-CHN/2026/ST1', 'STOOL_1', 1, '2026-11-20 09:05'),
+      tube('0003-ETBIC-CHN/2026/SW1', 'SWAB_1', 1, '2026-11-20 09:05'),
+    ],
+    repeats: [
+      {
+        labelCode: '0003-ETBIC-CHN/2026/ST1',
+        round: 2,
+        collectedAt: ist('2026-11-22 10:01'),
+        collectedBy: { name: 'Second Rider' },
+        label: { specimenKind: 'STOOL_1' },
+      },
+    ],
+  };
+
+  it('a repeat is its own marked row, not a second Stool 1 in the tally', async () => {
+    const r = await report('2026-11-22', '2026-11-22', [redo]);
+    const chn = city(r, 'CHENNAI');
+    expect(chn).toMatchObject({ collected: 1, followUps: 1, submitted: 0 });
+    expect(chn.specimens).toMatchObject({ STOOL_1: 0, SWAB_1: 0 });
+    const rows = r.patients.filter((p) => p.qrCode === redo.qrCode);
+    expect(rows).toEqual([
+      expect.objectContaining({
+        trip: 2,
+        tube: '0003-ETBIC-CHN/2026/ST1',
+        specimen: 'STOOL_1',
+        repeat: true,
+        courier: 'Rider', // the collect leg's rider wins over the repeat's
+      }),
+    ]);
+  });
+
+  it('the first collection of that tube still counts once', async () => {
+    const r = await report(undefined, undefined, [redo]);
+    expect(city(r, 'CHENNAI').specimens).toMatchObject({
+      STOOL_1: 1,
+      SWAB_1: 1,
+    });
+    expect(
+      r.patients.filter((p) => p.qrCode === redo.qrCode).map((p) => p.repeat),
+    ).toEqual([true, false, false]);
   });
 });
 

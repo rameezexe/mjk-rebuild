@@ -15,6 +15,7 @@ import {
   Spinner,
 } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import type {
   LocationCheck,
   Paginated,
@@ -22,6 +23,8 @@ import type {
   TransportSample,
 } from "@/lib/types";
 import { legAnnexure, legPhotos, route, SampleReport, siteName } from "./sample-report";
+import { TubesSection } from "./tubes-section";
+import { MonthDownload } from "./month-download";
 
 const STAGE_LABELS: Record<string, string> = {
   COLLECT_FROM_POINT: "Collect from point",
@@ -180,6 +183,7 @@ function TransportContent() {
   // `?q=` lets the patient sheet link straight to one sample. Seeded as the
   // initial search only, so typing afterwards is not fought by the URL.
   const params = useSearchParams();
+  const { isAdmin } = useAuth();
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
@@ -234,6 +238,7 @@ function TransportContent() {
         description={
           data ? `${data.total.toLocaleString()} runs` : "MJK Staff sample runs"
         }
+        actions={isAdmin ? <MonthDownload /> : undefined}
       />
 
       <Card className="mb-4 p-3">
@@ -395,6 +400,22 @@ function TransportContent() {
                 </div>
               </dl>
             </section>
+
+            <TubesSection
+              sample={selected}
+              isAdmin={isAdmin}
+              onChange={(updated) => {
+                setSelected(updated);
+                setData((d) =>
+                  d && {
+                    ...d,
+                    items: d.items.map((x) =>
+                      x.id === updated.id ? updated : x,
+                    ),
+                  },
+                );
+              }}
+            />
 
             {(selected.formPhotoKeys?.length ||
               selected.formPhotoKey ||

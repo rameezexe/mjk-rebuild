@@ -1,7 +1,6 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
-  ArrayNotEmpty,
   IsBoolean,
   IsDateString,
   IsIn,
@@ -13,7 +12,9 @@ import {
   IsOptional,
   IsArray,
   IsString,
+  IsUUID,
   Matches,
+  MaxLength,
   Max,
   Min,
 } from 'class-validator';
@@ -174,14 +175,38 @@ export class CreateSampleDto {
  * sample in the first place.
  */
 export class OpenRoundDto {
+  /// Fresh tubes scanned for this trip. May be empty on a trip that only
+  /// collects repeats; the service requires one or the other.
+  @IsOptional()
   @IsArray()
-  @ArrayNotEmpty()
   @ArrayMaxSize(8)
   @Matches(ETBIC_PATTERN, {
     each: true,
     message: 'Not a label from the NGO series',
   })
-  labelCodes!: string[];
+  labelCodes?: string[];
+
+  /// Pending repeats (`TubeRepeat.id`) this trip collects. No sticker is
+  /// scanned for a repeat: the rider picks it from the patient's list.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(9)
+  @IsUUID('all', { each: true })
+  repeatIds?: string[];
+}
+
+/** An admin asking for one of a patient's tubes to be collected again. */
+export class RequestRepeatDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  labelCode!: string;
+
+  /// Optional, and the only thing the admin is asked (owner, 2026-12-09).
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }
 
 export class RecordLegDto {

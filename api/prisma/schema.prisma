@@ -42,6 +42,8 @@ model User {
   /// Tubes this courier claimed, which is not the same set as the samples
   /// they created -- a later trip for someone else's patient still claims tubes.
   claimedLabels      SampleLabel[]
+  repeatsRequested   TubeRepeat[]        @relation("repeatRequestedBy")
+  repeatsCollected   TubeRepeat[]        @relation("repeatCollectedBy")
 }
 
 model Region {
@@ -317,6 +319,8 @@ model Sample {
   /// The pre-printed NGO tube labels this sample claimed. Empty for samples
   /// collected with an MJK-minted code.
   labels          SampleLabel[]
+  /// Tubes the admin asked to be collected again (lab rejected, leaked).
+  repeats         TubeRepeat[]
 
   @@index([status])
   @@index([district])
@@ -595,12 +599,45 @@ model SampleLabel {
   claimedById  String?
   importedAt   DateTime  @default(now())
 
-  sample    Sample? @relation(fields: [sampleId], references: [id])
-  claimedBy User?   @relation(fields: [claimedById], references: [id])
+  sample    Sample?      @relation(fields: [sampleId], references: [id])
+  claimedBy User?        @relation(fields: [claimedById], references: [id])
+  repeats   TubeRepeat[]
 
   @@index([serial])
   /// Answers "how many labels are left in Mumbai" without a scan.
   @@index([cityCode, sampleId])
+}
+
+/// A tube collected again for the same patient: the lab rejected it, it
+/// leaked, there was not enough. Asked for by an admin, then collected by a
+/// rider as a later trip of the same sample.
+///
+/// The tube's own `SampleLabel` row is left exactly as it was -- it still says
+/// which trip first collected it. No new sticker is scanned for a repeat (owner,
+/// 2026-12-09): the rider picks it from the patient's pending repeats, so this
+/// row is the whole record of the second collection.
+model TubeRepeat {
+  id            String    @id @default(uuid())
+  sampleId      String
+  /// The tube being collected again. Always one of this sample's own labels.
+  labelCode     String
+  /// Optional free text from the admin.
+  note          String?
+  requestedById String
+  requestedAt   DateTime  @default(now())
+  /// The trip that collected it again. Null while it is still to collect.
+  round         Int?
+  collectedAt   DateTime?
+  collectedById String?
+
+  sample      Sample      @relation(fields: [sampleId], references: [id])
+  label       SampleLabel @relation(fields: [labelCode], references: [code])
+  requestedBy User        @relation("repeatRequestedBy", fields: [requestedById], references: [id])
+  collectedBy User?       @relation("repeatCollectedBy", fields: [collectedById], references: [id])
+
+  @@index([sampleId])
+  /// The riders' "to collect" list reads only the pending ones.
+  @@index([round])
 }
 
 model AuditLog {

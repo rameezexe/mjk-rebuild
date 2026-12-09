@@ -40,6 +40,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen>
     with RouteAware, SavedDataRetry {
   QueueCounts? _counts;
+
+  /// Patients an admin wants a tube collected again from. Best-effort: an
+  /// older server without the route, or no signal, just shows nothing.
+  List<PatientRepeats> _repeats = const [];
   bool _loading = true;
   String? _error;
   bool _fromCache = false;
@@ -82,7 +86,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// means keep the card; it is checked again next time.
   Future<bool> _alreadySaved(ApiClient api, CollectionDraftSnapshot snap) async {
     final d = snap.draft;
-    if (d.labelCodes.isEmpty) return false;
+    if (d.labelCodes.isEmpty && d.repeatIds.isEmpty) return false;
     try {
       final json = await api.get(d.sampleId != null
           ? '/transport/samples/${d.sampleId}'
@@ -109,12 +113,17 @@ class _HomeScreenState extends State<HomeScreen>
         builder: (_) => CollectScreen(
           qrCode: d.qrCode,
           labelCodes: d.labelCodes,
+          repeatIds: d.repeatIds,
           // A second visit resumes as one. Without these it reopened as a new
           // patient: the full patient form, for a child already on file.
           existingSampleId: d.sampleId,
           tubeNames: [
             for (final c in d.labelCodes)
               if (parseEtbic(c) case final t?) specimenName(t.specimenKind),
+            if (d.repeatIds.isNotEmpty)
+              d.repeatIds.length == 1
+                  ? '1 repeat'
+                  : '${d.repeatIds.length} repeats',
           ],
         ),
       ),
@@ -210,6 +219,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _load() async {
     setState(() => _error = null);
     unawaited(_loadDraft());
+    unawaited(_loadRepeats());
     try {
       final api = context.read<ApiClient>();
       final json = await api.get('/transport/queue') as Map<String, dynamic>;
@@ -246,6 +256,16 @@ class _HomeScreenState extends State<HomeScreen>
           _loading = false;
         });
       }
+    }
+  }
+
+  Future<void> _loadRepeats() async {
+    try {
+      final api = context.read<ApiClient>();
+      final rows = await api.get('/transport/repeats') as List<dynamic>;
+      if (mounted) setState(() => _repeats = PatientRepeats.fromRows(rows));
+    } on ApiException {
+      // Keep whatever was shown; it is checked again on the next load.
     }
   }
 
@@ -455,6 +475,17 @@ class _HomeScreenState extends State<HomeScreen>
                   // What is still in the bag, and what the day adds up to.
                   // Both answer questions a courier is actually asked, rather
                   // than filling the empty half of the screen for its own sake.
+                  if (_repeats.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    const SectionHeader('Repeat needed'),
+                    for (final r in _repeats)
+                      _RepeatRow(
+                        patient: r,
+                        onTap: () =>
+                            _open(SampleDetailScreen(sampleId: r.sampleId)),
+                      ),
+                  ],
+
                   if (_counts?.pending.isNotEmpty ?? false) ...[
                     const SizedBox(height: 24),
                     const SectionHeader('Still with you'),
@@ -500,6 +531,72 @@ PopupMenuItem<VoidCallback> _menuItem({
       ],
     ),
   );
+}
+
+/// A patient the admin wants a tube collected again from. Opens the record,
+/// where the repeat is collected.
+class _RepeatRow extends StatelessWidget {
+  const _RepeatRow({required this.patient, required this.onTap});
+
+  final PatientRepeats patient;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final who = [
+      if (patient.patientName?.isNotEmpty == true) patient.patientName!,
+      if (patient.city?.isNotEmpty == true) patient.city!,
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Card(
+        color: AppColors.warnSoft,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                const Icon(Icons.replay, color: AppColors.warn, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        patient.qrCode,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      if (who.isNotEmpty)
+                        Text(
+                          who,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.inkSoft),
+                        ),
+                      Text(
+                        'Collect again: ${patient.specimenKinds.map(specimenName).join(', ')}',
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.ink),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: AppColors.inkFaint),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// One sample still in the courier's bag: code, where it came from, and how

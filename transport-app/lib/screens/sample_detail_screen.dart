@@ -257,6 +257,37 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
   }
 
 
+  /// Collects the admin's pending repeats on a new trip.
+  ///
+  /// No sticker is scanned (owner, 2026-12-09): the tube already carries this
+  /// patient's label from the first time, so the rider picks the repeat here.
+  /// With more than one waiting, the rider ticks the ones in hand.
+  Future<void> _collectRepeat(Sample s) async {
+    var chosen = s.pendingRepeats;
+    if (chosen.length > 1) {
+      final picked = await showDialog<List<TubeRepeat>>(
+        context: context,
+        builder: (_) => _PickRepeatsDialog(repeats: chosen),
+      );
+      if (picked == null || picked.isEmpty || !mounted) return;
+      chosen = picked;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CollectScreen(
+          qrCode: s.qrCode,
+          existingSampleId: s.id,
+          patientName: s.patientName,
+          repeatIds: [for (final r in chosen) r.id],
+          tubeNames: [
+            for (final r in chosen) '${specimenName(r.specimenKind)} (repeat)',
+          ],
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = _sample;
@@ -348,6 +379,15 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
                               ],
                             ),
                           ),
+                        ),
+                      ],
+
+                      if (s.pendingRepeats.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        _RepeatCard(
+                          repeats: s.pendingRepeats,
+                          ready: s.canCollectRepeat,
+                          onTap: () => _collectRepeat(s),
                         ),
                       ],
 
@@ -618,6 +658,10 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
     for (final t in tubes) {
       (byName[t.collectedByName] ??= []).add(specimenName(t.specimenKind));
     }
+    for (final r in s.repeats.where((r) => !r.pending)) {
+      (byName[r.collectedByName] ??= [])
+          .add('${specimenName(r.specimenKind)} (repeat)');
+    }
     return [
       for (final e in byName.entries)
         (
@@ -626,6 +670,134 @@ class _SampleDetailScreenState extends State<SampleDetailScreen>
         ),
     ];
   }
+}
+
+/// The admin has asked for tubes of this patient to be collected again.
+///
+/// Shown whenever one is waiting, so a rider who opens the record sees it even
+/// while a trip is still in the bag -- then it only says to finish that first,
+/// for the same reason [_AnotherTubeCard] waits.
+class _RepeatCard extends StatelessWidget {
+  const _RepeatCard({
+    required this.repeats,
+    required this.ready,
+    required this.onTap,
+  });
+
+  final List<TubeRepeat> repeats;
+  final bool ready;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = repeats.map((r) => specimenName(r.specimenKind)).join(', ');
+    final notes = [
+      for (final r in repeats)
+        if (r.note?.trim().isNotEmpty == true) r.note!.trim(),
+    ];
+    return Card(
+      color: AppColors.warnSoft,
+      child: InkWell(
+        onTap: ready ? onTap : null,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              const Icon(Icons.replay, color: AppColors.warn, size: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Repeat needed',
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Collect again: $names',
+                      style: const TextStyle(
+                          fontSize: 14, color: AppColors.ink),
+                    ),
+                    for (final n in notes)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          'Note: $n',
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.inkSoft),
+                        ),
+                      ),
+                    if (!ready)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Finish the collection in progress first.',
+                          style: TextStyle(
+                              fontSize: 13, color: AppColors.inkSoft),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (ready)
+                const Icon(Icons.chevron_right, color: AppColors.inkFaint),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Which of several waiting repeats the rider is collecting now. All ticked
+/// to start with: the usual case is every one at once.
+class _PickRepeatsDialog extends StatefulWidget {
+  const _PickRepeatsDialog({required this.repeats});
+
+  final List<TubeRepeat> repeats;
+
+  @override
+  State<_PickRepeatsDialog> createState() => _PickRepeatsDialogState();
+}
+
+class _PickRepeatsDialogState extends State<_PickRepeatsDialog> {
+  late final Set<String> _ticked = {for (final r in widget.repeats) r.id};
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Which are you collecting now?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final r in widget.repeats)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _ticked.contains(r.id),
+                title: Text('${specimenName(r.specimenKind)} (repeat)'),
+                onChanged: (v) => setState(() =>
+                    v == true ? _ticked.add(r.id) : _ticked.remove(r.id)),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _ticked.isEmpty
+                ? null
+                : () => Navigator.of(context).pop([
+                      for (final r in widget.repeats)
+                        if (_ticked.contains(r.id)) r,
+                    ]),
+            child: const Text('Continue'),
+          ),
+        ],
+      );
 }
 
 /// Offers the next collection from a patient's sheet.

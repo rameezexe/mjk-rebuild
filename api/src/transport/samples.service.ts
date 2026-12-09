@@ -24,6 +24,7 @@ import type { SampleStage, SampleStatus } from '../../generated/prisma/enums';
 import type {
   CreateSampleDto,
   OpenRoundDto,
+  RequestRepeatDto,
   RecordLegDto,
   SampleQueryDto,
 } from './dto/sample.dto';
@@ -121,7 +122,39 @@ const SAMPLE_INCLUDE = {
     },
     orderBy: { code: 'asc' },
   },
+  // Tubes an admin asked to be collected again. `round` null = still to
+  // collect; otherwise the trip that collected it.
+  repeats: {
+    select: {
+      id: true,
+      labelCode: true,
+      label: { select: { specimenKind: true } },
+      note: true,
+      requestedAt: true,
+      requestedBy: { select: { id: true, name: true } },
+      round: true,
+      collectedAt: true,
+      collectedById: true,
+      collectedBy: { select: { id: true, name: true } },
+    },
+    orderBy: { requestedAt: 'asc' },
+  },
 } satisfies Prisma.SampleInclude;
+
+/** What the viewer's next-day buffer needs to trim a sample's trips. */
+type ViewerTrimmable = {
+  createdAt: Date;
+  currentRound: number;
+  status: SampleStatus;
+  legs: { round: number; stage: SampleStage; occurredAt: Date }[];
+  labels: { round: number | null; claimedAt: Date | null }[];
+  repeats: { round: number | null; collectedAt: Date | null }[];
+};
+
+/** Enough of a sample's repeats for the access check. */
+const REPEAT_ACCESS = {
+  select: { round: true, collectedById: true },
+} as const;
 
 @Injectable()
 export class SamplesService {
@@ -163,6 +196,12 @@ export class SamplesService {
     if (q.status) where.status = q.status as SampleStatus;
     if (q.district)
       where.district = { equals: q.district, mode: 'insensitive' };
+    // Share India's next-day buffer: a patient first collected today is not
+    // listed until tomorrow. Later trips made today are trimmed per sample
+    // below, since the patient themselves is not new.
+    if (actor.role === 'VIEWER') {
+      where.createdAt = { lt: this.istMidnight() };
+    }
     if (q.search?.trim()) {
       const term = q.search.trim();
       where.OR = [
@@ -184,7 +223,10 @@ export class SamplesService {
     ]);
 
     return {
-      items,
+      items:
+        actor.role === 'VIEWER'
+          ? items.map((s) => this.withoutToday(s, this.istMidnight()))
+          : items,
       total,
       page: q.page,
       limit: q.limit,
@@ -291,13 +333,14 @@ export class SamplesService {
    * its specimens, or one -- the same fallback the app uses.
    */
   private async sampleCounts(actor: Actor, scope: Prisma.SampleWhereInput) {
-    const [inBagRows, collectedToday] = await Promise.all([
+    const [inBagRows, labelsToday, repeatsToday] = await Promise.all([
       this.prisma.sample.findMany({
         where: { ...scope, status: 'COLLECTED' },
         select: {
           currentRound: true,
           specimenKinds: true,
           labels: { select: { round: true } },
+          repeats: { select: { round: true } },
         },
       }),
       this.prisma.sampleLabel.count({
@@ -306,15 +349,22 @@ export class SamplesService {
           ...(actor.role === 'ADMIN' ? {} : { claimedById: actor.id }),
         },
       }),
+      // A repeat is a tube collected too, though no label was claimed for it.
+      this.prisma.tubeRepeat.count({
+        where: {
+          collectedAt: { gte: this.istMidnight() },
+          ...(actor.role === 'ADMIN' ? {} : { collectedById: actor.id }),
+        },
+      }),
     ]);
     const inBag = inBagRows.reduce((n, s) => {
       if (s.labels.length === 0) return n + Math.max(1, s.specimenKinds.length);
-      const thisTrip = s.labels.filter(
-        (l) => (l.round ?? 1) === s.currentRound,
-      ).length;
+      const thisTrip =
+        s.labels.filter((l) => (l.round ?? 1) === s.currentRound).length +
+        s.repeats.filter((r) => r.round === s.currentRound).length;
       return n + (thisTrip || Math.max(1, s.specimenKinds.length));
     }, 0);
-    return { inBag, collectedToday };
+    return { inBag, collectedToday: labelsToday + repeatsToday };
   }
 
   /** Midnight today in India. The box runs on UTC, so `setHours(0)` there is
@@ -415,7 +465,85 @@ export class SamplesService {
     });
     if (!sample) throw new NotFoundException('Sample not found');
     this.assertAccess(sample, actor);
-    return sample;
+    return this.forViewer(sample, actor);
+  }
+
+  /**
+   * Share India's next-day buffer (owner, 2026-12-09). The VIEWER account
+   * sees a collection only from the next Indian calendar day, which gives MJK
+   * the rest of the day to correct it. Applies to the transport pages only:
+   * the dashboard and its CSV are deliberately not delayed.
+   *
+   * A patient first collected today does not exist for the viewer yet (404,
+   * the same as a code never issued). An older patient with a trip today is
+   * shown without that trip.
+   */
+  private forViewer<T extends ViewerTrimmable>(sample: T, actor: Actor): T {
+    if (actor.role !== 'VIEWER') return sample;
+    const midnight = this.istMidnight();
+    if (sample.createdAt >= midnight) {
+      throw new NotFoundException('Sample not found');
+    }
+    return this.withoutToday(sample, midnight);
+  }
+
+  /**
+   * The sample as it stood before today's trips. A trip is "today's" when
+   * its collection was recorded today -- or, with no collect leg yet, when
+   * its tubes were claimed today. Trip 1 is never trimmed here: a patient
+   * created before today had their first trip before today.
+   */
+  private withoutToday<T extends ViewerTrimmable>(
+    sample: T,
+    midnight: Date,
+  ): T {
+    const today = new Set<number>();
+    const rounds = new Set<number>([
+      ...sample.legs.map((l) => l.round),
+      ...sample.labels.map((l) => l.round ?? 1),
+    ]);
+    for (const round of rounds) {
+      if (round === 1) continue;
+      const collect = sample.legs.find(
+        (l) => l.round === round && l.stage === 'COLLECT_FROM_POINT',
+      );
+      const claimed = sample.labels
+        .filter((l) => (l.round ?? 1) === round)
+        .map((l) => l.claimedAt)
+        .filter((d): d is Date => d != null);
+      const startedAt =
+        collect?.occurredAt ??
+        (claimed.length
+          ? new Date(Math.min(...claimed.map((d) => d.getTime())))
+          : null);
+      if (startedAt && startedAt >= midnight) today.add(round);
+    }
+    for (const r of sample.repeats) {
+      if (r.round != null && r.collectedAt && r.collectedAt >= midnight) {
+        today.add(r.round);
+      }
+    }
+    if (today.size === 0) return sample;
+
+    const legs = sample.legs.filter((l) => !today.has(l.round));
+    const currentRound = Math.max(
+      1,
+      ...[...rounds].filter((r) => !today.has(r)),
+    );
+    const done = legs.some(
+      (l) => l.round === currentRound && l.stage === 'SUBMIT_TO_LAB',
+    );
+    return {
+      ...sample,
+      legs,
+      labels: sample.labels.filter((l) => !today.has(l.round ?? 1)),
+      // A request still waiting is shown; one collected today is not yet.
+      repeats: sample.repeats.filter(
+        (r) => r.round == null || !today.has(r.round),
+      ),
+      currentRound,
+      status: done ? 'COMPLETED' : 'COLLECTED',
+    };
   }
 
   async findByQr(qrCode: string, actor: Actor) {
@@ -450,7 +578,7 @@ export class SamplesService {
         where: { code: tube.code, serial: sample.qrCode, sampleId: null },
       })) > 0;
     if (!holdsFreshTube) this.assertAccess(sample, actor);
-    return sample;
+    return this.forViewer(sample, actor);
   }
 
   /**
@@ -601,6 +729,7 @@ export class SamplesService {
           },
         },
         { labels: { some: { claimedAt: r } } },
+        { repeats: { some: { collectedAt: r } } },
         { legs: { some: { stage: 'SUBMIT_TO_LAB' as const, occurredAt: r } } },
       ],
     });
@@ -664,6 +793,18 @@ export class SamplesService {
           claimedBy: { select: { name: true } },
         },
       },
+      // Tubes collected again on a later trip. Only collected ones matter to
+      // a report; a pending request is not a collection.
+      repeats: {
+        where: { round: { not: null } },
+        select: {
+          labelCode: true,
+          round: true,
+          collectedAt: true,
+          collectedBy: { select: { name: true } },
+          label: { select: { specimenKind: true } },
+        },
+      },
     } satisfies Prisma.SampleSelect;
 
     const [cities, allSamples, todaySamples] = await Promise.all([
@@ -694,14 +835,18 @@ export class SamplesService {
           s.currentRound,
           ...s.legs.map((l) => l.round),
           ...s.labels.map((l) => l.round ?? 1),
+          ...s.repeats.map((r) => r.round ?? 1),
         );
         return Array.from({ length: count }, (_, i) => i + 1).map((round) => {
           const legs = s.legs.filter((l) => l.round === round);
           const collectLeg = legs.find((l) => l.stage === 'COLLECT_FROM_POINT');
           const submitLeg = legs.find((l) => l.stage === 'SUBMIT_TO_LAB');
           const tubes = s.labels.filter((l) => (l.round ?? 1) === round);
-          const claimed = tubes
-            .map((l) => l.claimedAt)
+          const repeats = s.repeats.filter((r) => r.round === round);
+          const claimed = [
+            ...tubes.map((l) => l.claimedAt),
+            ...repeats.map((r) => r.collectedAt),
+          ]
             .filter((d): d is Date => d != null)
             .sort((a, b) => a.getTime() - b.getTime())[0];
           // Trip 1 is the first visit, so the sample's own record stands in
@@ -713,16 +858,31 @@ export class SamplesService {
           // One entry per tube this trip collected. MJK-minted codes carry no
           // tube labels; their single trip has one entry per specimen the
           // sample recorded, with no tube code.
-          const rows: { tube: string | null; specimen: string }[] = tubes.length
-            ? tubes.map((l) => ({
-                tube: l.code,
-                specimen: normaliseSpecimenKind(l.specimenKind),
-              }))
-            : round === 1
-              ? [...new Set(s.specimenKinds.map(normaliseSpecimenKind))].map(
-                  (k) => ({ tube: null, specimen: k }),
-                )
-              : [];
+          // A repeat is its own row, marked, so the sheet shows the tube was
+          // collected twice without the specimen tally counting it twice.
+          const rows: {
+            tube: string | null;
+            specimen: string;
+            repeat: boolean;
+          }[] =
+            tubes.length || repeats.length
+              ? [
+                  ...tubes.map((l) => ({
+                    tube: l.code,
+                    specimen: normaliseSpecimenKind(l.specimenKind),
+                    repeat: false,
+                  })),
+                  ...repeats.map((r) => ({
+                    tube: r.labelCode,
+                    specimen: normaliseSpecimenKind(r.label.specimenKind),
+                    repeat: true,
+                  })),
+                ]
+              : round === 1
+                ? [...new Set(s.specimenKinds.map(normaliseSpecimenKind))].map(
+                    (k) => ({ tube: null, specimen: k, repeat: false }),
+                  )
+                : [];
           return {
             s,
             round,
@@ -747,6 +907,7 @@ export class SamplesService {
       for (const col of specimens) counts[col.key] = 0;
       for (const t of subset) {
         for (const r of t.rows) {
+          if (r.repeat) continue;
           if (r.specimen in counts) counts[r.specimen] += 1;
         }
       }
@@ -841,6 +1002,8 @@ export class SamplesService {
           courier:
             collectLeg?.courier.name ??
             tubes.find((l) => l.claimedBy)?.claimedBy?.name ??
+            s.repeats.find((r) => r.round === round && r.collectedBy)
+              ?.collectedBy?.name ??
             (round === 1 ? (s.courier?.name ?? null) : null),
           lab: s.irlLab?.name ?? null,
           pickup: s.pickupName ?? s.collectionPoint?.name ?? null,
@@ -1364,14 +1527,50 @@ export class SamplesService {
    * holding stays structurally impossible.
    */
   async openRound(sampleId: string, dto: OpenRoundDto, actor: Actor) {
+    const labelCodes = dto.labelCodes ?? [];
+    const repeatIds = [...new Set(dto.repeatIds ?? [])];
+    if (labelCodes.length === 0 && repeatIds.length === 0) {
+      throw new BadRequestException(
+        'Scan a sample, or choose a repeat to collect',
+      );
+    }
+
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
       include: {
         legs: { select: { stage: true, round: true, courierId: true } },
         labels: { select: { code: true, round: true } },
+        repeats: {
+          select: { id: true, round: true, collectedById: true },
+        },
       },
     });
     if (!sample) throw new NotFoundException('Sample not found');
+
+    // A repeat trip retried after a lost response: this rider's own earlier
+    // attempt already opened the round and collected these repeats. Hand back
+    // the record instead of a conflict, so the app carries on to the leg.
+    const asked = sample.repeats.filter((r) => repeatIds.includes(r.id));
+    if (asked.length !== repeatIds.length) {
+      throw new BadRequestException('That repeat is not on this patient');
+    }
+    if (
+      labelCodes.length === 0 &&
+      asked.every(
+        (r) => r.round === sample.currentRound && r.collectedById === actor.id,
+      )
+    ) {
+      return this.prisma.sample.findUniqueOrThrow({
+        where: { id: sampleId },
+        include: SAMPLE_INCLUDE,
+      });
+    }
+    const done = asked.filter((r) => r.round != null);
+    if (done.length) {
+      throw new ConflictException(
+        'That repeat has already been collected — refresh the patient',
+      );
+    }
 
     // Deliberately **not** `assertAccess`. A later tube is collected by whoever
     // is on shift, who may never have met this patient -- gating on prior
@@ -1406,15 +1605,14 @@ export class SamplesService {
       );
     }
 
-    const scanned = await this.resolveEtbicLabels(
-      dto.labelCodes,
-      sample.city ?? undefined,
-    );
+    const scanned = labelCodes.length
+      ? await this.resolveEtbicLabels(labelCodes, sample.city ?? undefined)
+      : null;
 
     // The serial is the patient. A different one means the rider has picked up
     // another child's sheet, which is the one mistake that must never be
     // absorbed quietly.
-    if (scanned.serial !== sample.qrCode) {
+    if (scanned && scanned.serial !== sample.qrCode) {
       throw new BadRequestException(
         'Those labels belong to a different patient — check the serial matches',
       );
@@ -1424,7 +1622,9 @@ export class SamplesService {
     // Worth the extra query: "you already collected the stool on trip 1" and
     // "that tube is on another child's record" need very different reactions
     // from the rider, and a single count mismatch cannot tell them apart.
-    const taken = sample.labels.filter((l) => scanned.codes.includes(l.code));
+    const taken = scanned
+      ? sample.labels.filter((l) => scanned.codes.includes(l.code))
+      : [];
     if (taken.length) {
       throw new ConflictException(
         `Already collected for this patient: ${taken
@@ -1436,17 +1636,40 @@ export class SamplesService {
     const round = sample.currentRound + 1;
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      // The same guard the first collection uses, and for the same reason: a
-      // duplicate print or a sticker peeled off one tube and stuck on another
-      // must not file one child's results under a second child's name.
-      const { count } = await tx.sampleLabel.updateMany({
-        where: { code: { in: scanned.codes }, sampleId: null },
-        data: { sampleId, claimedAt: new Date(), round, claimedById: actor.id },
-      });
-      if (count !== scanned.codes.length) {
-        throw new ConflictException(
-          'One of those labels has already been used for another sample',
-        );
+      if (scanned) {
+        // The same guard the first collection uses, and for the same reason:
+        // a duplicate print or a sticker peeled off one tube and stuck on
+        // another must not file one child's results under a second child's
+        // name.
+        const { count } = await tx.sampleLabel.updateMany({
+          where: { code: { in: scanned.codes }, sampleId: null },
+          data: {
+            sampleId,
+            claimedAt: new Date(),
+            round,
+            claimedById: actor.id,
+          },
+        });
+        if (count !== scanned.codes.length) {
+          throw new ConflictException(
+            'One of those labels has already been used for another sample',
+          );
+        }
+      }
+
+      if (repeatIds.length) {
+        // Guarded on `round: null` the way a label claim is guarded on
+        // `sampleId: null`: two riders picking the same repeat cannot both
+        // collect it.
+        const { count } = await tx.tubeRepeat.updateMany({
+          where: { id: { in: repeatIds }, sampleId, round: null },
+          data: { round, collectedAt: new Date(), collectedById: actor.id },
+        });
+        if (count !== repeatIds.length) {
+          throw new ConflictException(
+            'That repeat has already been collected — refresh the patient',
+          );
+        }
       }
 
       await tx.sample.update({
@@ -1454,9 +1677,13 @@ export class SamplesService {
         data: {
           currentRound: round,
           // Union, not replace: the list is everything this patient has given
-          // across every trip.
+          // across every trip. A repeat adds nothing: its tube is already on
+          // the list from the trip that first collected it.
           specimenKinds: [
-            ...new Set([...sample.specimenKinds, ...scanned.specimenKinds]),
+            ...new Set([
+              ...sample.specimenKinds,
+              ...(scanned?.specimenKinds ?? []),
+            ]),
           ],
         },
       });
@@ -1469,10 +1696,116 @@ export class SamplesService {
 
     await this.audit(actor.id, 'sample.round.open', sampleId, {
       round,
-      codes: scanned.codes,
-      specimenKinds: scanned.specimenKinds,
+      codes: scanned?.codes ?? [],
+      specimenKinds: scanned?.specimenKinds ?? [],
+      repeatIds,
     });
     return updated;
+  }
+
+  /**
+   * An admin asks for one of this patient's tubes to be collected again --
+   * the lab rejected it, it leaked. Nothing about the first collection
+   * changes; the request waits until a rider collects it on a new trip.
+   */
+  async requestRepeat(sampleId: string, dto: RequestRepeatDto, actor: Actor) {
+    const code = normaliseLabel(dto.labelCode);
+    const label = await this.prisma.sampleLabel.findUnique({
+      where: { code },
+      select: { sampleId: true },
+    });
+    if (!label || label.sampleId !== sampleId) {
+      throw new BadRequestException('That sample is not on this patient');
+    }
+    const pending = await this.prisma.tubeRepeat.count({
+      where: { labelCode: code, round: null },
+    });
+    if (pending) {
+      throw new ConflictException(
+        'A repeat is already waiting to be collected for that sample',
+      );
+    }
+
+    const note = dto.note?.trim() || null;
+    const repeat = await this.prisma.tubeRepeat.create({
+      data: { sampleId, labelCode: code, note, requestedById: actor.id },
+    });
+    await this.audit(actor.id, 'sample.repeat.request', sampleId, {
+      repeatId: repeat.id,
+      labelCode: code,
+      note,
+    });
+    return this.prisma.sample.findUniqueOrThrow({
+      where: { id: sampleId },
+      include: SAMPLE_INCLUDE,
+    });
+  }
+
+  /**
+   * Withdraws a repeat asked for by mistake. Only while it is still to
+   * collect: once a rider has collected it, it is part of the record.
+   */
+  async cancelRepeat(sampleId: string, repeatId: string, actor: Actor) {
+    const repeat = await this.prisma.tubeRepeat.findFirst({
+      where: { id: repeatId, sampleId },
+    });
+    if (!repeat) throw new NotFoundException('Repeat not found');
+    const { count } = await this.prisma.tubeRepeat.deleteMany({
+      where: { id: repeatId, round: null },
+    });
+    if (!count) {
+      throw new ConflictException(
+        'That repeat has already been collected, so it stays on the record',
+      );
+    }
+    await this.audit(actor.id, 'sample.repeat.cancel', sampleId, {
+      repeatId,
+      labelCode: repeat.labelCode,
+      note: repeat.note,
+    });
+    return this.prisma.sample.findUniqueOrThrow({
+      where: { id: sampleId },
+      include: SAMPLE_INCLUDE,
+    });
+  }
+
+  /**
+   * Every repeat still to collect, oldest first: the riders' list of patients
+   * to go back to. Not scoped to the rider -- a repeat is collected by
+   * whoever is on shift, as any later trip is.
+   */
+  async pendingRepeats() {
+    const rows = await this.prisma.tubeRepeat.findMany({
+      where: { round: null },
+      orderBy: { requestedAt: 'asc' },
+      select: {
+        id: true,
+        labelCode: true,
+        note: true,
+        requestedAt: true,
+        label: { select: { specimenKind: true } },
+        sample: {
+          select: {
+            id: true,
+            qrCode: true,
+            patientName: true,
+            city: true,
+            status: true,
+          },
+        },
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      labelCode: r.labelCode,
+      specimenKind: r.label.specimenKind,
+      note: r.note,
+      requestedAt: r.requestedAt,
+      sampleId: r.sample.id,
+      qrCode: r.sample.qrCode,
+      patientName: r.sample.patientName,
+      city: r.sample.city,
+    }));
   }
 
   /**
@@ -1492,6 +1825,10 @@ export class SamplesService {
    * be a record the lab never acknowledged.
    */
   async addTubes(sampleId: string, dto: OpenRoundDto, actor: Actor) {
+    const labelCodes = dto.labelCodes ?? [];
+    if (labelCodes.length === 0) {
+      throw new BadRequestException('Scan the samples to add');
+    }
     const sample = await this.prisma.sample.findUnique({
       where: { id: sampleId },
       include: {
@@ -1531,7 +1868,7 @@ export class SamplesService {
     }
 
     const scanned = await this.resolveEtbicLabels(
-      dto.labelCodes,
+      labelCodes,
       sample.city ?? undefined,
     );
     if (scanned.serial !== sample.qrCode) {
@@ -1600,6 +1937,7 @@ export class SamplesService {
       include: {
         legs: { select: { stage: true, round: true, courierId: true } },
         labels: { select: { claimedById: true } },
+        repeats: REPEAT_ACCESS,
       },
     });
     if (!sample) throw new NotFoundException('Sample not found');
@@ -1792,6 +2130,7 @@ export class SamplesService {
         formPhotoKeys: true,
         legs: { select: { courierId: true } },
         labels: { select: { claimedById: true } },
+        repeats: REPEAT_ACCESS,
       },
     });
     if (!sample) throw new NotFoundException('Sample not found');
@@ -1891,13 +2230,19 @@ export class SamplesService {
     const sample = await this.prisma.sample.findUnique({
       where: { id: m[1] },
       select: {
+        createdAt: true,
         courierId: true,
         legs: { select: { courierId: true } },
         labels: { select: { claimedById: true } },
+        repeats: REPEAT_ACCESS,
       },
     });
     if (!sample) throw new NotFoundException('Sample not found');
     this.assertAccess(sample, actor);
+    // Next-day buffer: the viewer cannot see this patient yet at all.
+    if (actor.role === 'VIEWER' && sample.createdAt >= this.istMidnight()) {
+      throw new NotFoundException('Sample not found');
+    }
 
     return { url: await this.storage.getSignedUrl(key), expiresIn: 900 };
   }
@@ -1918,6 +2263,7 @@ export class SamplesService {
           courierId: true,
           legs: { select: { courierId: true } },
           labels: { select: { claimedById: true } },
+          repeats: REPEAT_ACCESS,
         },
       });
       if (!sample) throw new NotFoundException('Sample not found');
@@ -1962,6 +2308,7 @@ export class SamplesService {
           { courierId: actor.id },
           { legs: { some: { courierId: actor.id } } },
           { labels: { some: { claimedById: actor.id } } },
+          { repeats: { some: { collectedById: actor.id } } },
         ],
       },
     ];
@@ -1973,6 +2320,7 @@ export class SamplesService {
       courierId: string;
       legs: { courierId: string }[];
       labels?: { claimedById: string | null }[];
+      repeats?: { round: number | null; collectedById: string | null }[];
     },
     actor: Actor,
   ) {
@@ -1983,6 +2331,17 @@ export class SamplesService {
     // in between has opened a trip they could otherwise never return to --
     // exactly the orphan this backlog already has an item about.
     if (sample.labels?.some((l) => l.claimedById === actor.id)) return;
+    // A repeat this rider collected, or one still waiting to be collected. The
+    // second is the same reasoning as a fresh tube in `findByQr`: a repeat is
+    // collected by whoever is on shift, and with no new sticker to scan the
+    // pending request is what sends them to this patient.
+    if (
+      sample.repeats?.some(
+        (r) => r.round == null || r.collectedById === actor.id,
+      )
+    ) {
+      return;
+    }
     throw new ForbiddenException('Not your sample');
   }
 

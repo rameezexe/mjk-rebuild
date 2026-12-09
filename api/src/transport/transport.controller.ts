@@ -2,12 +2,14 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseEnumPipe,
   Post,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -24,6 +26,7 @@ import {
   OpenRoundDto,
   PingDto,
   RecordLegDto,
+  RequestRepeatDto,
   SampleQueryDto,
 } from './dto/sample.dto';
 import { ImportLabelsDto } from './dto/label-series.dto';
@@ -31,6 +34,8 @@ import { InvoicesService } from './invoices.service';
 import { LabelSeriesService } from './label-series.service';
 import { PHOTO_SLOTS, SamplesService, type PhotoSlot } from './samples.service';
 import { mintLabel } from './qr-label';
+import { MonthExportService } from './month-export.service';
+import type { Response } from 'express';
 
 /** ParseEnumPipe wants an object to look values up in, not a tuple. */
 const PHOTO_SLOTS_ENUM = Object.fromEntries(PHOTO_SLOTS.map((s) => [s, s]));
@@ -47,6 +52,7 @@ export class TransportController {
     private readonly samples: SamplesService,
     private readonly invoices: InvoicesService,
     private readonly labelSeries: LabelSeriesService,
+    private readonly monthExport: MonthExportService,
   ) {}
 
   /* ------------------------------------------------------------- samples */
@@ -122,6 +128,32 @@ export class TransportController {
     return this.samples.dashboardReport(from, to);
   }
 
+  /**
+   * One month as a single ZIP: the patient sheet (CSV) and every photo of the
+   * trips collected that month, a folder per patient. Streamed, so the box
+   * never holds the whole file. Admin only: it is every patient's documents.
+   */
+  @Get('export/month')
+  @Roles('ADMIN')
+  async exportMonth(@Query('month') month: string, @Res() res: Response) {
+    // Planned before any header is set, so a bad month is an ordinary JSON
+    // error rather than a "download" of one.
+    const plan = await this.monthExport.plan(month);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="MJK-samples-${month}.zip"`,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await this.monthExport.write(month, plan, res);
+    } catch {
+      // Headers are gone; all that is left is to cut the download short so
+      // the browser reports it failed instead of saving a broken file.
+      res.destroy();
+    }
+  }
+
   /** Counts behind the four home-screen tiles. */
   @Get('queue')
   queue(@Req() req: AuthedRequest) {
@@ -174,6 +206,37 @@ export class TransportController {
     @Req() req: AuthedRequest,
   ) {
     return this.samples.openRound(id, dto, req.user);
+  }
+
+  /**
+   * Repeats still to collect, for the riders' home screen. Read-only; the
+   * repeat is collected through `samples/:id/rounds` with `repeatIds`.
+   */
+  @Get('repeats')
+  pendingRepeats() {
+    return this.samples.pendingRepeats();
+  }
+
+  /** Admin: ask for one of this patient's tubes to be collected again. */
+  @Post('samples/:id/repeats')
+  @Roles('ADMIN')
+  requestRepeat(
+    @Param('id', EntityIdPipe) id: string,
+    @Body() dto: RequestRepeatDto,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.samples.requestRepeat(id, dto, req.user);
+  }
+
+  /** Admin: withdraw a repeat that has not been collected yet. */
+  @Delete('samples/:id/repeats/:repeatId')
+  @Roles('ADMIN')
+  cancelRepeat(
+    @Param('id', EntityIdPipe) id: string,
+    @Param('repeatId', EntityIdPipe) repeatId: string,
+    @Req() req: AuthedRequest,
+  ) {
+    return this.samples.cancelRepeat(id, repeatId, req.user);
   }
 
   /**

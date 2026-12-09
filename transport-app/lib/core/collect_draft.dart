@@ -18,6 +18,7 @@ class CollectDraft {
     required this.formPages,
     this.sampleId,
     this.labelCodes = const [],
+    this.repeatIds = const [],
     this.pickupName,
     this.pickupLocationId,
     this.fix,
@@ -39,6 +40,10 @@ class CollectDraft {
   /// The NGO tubes scanned for this patient, in scan order. Empty for a legacy
   /// MJK collection, which is how the saver tells the two apart.
   final List<String> labelCodes;
+
+  /// Repeats (`TubeRepeat.id`) this trip collects again. No sticker is
+  /// scanned for one, so a repeat-only trip has empty [labelCodes].
+  final List<String> repeatIds;
   final String pickupKind;
   final String? pickupName;
   final String? pickupLocationId;
@@ -56,6 +61,7 @@ class CollectDraft {
         'qrCode': qrCode,
         'sampleId': sampleId,
         'labelCodes': labelCodes,
+        'repeatIds': repeatIds,
         'pickupKind': pickupKind,
         'pickupName': pickupName,
         'pickupLocationId': pickupLocationId,
@@ -91,6 +97,8 @@ class CollectDraft {
       sampleId: j['sampleId'] as String?,
       labelCodes:
           [for (final c in (j['labelCodes'] as List? ?? const [])) c as String],
+      repeatIds:
+          [for (final c in (j['repeatIds'] as List? ?? const [])) c as String],
       pickupKind: j['pickupKind'] as String,
       pickupName: j['pickupName'] as String?,
       pickupLocationId: j['pickupLocationId'] as String?,

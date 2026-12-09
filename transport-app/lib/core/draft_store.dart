@@ -191,7 +191,12 @@ class CollectionDraftSnapshot {
   /// Resume reopened as a new patient and re-saved without the patient's id.
   bool isLeftoverOf(Sample patient) {
     final ownFirstSave = draft.sampleId == null && progress.sampleId != null;
-    return !ownFirstSave && patient.hasRecordedCollectionOf(draft.labelCodes);
+    if (ownFirstSave) return false;
+    // A repeat-only visit scanned no tubes; its repeats answer instead.
+    if (draft.labelCodes.isEmpty) {
+      return patient.hasRecordedRepeatsOf(draft.repeatIds);
+    }
+    return patient.hasRecordedCollectionOf(draft.labelCodes);
   }
 
   Map<String, dynamic> toJson() => {
