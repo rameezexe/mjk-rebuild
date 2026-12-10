@@ -12,12 +12,90 @@ import archiver from 'archiver';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { SamplesService } from './samples.service';
+import {
+  drawPatientRecord,
+  newPatientPdf,
+  type PatientRecord,
+} from './patient-pdf';
 
-/** One file to put in the ZIP: where it goes, and the stored object behind it. */
-export type ZipPhoto = { name: string; key: string };
+/** One patient's PDF in the ZIP: its file name, record, and the month's trips. */
+export type PatientPdf = {
+  name: string;
+  record: PatientRecord;
+  trips: Set<number>;
+};
 
 /** One month's share of a ZIP. */
-export type MonthPart = { month: string; csv: string; photos: ZipPhoto[] };
+export type MonthPart = { month: string; csv: string; patients: PatientPdf[] };
+
+/** Everything the patient PDF draws, read in one query per month. */
+const RECORD_SELECT = {
+  qrCode: true,
+  patientName: true,
+  nikshayId: true,
+  projectId: true,
+  city: true,
+  tbDistrict: true,
+  district: true,
+  sex: true,
+  ageYears: true,
+  ageMonths: true,
+  patientType: true,
+  testFor: true,
+  pickupKind: true,
+  pickupName: true,
+  createdAt: true,
+  formPhotoKey: true,
+  formPhotoKeys: true,
+  annexurePhotoKey: true,
+  courier: { select: { name: true } },
+  irlLab: { select: { name: true } },
+  lab: { select: { name: true } },
+  collectionPoint: { select: { name: true } },
+  legs: {
+    orderBy: { occurredAt: 'asc' as const },
+    select: {
+      stage: true,
+      round: true,
+      occurredAt: true,
+      temperatureC: true,
+      latitude: true,
+      longitude: true,
+      accuracyM: true,
+      address: true,
+      locationCheck: true,
+      distanceM: true,
+      geofenceOverridden: true,
+      ackName: true,
+      ackDesignation: true,
+      boxPhotoKey: true,
+      samplePhotoKey: true,
+      ackSignatureKey: true,
+      annexurePhotoKeys: true,
+      courier: { select: { name: true } },
+    },
+  },
+  labels: {
+    orderBy: { code: 'asc' as const },
+    select: {
+      code: true,
+      specimenKind: true,
+      round: true,
+      claimedAt: true,
+      claimedBy: { select: { name: true } },
+    },
+  },
+  repeats: {
+    select: {
+      labelCode: true,
+      note: true,
+      round: true,
+      collectedAt: true,
+      collectedBy: { select: { name: true } },
+      label: { select: { specimenKind: true } },
+    },
+  },
+};
 
 /** The most months one download may span: about a year of photos. */
 export const MAX_MONTHS = 12;
@@ -27,14 +105,15 @@ type Row = Awaited<
 >['patients'][number];
 
 /**
- * One month in a single download (owner, 2026-12-09): the patient sheet as CSV
- * plus every photo of the trips collected that month, a folder per patient.
- * Replaces opening each sample and saving its pictures one by one.
+ * One month (or a run of months) in a single download: the patient sheet as
+ * CSV, plus one PDF per patient holding that patient's whole record for the
+ * month's trips -- details, tubes, each stage and its checks, and the photos
+ * inline (owner, 2026-12-09 and 2026-12-10). No loose photo files.
  *
  * Built as it streams. The box has under 2 GB of RAM shared with Postgres,
- * so nothing is held whole: each photo is read from storage and written into
- * the ZIP before the next is opened. Photos are stored, not compressed -- a
- * JPEG does not shrink, and deflating it only costs CPU.
+ * so nothing is held whole: one patient's PDF is drawn at a time, reading one
+ * photo at a time from storage. The PDF places each JPEG as it is, without
+ * re-encoding, and the ZIP stores the PDFs without compressing them again.
  */
 @Injectable()
 export class MonthExportService {
@@ -100,78 +179,93 @@ export class MonthExportService {
     return parts;
   }
 
-  /** "0001-ETBIC-MUM/2026" → "0001-ETBIC-MUM-2026": safe as a folder name. */
+  /** "2026-11" → "November 2026", for the PDF's heading. */
+  static monthName(month: string): string {
+    const [y, m] = month.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-IN', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  }
+
+  /** The programme's cities, in the order the owner lists them. */
+  private static readonly CITIES = [
+    { code: 'MUM', name: 'Mumbai' },
+    { code: 'DEL', name: 'Delhi' },
+    { code: 'CHN', name: 'Chennai' },
+  ];
+
+  /**
+   * The city folder a patient's PDF goes in. From the record's city, or --
+   * where that was never filled in -- from the serial, which carries it
+   * ("0001-ETBIC-MUM/2026"). Anything else keeps its own name.
+   */
+  static cityFolder(city: string | null, qrCode: string): string {
+    const name = city?.trim() ?? '';
+    const known = MonthExportService.CITIES.find(
+      (c) =>
+        c.name.toUpperCase() === name.toUpperCase() ||
+        (!name && qrCode.toUpperCase().includes(`-${c.code}/`)),
+    );
+    if (known) return known.name;
+    if (!name) return 'Other';
+    const safe = name.replace(/[^A-Za-z0-9 -]+/g, '').trim() || 'Other';
+    return safe.charAt(0).toUpperCase() + safe.slice(1).toLowerCase();
+  }
+
+  /** Mumbai, Delhi, Chennai, then any other city, then none. */
+  static cityRank(city: string | null, qrCode: string): number {
+    const folder = MonthExportService.cityFolder(city, qrCode);
+    const i = MonthExportService.CITIES.findIndex((c) => c.name === folder);
+    return i >= 0 ? i : folder === 'Other' ? 99 : 50;
+  }
+
+  /** "Mumbai/0001-ETBIC-MUM-2026.pdf": where a patient's PDF sits in the ZIP. */
+  static pdfPath(city: string | null, qrCode: string): string {
+    return `${MonthExportService.cityFolder(city, qrCode)}/${MonthExportService.folder(qrCode)}.pdf`;
+  }
+
+  /** "0001-ETBIC-MUM/2026" → "0001-ETBIC-MUM-2026": safe as a file name. */
   static folder(qrCode: string): string {
     return qrCode.replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
   }
 
   /** Everything that goes in the ZIP for this month, before any byte is read. */
-  async plan(month: string): Promise<{ csv: string; photos: ZipPhoto[] }> {
+  async plan(month: string): Promise<{ csv: string; patients: PatientPdf[] }> {
     const { from, to } = MonthExportService.range(month);
     const report = await this.samples.dashboardReport(from, to);
     const rows = report.patients;
 
-    // Which trips of which patient fall in the month: only their photos go in.
+    // Which trips of which patient fall in the month: only those are drawn.
     const trips = new Map<string, Set<number>>();
     for (const r of rows) {
       (
         trips.get(r.qrCode) ?? trips.set(r.qrCode, new Set()).get(r.qrCode)!
       ).add(r.trip);
     }
-    const samples = trips.size
+    const records = trips.size
       ? await this.prisma.sample.findMany({
           where: { qrCode: { in: [...trips.keys()] } },
           orderBy: { qrCode: 'asc' },
-          select: {
-            qrCode: true,
-            formPhotoKey: true,
-            formPhotoKeys: true,
-            annexurePhotoKey: true,
-            legs: {
-              orderBy: { occurredAt: 'asc' },
-              select: {
-                round: true,
-                stage: true,
-                boxPhotoKey: true,
-                samplePhotoKey: true,
-                ackSignatureKey: true,
-                annexurePhotoKeys: true,
-              },
-            },
-          },
+          select: RECORD_SELECT,
         })
       : [];
 
-    const photos: ZipPhoto[] = [];
-    const ext = (key: string) => /\.[a-z]+$/.exec(key)?.[0] ?? '.jpg';
-    for (const s of samples) {
-      const dir = MonthExportService.folder(s.qrCode);
-      const wanted = trips.get(s.qrCode)!;
-      const add = (path: string, key: string | null) => {
-        if (key) photos.push({ name: `${dir}/${path}${ext(key)}`, key });
-      };
-      // The referral form and the old single annexure belong to the first
-      // visit, so they come with it.
-      if (wanted.has(1)) {
-        s.formPhotoKeys.forEach((k, i) => add(`referral-form-${i + 1}`, k));
-        if (!s.formPhotoKeys.length) add('referral-form', s.formPhotoKey);
-        add('annexure', s.annexurePhotoKey);
-      }
-      for (const leg of s.legs) {
-        if (!wanted.has(leg.round)) continue;
-        const where = leg.stage === 'SUBMIT_TO_LAB' ? 'lab' : 'collection';
-        const trip = `trip-${leg.round}`;
-        add(`${trip}/${where}-box`, leg.boxPhotoKey);
-        add(`${trip}/${where}-sample`, leg.samplePhotoKey);
-        add(`${trip}/${where}-signature`, leg.ackSignatureKey);
-        leg.annexurePhotoKeys.forEach((k, i) =>
-          add(`${trip}/annexure-${i + 1}`, k),
-        );
-      }
-    }
-
+    const patients = records
+      .sort(
+        (a, b) =>
+          MonthExportService.cityRank(a.city, a.qrCode) -
+            MonthExportService.cityRank(b.city, b.qrCode) ||
+          a.qrCode.localeCompare(b.qrCode),
+      )
+      .map((record) => ({
+        name: MonthExportService.pdfPath(record.city, record.qrCode),
+        record,
+        trips: trips.get(record.qrCode)!,
+      }));
     const labels = new Map(report.specimens.map((s) => [s.key, s.label]));
-    return { csv: MonthExportService.csv(rows, labels), photos };
+    return { csv: MonthExportService.csv(rows, labels), patients };
   }
 
   /**
@@ -222,34 +316,62 @@ export class MonthExportService {
 
     const missing: string[] = [];
     const nested = parts.length > 1;
-    for (const { month, csv, photos } of parts) {
+    // Reads one stored photo whole -- the PDF needs its bytes -- or notes it
+    // as missing and lets the PDF show a placeholder.
+    const load = (dir: string, patient: string) => async (key: string) => {
+      if (signal?.aborted) return null;
+      try {
+        const chunks: Buffer[] = [];
+        for await (const c of await this.storage.getStream(key)) {
+          chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c as Uint8Array));
+        }
+        return Buffer.concat(chunks);
+      } catch (e) {
+        missing.push(
+          `${dir}${patient}\t${key}\t${e instanceof Error ? e.message : 'error'}`,
+        );
+        return null;
+      }
+    };
+
+    for (const { month, csv, patients } of parts) {
       const dir = nested ? `${month}/` : '';
       zip.append(csv, { name: `${dir}MJK-samples-${month}.csv` });
-      for (const p of photos) {
+      for (const p of patients) {
         if (signal?.aborted) {
           zip.abort();
           return;
         }
+        const doc = newPatientPdf(p.record.qrCode);
+        zip.append(doc, { name: `${dir}${p.name}` });
         try {
-          const body = await this.storage.getStream(p.key);
-          zip.append(body, { name: `${dir}${p.name}` });
-          // One at a time: wait until this photo is in the ZIP before opening
-          // the next, so at most one storage stream is ever open.
-          await once(zip, 'entry', { signal });
-        } catch (e) {
-          if (signal?.aborted) {
-            zip.abort();
-            return;
-          }
-          missing.push(
-            `${dir}${p.name}\t${e instanceof Error ? e.message : 'error'}`,
+          await drawPatientRecord(
+            doc,
+            p.record,
+            p.trips,
+            MonthExportService.monthName(month),
+            load(dir, p.name),
           );
+        } catch (e) {
+          // A record that cannot be drawn still closes its PDF, so the rest
+          // of the ZIP survives; the problem is listed instead.
+          missing.push(
+            `${dir}${p.name}\t(record)\t${e instanceof Error ? e.message : 'error'}`,
+          );
+        }
+        doc.end();
+        // One patient at a time: this PDF is in the ZIP before the next starts.
+        try {
+          await once(zip, 'entry', { signal });
+        } catch {
+          zip.abort();
+          return;
         }
       }
     }
     if (missing.length) {
       zip.append(
-        `These photos could not be read and are not in this file:\n\n${missing.join('\n')}\n`,
+        `These photos could not be read; their PDFs show a blank box instead:\n\n${missing.join('\n')}\n`,
         { name: 'MISSING.txt' },
       );
     }
@@ -318,9 +440,16 @@ export class MonthExportService {
       'Pickup',
       'Collection temp (°C)',
       'Lab temp (°C)',
-      'Photos folder',
+      'Patient record (PDF)',
     ];
-    const body = rows.map((r, i) => {
+    // Grouped by city in the programme's order; within a city the report's
+    // own order (newest trip first) is kept, as sort is stable.
+    const sorted = [...rows].sort(
+      (a, b) =>
+        MonthExportService.cityRank(a.city, a.qrCode) -
+        MonthExportService.cityRank(b.city, b.qrCode),
+    );
+    const body = sorted.map((r, i) => {
       let spec =
         r.specimen === 'OTHER' && r.specimenOther
           ? `Other (${r.specimenOther})`
@@ -348,7 +477,7 @@ export class MonthExportService {
         pickup(r),
         r.collectTempC ?? '',
         r.labTempC ?? '',
-        `${MonthExportService.folder(r.qrCode)}/trip-${r.trip}`,
+        MonthExportService.pdfPath(r.city, r.qrCode),
       ];
     });
     // BOM so Excel reads the °C and any non-ASCII names correctly.
