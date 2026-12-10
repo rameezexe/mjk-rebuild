@@ -52,8 +52,9 @@ type SavePicker = (opts: {
 }) => Promise<{ createWritable: () => Promise<WritableStream<Uint8Array>> }>;
 
 /**
- * One or more months in one file: the patient sheet plus every photo of those
- * months' trips, a folder per patient (owner, 2026-12-09).
+ * One or more months in one file: the patient sheet plus one PDF per patient
+ * holding their whole record for those months' trips, photos included (owner,
+ * 2026-12-09 and 2026-12-10).
  *
  * The month picker opens as a small calendar: a year with its twelve months.
  * Tap one month, or tap a first and a last month for a range of up to twelve.
@@ -347,7 +348,7 @@ export function MonthDownload() {
         <p className="text-xs text-ink-soft">
           {received > 0
             ? `Downloading… ${mb(received)} so far`
-            : "Collecting the photos… a month can take a few minutes."}
+            : "Building each patient's record… a month can take a few minutes."}
         </p>
       )}
       {done && !busy && <p className="text-xs text-ok">{done}</p>}
